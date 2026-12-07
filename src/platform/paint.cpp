@@ -146,6 +146,15 @@ void Painter::clip(float x, float y, float w, float h) {
 void Painter::unclip() {
     data->target->PopAxisAlignedClip();
 }
+void Painter::verticalText(float x, float y, float w, float h, std::string_view value, float size, uint32_t c,
+                           bool bold, bool clockwise) {
+    D2D1::Matrix3x2F prev;
+    data->target->GetTransform(&prev);
+    const float cx = x + w / 2, cy = y + h / 2;
+    data->target->SetTransform(D2D1::Matrix3x2F::Rotation(clockwise ? 90.f : -90.f, {cx, cy}) * prev);
+    text(cx - h / 2, cy - w / 2, h, w, value, size, c, bold, 1);
+    data->target->SetTransform(prev);
+}
 void Painter::text(float x, float y, float w, float h, std::string_view value, float size, uint32_t c, bool bold,
                    int align) {
     if (value.empty() || w <= 0 || h <= 0) return;

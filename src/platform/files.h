@@ -2,14 +2,16 @@
 #include "core/types.h"
 #include <string_view>
 namespace px {
+Text environmentPath(const wchar_t* name);
+Vector<Text> loadRecentSessions(const Text& file);
+void recordRecentSession(const Text& file, Vector<Text>& sessions, const Text& path);
+void removeRecentSession(const Text& file, Vector<Text>& sessions, const Text& path);
 // Fallible operations preserve the first error. An empty result can be valid.
 Text absolutePath(const Text& path,Text& error);
 Text joinPath(const Text& base,const Text& path,Text& error);
 Text parentPath(const Text& path);
 Text fileName(const Text& path);
 Text relativePath(const Text& path,const Text& base,Text& error,bool preserveCase=false);
-enum class SourceMatch { different, same, unknown };
-SourceMatch matchSource(const Text& base,const Text& pin,const Text& source);
 bool samePath(const Text& a,const Text& b,Text& error);
 bool isDirectory(const Text& path,Text& error);
 bool exists(const Text& path,Text& error);

@@ -40,7 +40,7 @@ void intervals(std::span<const Point> points, const Override* w, Accept accept) 
 }
 
 Metric threshold(std::span<const Point> amps, const Text& branch, bool linear, double bias, int polarity,
-                 double on, const Override* w, bool strictSat, bool drainRecorded) {
+                 double on, const Override* w, const char* outsideWarning, bool drainRecorded) {
     Metric vt = metric("VT", branch, noMetric, "No consistent on-state window in the measured bias regime.");
     if ((linear || drainRecorded) && !positive(bias)) {
         vt.reason = "A finite, fixed, nonzero drain bias is required.";
@@ -63,7 +63,7 @@ Metric threshold(std::span<const Point> amps, const Text& branch, bool linear, d
         const double limit = thresholdVoltage(f);
         const double a = polarity * (pts.front().x - limit), b = polarity * (pts.back().x - limit);
         const bool outside = positive(bias) && (linear ? bias > .25 * std::min(a,b) : bias < std::max(a,b) * (1 - 1e-8));
-        if (!w && (!positive(a) || !positive(b) || (outside && (linear || strictSat)))) return;
+        if (!w && (!positive(a) || !positive(b) || (outside && !outsideWarning))) return;
         bool kink = false;
         if (!linear && pts.size() >= 4) {
             const size_t half = pts.size()/2;
@@ -108,15 +108,15 @@ Metric threshold(std::span<const Point> amps, const Text& branch, bool linear, d
         const auto f = regress(best->points);
         vt.value = thresholdVoltage(f);
         setFit(vt, f, best->points, nullptr);
-        if (!strictSat || bestRung < .98) {
-            vt.status = "Warn";
-            vt.reason = strictSat ? "Moderate on-state linearity (R2 < 0.98)." : "Overdrive exceeds |VDS|; quasi-saturation fit.";
-        }
+        if (outsideWarning) warnFit(vt, outsideWarning);
+        else if (bestRung < .98) warnFit(vt, "Moderate on-state linearity (R2 < 0.98).");
     }
     if (sawKink && !sawSmooth) vt.reason = "Kink in sqrt(|Id|): half-window slopes differ by over 10%.";
     if (!std::isfinite(vt.value)) failedReview(vt, w);
     return vt;
 }
+
+constexpr char leakageLimitedReason[] = "Insufficient leakage-qualified subthreshold points.";
 
 Metric subthreshold(std::span<const Point> amps, std::span<const Point> leakage, size_t off, double on, double vt,
                     int polarity, double factor, const Text& branch, const Override* w) {
@@ -202,8 +202,21 @@ Metric subthreshold(std::span<const Point> amps, std::span<const Point> leakage,
         }
         if (!anchorVt) break;
     }
-    if (leakageLimited && !enoughQualified) ss.reason = "Insufficient leakage-qualified subthreshold points.";
+    if (leakageLimited && !enoughQualified) ss.reason = leakageLimitedReason;
     return ss;
+}
+
+double currentAtZero(std::span<const Point> amps) {
+    for (size_t i = 0; i < amps.size(); ++i) {
+        const auto b = amps[i];
+        if (b.x == 0 && std::isfinite(b.y)) return b.y;
+        if (i == 0) continue;
+        const auto a = amps[i-1];
+        if (((a.x < 0 && b.x > 0) || (a.x > 0 && b.x < 0)) &&
+            std::isfinite(a.x) && std::isfinite(b.x) && std::isfinite(a.y) && std::isfinite(b.y))
+            return std::lerp(a.y, b.y, -a.x / (b.x-a.x));
+    }
+    return noMetric;
 }
 
 struct TurnOn {
@@ -237,17 +250,18 @@ TurnOn branchMetrics(Analysis& a, Vector<Point> amps, Vector<Point> leakage, Tex
     a.metrics.push_back(metric("Ioff", label, minI, positive(minI) ? "" : "No positive drain current."));
     a.metrics.push_back(metric("Ion/Ioff", label, maxI / minI, positive(minI) ? "" : "No positive off current."));
     const int polarity = amps[on].x > amps[off].x ? 1 : -1;
-    bool linear = bias <= 1;
+    const bool automatic = g.regime == Regime::auto_;
+    bool linear = automatic ? bias <= 1 : g.regime == Regime::lin;
     auto regimeWindow = [&](bool lin) {
         return window(windows, label, lin ?
             std::initializer_list<std::string_view>{"VT", "vt", "lin", "mu_lin", "gm_max"} :
             std::initializer_list<std::string_view>{"VT", "vt", "mu_sat", "K"});
     };
-    auto fitRegime = [&](bool lin, const Override* w, bool strictSat = true) {
-        return threshold(amps,label,lin,bias,polarity,maxI,w,strictSat,drainRecorded);
+    auto fitRegime = [&](bool lin, const Override* w, const char* outsideWarning = nullptr) {
+        return threshold(amps,label,lin,bias,polarity,maxI,w,outsideWarning,drainRecorded);
     };
     const auto* primary = regimeWindow(linear);
-    const auto* alternate = regimeWindow(!linear);
+    const auto* alternate = automatic ? regimeWindow(!linear) : nullptr;
     if (!primary && alternate) linear = !linear;
     const auto* review = primary ? primary : alternate;
     Metric vt;
@@ -255,17 +269,30 @@ TurnOn branchMetrics(Analysis& a, Vector<Point> amps, Vector<Point> leakage, Tex
         vt = fitRegime(linear,review);
     } else {
         vt = fitRegime(linear,nullptr);
-        if (!std::isfinite(vt.value) && positive(bias)) {
+        if (automatic && !std::isfinite(vt.value) && positive(bias)) {
             auto other = fitRegime(!linear,nullptr);
             if (std::isfinite(other.value)) { linear = !linear; vt = std::move(other); }
         }
-        if (!std::isfinite(vt.value) && bias > 1.) vt = fitRegime(false,nullptr,false);
+        if (!std::isfinite(vt.value)) {
+            if (!automatic && positive(bias))
+                vt = fitRegime(linear,nullptr,linear ? "[outside linear regime]" : "[overdrive > |VDS|]");
+            else if (bias > 1.) vt = fitRegime(false,nullptr,"Overdrive exceeds |VDS|; quasi-saturation fit.");
+        }
         // The shared VT handle reviews the same physical model as the automatic fit.
         if (review) vt = fitRegime(linear,review);
     }
     a.metrics.push_back(vt);
     double gain = resolvedCi(g) * 1e-9 * g.widthUm / g.lengthUm;
     if (!positive(g.widthUm) || !positive(g.lengthUm) || !positive(gain)) gain = noMetric;
+    const double id0 = currentAtZero(amps), vMax = std::abs(amps[on].x), fitSlope = std::abs(vt.slope);
+    double reliability = noMetric;
+    if (std::isfinite(vt.value) && positive(fitSlope) && positive(vMax) && std::isfinite(id0) && positive(maxI) && maxI >= id0) {
+        const double rise = linear ? maxI - id0 : std::sqrt(maxI) - std::sqrt(id0);
+        const double ratio = (rise / vMax) / fitSlope;
+        reliability = 100 * (linear ? ratio : ratio * ratio);
+    }
+    addDerived(a, vt, linear ? "r_lin" : "r_sat", reliability,
+               std::isfinite(id0) ? "Invalid on-state point or fitted slope." : "Sweep must span VGS = 0 V for reliability factor.");
     if (linear) {
         addDerived(a, vt, "gm_max", std::abs(vt.slope), "Invalid transconductance.");
         addDerived(a, vt, "mu_lin", std::abs(vt.slope) / (gain * bias), "Positive W, L and Ci required.");
@@ -273,7 +300,7 @@ TurnOn branchMetrics(Analysis& a, Vector<Point> amps, Vector<Point> leakage, Tex
         addDerived(a, vt, "K", vt.slope * vt.slope, "Invalid saturation fit.");
         addDerived(a, vt, "mu_sat", 2 * vt.slope * vt.slope / gain, "Positive W, L and Ci required.");
     }
-    a.metrics.push_back(subthreshold(amps, leakage, off, maxI, vt.value, polarity, factor, label,
+    const auto& ss = a.metrics.emplace_back(subthreshold(amps, leakage, off, maxI, vt.value, polarity, factor, label,
                                      window(windows, label, {"SS","ss"})));
     double von = noMetric;
     for (size_t i = off;; on > off ? ++i : --i) {
@@ -284,7 +311,15 @@ TurnOn branchMetrics(Analysis& a, Vector<Point> amps, Vector<Point> leakage, Tex
         turn.logId.push_back({p.x, valid ? std::log10(p.y) : noMetric});
         if (i == on) break;
     }
-    a.metrics.push_back(metric("Von", label, von, std::isfinite(von) ? "" : "No resolved turn-on crossing."));
+    const char* reason = "No resolved turn-on crossing.";
+    if (!std::isfinite(ss.value) && ss.reason == leakageLimitedReason) {
+        von = noMetric;
+        reason = "Turn-on is masked by gate leakage.";
+    } else if (std::isfinite(vt.value) && polarity * (von - vt.value) > 0) {
+        von = noMetric;
+        reason = "No subthreshold turn-on before VTH.";
+    }
+    a.metrics.push_back(metric("Von", label, von, std::isfinite(von) ? "" : reason));
     Curve gm{"gm",label,{}}, mobility{"mu",label,{}}, localSS{"S",label,{}};
     for (size_t i = 0; i < amps.size(); ++i) {
         const auto left = amps[i ? i-1 : i], right = amps[(std::min)(amps.size()-1, i+1)];

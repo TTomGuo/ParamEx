@@ -9,7 +9,7 @@ void test_tlm_group() {
     Text error;
     const auto packed = pathText(fixture.dir / "packed.xlsx");
     const auto bytes = writeWorkbook({{"TLM", {{"VG","ID"},{1.,1e-5},{2.,2e-5}}},
-                                      {"CV", {{"VG","C [pF]"},{0.,5.},{1.,5.},{2.,5.}}}}, error);
+                                      {"Repeat", {{"VG","ID [pA]"},{0.,5.},{1.,5.},{2.,5.}}}}, error);
     CHECK(error.empty() && writeBytes(packed, bytes, error));
     const auto path = pathText(fixture.dir / "groups.paramex");
     for (bool rejectedOnly : {false, true}) for (size_t shift : {0u, 1u}) {
@@ -55,7 +55,7 @@ void test_tlm_group() {
         const auto row = size_t(head - w.results.begin());
         Studio view;
         view.resize(1600, 1800);
-        view.key(w, '3', false);
+        view.key(w, '2', false);
         press(view, w, Act::group, row);
         CHECK(view.selected == row && w.hasReview(row, "TLM", "VGS=1 V"));
         CHECK(press(view, w, Act::edit, size_t(Field::width)) == StudioAction::edit);
@@ -69,7 +69,7 @@ void test_tlm_group() {
             // Rejected-only headers select the first raw row, not a synthesized fit.
             const bool edited = here && (r.device == "D" || (!rejectedOnly && (r.device == "L20" || r.device == "Lost")));
             CHECK(w.device(i)->geometry.widthUm == (edited ? 240 : here && r.device == "Lost" ? 200 : 500));
-            CHECK(w.hasReview(i, "Rsh", "VGS=2 V") == (edited && r.sweep != "CV"));
+            CHECK(w.hasReview(i, "Rsh", "VGS=2 V") == edited);
         }
         const auto& overrides = w.session.cohorts[shift].substrates[shift].devices.front().overrides;
         CHECK(std::ranges::any_of(overrides, [&](const Review& note) {
@@ -77,25 +77,16 @@ void test_tlm_group() {
         }));
         w.reset(row, "Rsh", "VGS=1 V");
         CHECK(!w.hasReview(row, "TLM", "VGS=1 V") && w.hasReview(row, "TLM", "VGS=2 V"));
-        if (!rejectedOnly) CHECK(std::ranges::any_of(overrides, [](const Review& note) {
-            return note.source == "packed.xlsx" && note.sweep == "CV" && note.reason == "legacy note";
-        }));
-        const auto before = writeSession(w.session, error);
         auto survivors = w.session;
         auto& devices = survivors.cohorts[shift].substrates[shift].devices;
         devices.erase(devices.begin(), devices.end() - 2); // Only the two freestanding TFTs remain here.
         const auto expected = writeSession(survivors, error);
-        for (bool confirm : {false, true}) {
-            const auto group = target(view, w, Act::group, row);
-            view.hover(group.x + group.w - 15, group.y + 13);
-            CHECK(press(view, w, Act::remove) == StudioAction::confirmRemove);
-            CHECK(view.removalPrompt == "Remove group: " + sub.name + (rejectedOnly ?
-                " (2 sources) · 0 sweeps\nabsent.csv · 0 sweeps\nmissing.csv · 0 sweeps" :
-                " (3 sources) · 3 sweeps\nL20.csv · 1 sweep\nmissing.csv · 0 sweeps\npacked.xlsx · 2 sweeps") +
-                "\n\nRemove from this session? Source files will not be changed.");
-            view.finishRemoval(w, confirm);
-            CHECK(writeSession(w.session, error) == (confirm ? expected : before));
-        }
+        const auto group = target(view, w, Act::group, row);
+        const auto context = view.contextAt(w, group.x + 5, group.y + 10);
+        CHECK(context && context->scope == RemovalScope::group && context->row == row && context->path.empty());
+        view.hover(group.x + group.w - 15, group.y + 13);
+        CHECK(press(view, w, Act::remove) == StudioAction::none);
+        CHECK(writeSession(w.session, error) == expected);
         CHECK(w.save(path, error) && w.load({&path, 1}, error));
         CHECK(writeSession(w.session, error) == expected && readBytes(packed, error) == bytes);
     }

@@ -6,7 +6,7 @@ struct IDWriteTextLayout;
 namespace px {
 struct MeasuredText {
     IDWriteTextLayout* layout;
-    float advance, baseline; // DIPs
+    float advance, baseline, height; // DIPs
 };
 // Split the Studio's inline math notation into baseline, subscript and superscript runs.
 template<class F> void textRuns(std::string_view line, F run) {

@@ -17,7 +17,7 @@ void saveStudioShortcut(const Text& exe, const Text& menuDirectory) {
                                                     IID_PPV_ARGS(&link))) &&
         SUCCEEDED(link->SetPath(target.data())) && SUCCEEDED(link->SetWorkingDirectory(directory.data())) &&
         SUCCEEDED(link->SetIconLocation(target.data(), 0)) &&
-        SUCCEEDED(link->SetDescription(L"Thin-film transistor, TLM and dielectric parameter extraction")) &&
+        SUCCEEDED(link->SetDescription(L"Thin-film transistor and TLM parameter extraction")) &&
         SUCCEEDED(link.As(&file))) file->Save(shortcut.data(), TRUE);
 }
 

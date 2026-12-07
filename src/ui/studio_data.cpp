@@ -1,7 +1,5 @@
 #include "studio_impl.h"
 #include "platform/files.h"
-#include <map>
-#include <set>
 
 namespace px {
 using namespace ui;
@@ -9,42 +7,13 @@ namespace {
 bool sameGroup(const Result& a, const Result& b) {
     return a.cohort == b.cohort && a.substrate == b.substrate;
 }
-Text removalScope(const Workspace& w, const TreeRow& entry, bool details = false) {
-    const auto& target = w.results[entry.row];
-    std::map<Text, size_t> sources;
-    std::set<std::pair<Str, Str>> members;
-    if (entry.act == Act::group)
-        for (const auto& r : w.results)
-            if (r.inTlmGroup(target.cohort, target.substrate)) members.emplace(r.device, r.source);
-    size_t sweeps = 0;
-    for (const auto& r : w.results) {
-        if (r.source.empty()) continue;
-        if (entry.act == Act::group ? !sameGroup(r, target) || !members.contains({r.device, r.source})
-            : !sameDevice(r, target) || (entry.act != Act::device && r.source != target.source)) continue;
-        auto& count = sources[r.source];
-        if (!r.sweep.empty()) { ++count; ++sweeps; }
-    }
-    Text scope;
-    if (sources.size() == 1) {
-        const auto& path = sources.begin()->first;
-        Text error;
-        scope = path.size() >= 5 && samePath(path.substr(path.size() - 5), ".xlsx", error)
-                    ? "Remove workbook: " : "Remove source: ";
-        scope += path;
-    } else {
-        scope = entry.act == Act::group ? "Remove group: " + target.substrate : "Remove device: " + target.device;
-        scope += " (" + std::to_string(sources.size()) + " sources)";
-    }
-    auto sweepCount = [](size_t n) { return std::to_string(n) + (n == 1 ? " sweep" : " sweeps"); };
-    scope += " · " + sweepCount(sweeps);
-    if (details && sources.size() > 1)
-        for (const auto& [path, count] : sources) scope += "\n" + path + " · " + sweepCount(count);
-    return scope;
+RemovalScope scopeFor(Act act) {
+    return act == Act::group ? RemovalScope::group : act == Act::device ? RemovalScope::device : RemovalScope::source;
 }
 bool failed(const Result& r) {
     return r.analysis.metrics.empty() && !r.analysis.diagnostics.empty();
 }
-Device* memberDevice(Workspace& w, size_t row, const Result& group) {
+auto* memberDevice(auto& w, size_t row, const Result& group) {
     return w.results[row].inTlmGroup(group.cohort, group.substrate) ? w.device(row) : nullptr;
 }
 Text diagnostic(const Result& r, Str branch) {
@@ -80,21 +49,12 @@ size_t fitLine(DirectWriteMeasurer& measure, Str text, float width, float size) 
     const auto space = text.rfind(' ', lo);
     return space == Str::npos || space == 0 ? lo : space;
 }
-Geometry geometryAt(Workspace& w, size_t row) {
+Geometry geometryAt(const Workspace& w, size_t row) {
+    if (row < w.results.size() && w.results[row].fitGeometry) return *w.results[row].fitGeometry;
     auto* c = w.cohort(row);
     if (!c) return {};
-    if (auto* d = w.device(row)) {
-        auto inherited = inheritGeometry(c->geometry, d->geometry);
-        const auto& r = w.results[row];
-        if (!r.fitGeometry) return inherited;
-        auto g = *r.fitGeometry;
-        if (r.family == "CV") {
-            // The capacitance fit uses area, not Ci. Display the final normalization source, too.
-            g.ci = inherited.ci;
-            g.ciSource = inherited.ciSource;
-        }
-        return g;
-    }
+    if (auto* d = w.device(row))
+        return inheritGeometry(c->geometry, d->geometry);
     Geometry g = c->geometry;
     bool first = true;
     for (size_t k = 0; k < w.results.size(); ++k) {
@@ -119,20 +79,21 @@ double gateVoltage(Str br) {
     return br.starts_with("VGS=") && br.ends_with(" V") && parseNumber(br.substr(4, br.size() - 6), v) ? v
                                                                                                        : missing;
 }
-// Device measurements take precedence over the linked sweep or the cohort average.
-Str measuredSource(const Workspace& w, const Result& row, const Device* device) {
-    bool frequency = false, bias = false;
-    for (const auto& r : w.results) {
-        if (r.cohort != row.cohort || r.family != "CV") continue;
-        if (device && device->geometry.ciSource == "CV") {
-            if (!sameDevice(row, r)) continue;
-        } else if (!r.contributesLotCi) continue;
-        const auto* ci = findMetric(r, "Ci", {});
-        if (!ci || !std::isfinite(ci->value)) continue;
-        if (isFrequencySweep(r)) frequency = true;
-        else bias = true;
+// Row boundaries relative to the top of the Parameters dock.
+constexpr float gridEnd = Tokens::headerH + 2 * Tokens::rowH;
+constexpr float calculatorTop = gridEnd + Tokens::gap;
+constexpr float calculatorEnd = calculatorTop + Tokens::controlH;
+constexpr float stackTop = calculatorEnd + Tokens::gap;
+constexpr float addGap = 6, addButtonH = 24, addRowH = addGap + addButtonH;
+constexpr size_t maxLayers = 4;
+size_t layerRows(const Geometry& g, size_t inheritedRows) {
+    return std::clamp<size_t>(std::max(g.layers.size(), inheritedRows), 1, maxLayers);
+}
+void selectCompleteStack(Geometry& g) {
+    if (stackCi(g.layers) > 0) {
+        g.ci = missing;
+        g.ciSource = "Stack";
     }
-    return frequency ? (bias ? "C–f/V" : "C–f") : "C–V";
 }
 struct Parameter {
     Field id;
@@ -141,9 +102,8 @@ struct Parameter {
 constexpr Parameter parameters[] = {{Field::width, &Geometry::widthUm},
                                     {Field::length, &Geometry::lengthUm},
                                     {Field::ci, &Geometry::ci},
-                                    {Field::area, &Geometry::areaCm2},
-                                    {Field::epsilon, &Geometry::epsilonR},
-                                    {Field::thickness, &Geometry::thicknessNm},
+                                    {Field::epsilon, nullptr},
+                                    {Field::thickness, nullptr},
                                     {Field::gateValue, nullptr},
                                     {Field::fallback, nullptr}};
 const Parameter& parameter(Field f) {
@@ -151,7 +111,11 @@ const Parameter& parameter(Field f) {
         if (p.id == f) return p;
     std::abort(); // Only parameter field targets enter this path.
 }
-double fieldValue(const Geometry& g, const Parameter& p, double gate, double fallback) {
+double fieldValue(const Geometry& g, const Parameter& p, double gate, double fallback, size_t layer) {
+    if (p.id == Field::epsilon || p.id == Field::thickness) {
+        if (layer >= g.layers.size()) return missing;
+        return p.id == Field::epsilon ? g.layers[layer].epsilonR : g.layers[layer].thicknessNm;
+    }
     if (p.id == Field::gateValue) return gate;
     if (p.id == Field::fallback) return fallback;
     return p.id == Field::ci ? resolvedCi(g) : g.*p.member;
@@ -182,44 +146,38 @@ void Studio::Impl::lists(Workspace& w) {
     activeDevice = 0;
     bool selectedVisible = false;
     auto& rows = w.results;
-    if (!s.tlm) {
-        for (size_t i = 0; i < rows.size();) {
-            size_t end = i + 1;
-            while (end < rows.size() && sameDevice(rows[i], rows[end])) ++end;
-            if (!rows[i].source.empty()) {
-                size_t first = i;
-                while (first < end && rows[first].family == "TLM") ++first;
-                if (first < end) {
-                    if (s.selected >= first && s.selected < end) {
-                        selectedVisible = true;
-                        activeDevice = devices.size();
-                    }
-                    devices.push_back({first, end});
-                    size_t main = first;
-                    for (size_t k = first; k < end; ++k)
-                        if (rows[k].family == "Transfer") {
-                            main = k;
-                            break;
-                        }
-                    size_t parent = tree.size();
-                    tree.push_back({Act::device, main});
-                    for (size_t k = first; k < end; ++k) {
-                        const auto& a = rows[k];
-                        if (a.family == "TLM") continue;
-                        if ((a.family == "Output" || a.family == "CV") && !failed(a)) {
-                            auto& tag = tree[parent].tags[a.family == "CV"];
-                            if (tag == Str::npos) {
-                                tag = k;
-                                continue;
-                            }
-                        }
-                        if (k != main) tree.push_back({Act::member, k});
-                    }
-                }
-            }
-            i = end;
+    tlmCount = std::ranges::count_if(rows, [](const Result& r) { return r.family == "TLM" && r.source.empty(); });
+    ivCount = 0;
+    for (size_t i = 0; i < rows.size();) {
+        size_t first = i++;
+        while (i < rows.size() && sameDevice(rows[first], rows[i])) ++i;
+        while (first < i && rows[first].family == "TLM") ++first;
+        if (first == i || rows[first].source.empty()) continue;
+        ++ivCount;
+        if (s.tlm) continue;
+        if (s.selected >= first && s.selected < i && rows[s.selected].family != "TLM") {
+            selectedVisible = true;
+            activeDevice = devices.size();
         }
-    } else {
+        devices.push_back({first, i});
+        size_t main = first;
+        for (size_t k = first; k < i; ++k)
+            if (rows[k].family == "Transfer") {
+                main = k;
+                break;
+            }
+        const size_t parent = tree.size();
+        tree.push_back({Act::device, main});
+        for (size_t k = first; k < i; ++k) {
+            const auto& a = rows[k];
+            if (k == main || a.family == "TLM") continue;
+            if (rows[main].family == "Transfer" && a.family == "Output" && !failed(a) && tree[parent].output == Str::npos)
+                tree[parent].output = k;
+            else
+                tree.push_back({Act::member, k});
+        }
+    }
+    if (s.tlm) {
         // Aggregate results follow the raw files. A wholly failed group has only raw results.
         for (size_t i = 0; i < rows.size(); ++i) {
             if (rows[i].family != "TLM") continue;
@@ -253,6 +211,7 @@ void Studio::Impl::lists(Workspace& w) {
         else
             selectDevice(w, devices.front().first);
     }
+    s.outputView = !s.tlm && s.selected < rows.size() && rows[s.selected].family == "Output";
     if (s.selected >= rows.size()) return;
     auto& r = rows[s.selected];
     if (r.family == "TLM") {
@@ -266,35 +225,30 @@ void Studio::Impl::lists(Workspace& w) {
     if (branches.size() < 2) both = false;
 }
 void Studio::Impl::rail(Workspace& w) {
-    auto r = s.layout.rail;
+    const auto r = s.layout.rail;
+    if (!r.w) return;
     box(r, bg);
     const float x = 8, ww = r.w - 16;
     // The rail includes rejected entries; the import notice alone counts loaded files.
-    label({14, r.y + 13, ww - 60, 20}, (s.tlm ? "Groups · " : "Devices · ") +
-          std::to_string(devices.size()) + " listed", {12, muted, true});
-    link(itemRect(r, {8, 6, 42, 28}, true), "Clear", w.hasDocument() ? Act::clear : Act::none);
+    const R open = itemRect(r, {60, 6, 60, 26}, true);
+    centerText({14, open.y, open.x - 20, open.h}, (s.tlm ? "TLM · " : "I–V · ") +
+          std::to_string(s.tlm ? tlmCount : ivCount), {12, muted, true});
+    compactButton(open, "Open", Act::open, 0, Chevron::down);
+    if (menu == Act::open) menuBox = open;
+    compactButton(itemRect(r, {8, 6, 46, 26}, true), "Clear", w.hasDocument() ? Act::clear : Act::none);
     const float top = r.y + 44, rowH = 34;
     Text notice = s.message;
     if (notice.empty() && s.selected < w.results.size()) {
         const auto& data = w.results[s.selected];
-        notice = diagnostic(data, branches.empty() ? Str{} : branches[data.family == "Transfer" ? branchIndex : gate]);
+        if (!data.analysis.curves.empty()) notice = diagnostic(data, branches.empty() ? Str{} : branches[data.family == "Transfer" ? branchIndex : gate]);
     }
-    const float bottom = r.y + r.h - (notice.empty() ? 4 : 50);
+    const float noticeLine = measure.layout("M", Tokens::small, false).height;
+    const float bottom = r.y + r.h - (notice.empty() ? Tokens::gap : 3 * noticeLine + 2 * Tokens::gap);
     const int previousCapacity = railCapacity;
     railCapacity = std::max(0, static_cast<int>((bottom - top) / rowH));
     if ((lastSelected != s.selected || railCapacity < previousCapacity) && !devices.empty()) scrollSelection();
     railScroll = std::clamp(railScroll, 0, std::max(0, static_cast<int>(tree.size()) - railCapacity));
     int visible = std::min(railCapacity, static_cast<int>(tree.size()));
-    float messageY = top + visible * rowH + 4;
-    if (w.results.empty()) {
-        R drop{x + 4, top, ww - 8, 62};
-        add(Mark::fill, drop, drop.contains(pointerX, pointerY) ? colors[selectedFill] : 0x8cffffff, 7);
-        add(Mark::stroke, drop, openFocused ? colors[accent] : 0xb9cbd4, 7, openFocused ? 2 : 1);
-        label(insetRect(drop, {4, 9, 4, 30}), "Drop files or folder", {13, primary, true, 1});
-        label(insetRect(drop, {4, 32, 4, 6}), openFocused ? "Enter to open · Ctrl+O" : "Click to open · Ctrl+O", {12, muted, false, 1});
-        hit(drop, Act::files);
-        messageY = drop.y + drop.h + 6;
-    }
     if (visible && tree.size() > size_t(visible)) {
         float scale = rowH * visible / tree.size();
         box({r.w - 4, top + railScroll * scale, 2.5f, visible * scale}, edge, 1);
@@ -304,14 +258,15 @@ void Studio::Impl::rail(Workspace& w) {
         const auto& data = w.results[entry.row];
         const float y = top + j * rowH;
         R item{x, y, ww, rowH - 3};
+        auto centered = [&](float h) { return item.y + (item.h - h) / 2; };
         bool active =
             s.selected < w.results.size() &&
             (entry.row == s.selected || (entry.act == Act::device && sameDevice(data, w.results[s.selected])));
         if (active) {
-            plate(item, white, edge, 7);
-            box({x, y + 5, 3, 20}, accent, 1.5f);
+            plate(item, white, edge, Tokens::card);
+            box({x, centered(20), 3, 20}, accent, 1.5f);
         } else if (item.contains(pointerX, pointerY))
-            box(item, raised, 7);
+            box(item, raised, Tokens::card);
         hit(item, entry.act, entry.row);
         auto state = status(data);
         Text name = entry.act == Act::member ? fileName(data.source) : data.device;
@@ -319,171 +274,198 @@ void Studio::Impl::rail(Workspace& w) {
             name.append(" · ").append(data.sweep);
         float right = x + ww - 25;
         if (!s.readOnly && item.contains(pointerX, pointerY)) {
-            R remove{right, y + 4, 20, 22};
+            R remove{right, centered(20), 20, 20};
             bool hover = remove.contains(pointerX, pointerY);
-            if (hover) box(remove, selectedFill, 4);
-            label(remove, "…", {13, hover ? red : muted, true, 1});
+            if (hover) box(remove, selectedFill, Tokens::pill);
+            add(Mark::close, remove, colors[hover ? red : muted]);
             hit(remove, Act::remove, static_cast<size_t>(railScroll + j));
-            if (hover) {
-                const float available = right - x - 10;
-                label({x + 6, y + 2, available, 16}, middle(measure, removalScope(w, entry), available, 11, true),
-                      {11, primary, true});
-                label({x + 6, y + 16, available, 15}, "From session only…", {10, muted});
-                continue;
-            }
         }
         auto dot = [&](State st) {
-            const Color ink = st == State::error ? 0xa51e56
+            const Color ink = data.excluded ? colors[gray] : st == State::error ? 0xa51e56
                             : st == State::warn || st == State::geometry ? 0xf6c663 : 0x3c7c71;
-            add(Mark::dot, {x + 13, y + 15, 0, 0}, ink, 3.5f);
+            add(Mark::dot, {x + 13, centered(0), 0, 0}, ink, 3.5f);
         };
         if (entry.act == Act::group) {
             size_t lengths = 0;
             for (auto& c : data.analysis.curves)
                 if (c.key == "RtotW") lengths = std::max(lengths, c.points.size());
-            bool open = std::find(folded.begin(), folded.end(), entry.row) == folded.end();
+            bool expanded = std::find(folded.begin(), folded.end(), entry.row) == folded.end();
             name = fileName(data.substrate);
             if (name.empty() || name == ".") name = "Length series";
             R chevron = itemRect(item, {18, 0, 16, 31});
-            add(open ? Mark::downChevron : Mark::rightChevron, chevron, colors[muted]);
+            add(expanded ? Mark::downChevron : Mark::rightChevron, chevron, colors[muted]);
             hit(chevron, Act::fold, entry.row);
             if (state == State::ok && std::any_of(w.results.begin(), w.results.end(), [&](const Result& member) {
                     return sameGroup(member, data) && failed(member);
                 })) state = State::warn;
             dot(state);
             right -= state == State::ok ? 32 : state == State::warn ? 36 : 56;
-            badge({right, y + 7, 56, 18}, state);
-            R title{x + 35, y + 7, right - (x + 35) - 4, 20};
+            badge({right, centered(18), 56, 18}, state);
+            R title{x + 35, item.y, right - (x + 35) - 4, item.h};
             name.append(" · ").append(std::to_string(lengths)).append(" lengths");
-            label(title, middle(measure, name, title.w, 12, true), {12, primary, true});
+            centerText(title, middle(measure, name, title.w, 12, true), {12, primary, true});
             continue;
         }
         dot(state);
-        for (size_t k : entry.tags) {
-            if (k != Str::npos) {
-                auto& other = w.results[k];
-                right -= 31;
-                R tag{right, y + 7, 28, 17};
-                bool current = s.selected == k;
-                box(tag, current ? selectedFill : raised, 4);
-                if (current) border(tag, accent, 4);
-                label(insetRect(tag, {0, 1, 0, 0}), other.family == "CV" ? (isFrequencySweep(other) ? "C–f" : "C–V") : "Out",
-                      {10, current ? primary : muted, true, 1});
-                hit(tag, Act::member, k);
-            }
-        }
-        if (state != State::ok) {
+        if (data.excluded || state != State::ok) {
             right -= 57;
-            badge({right, y + 6, 56, 18}, state);
+            badge({right, centered(18), 56, 18}, data.excluded ? State::excluded : state);
         }
-        float nameX = x + (entry.act == Act::member ? 32 : 23);
-        float nameW = right - nameX - 2;
-        label({nameX, y + 6, nameW, 20}, middle(measure, name, nameW, 12.5f, active), {12.5f, primary, active});
+        const float nameX = x + (entry.act == Act::member ? 32 : 23);
+        const float nameW = right - nameX - (entry.output == Str::npos ? 2 : 35);
+        name = middle(measure, name, nameW, Tokens::body, active);
+        centerText({nameX, item.y, nameW, item.h}, name, {Tokens::body, data.excluded ? muted : primary, active});
+        if (const auto k = entry.output; k != Str::npos) {
+            R tag{nameX + measure.advance(name, Tokens::body, active) + 4, centered(18), 28, 18};
+            bool current = s.selected == k;
+            plate(tag, current ? selectedFill : raised, current ? accent : edge, Tokens::pill);
+            centerText(tag, "Out",
+                  {10, current ? primary : muted, true, 1});
+            hit(tag, Act::member, k);
+        }
     }
+    if (notice.empty()) return;
+    line(x, bottom, x + ww, bottom, edge);
     Str remaining = notice;
     for (int k = 0; k < 3 && !remaining.empty(); ++k) {
         const auto start = remaining.find_first_not_of(" \r\n");
         if (start == Str::npos) break;
         remaining.remove_prefix(start);
-        const auto cut = fitLine(measure, remaining, ww, 11);
+        const auto cut = fitLine(measure, remaining, ww, Tokens::small);
         if (!cut) break;
-        label({x, messageY + k * 14, ww, 16}, remaining.substr(0, cut), {11, primary});
+        centerText({x, bottom + Tokens::gap + k * noticeLine, ww, noticeLine}, remaining.substr(0, cut),
+                   {Tokens::small, primary});
         remaining.remove_prefix(cut);
     }
 }
+float Studio::Impl::inspectorHeight(const Workspace& w) const {
+    if (w.results.empty()) return 0;
+    if (stackOpen && !s.tlm)
+        return stackTop + float(layerRows(geometryAt(w, s.selected), inheritedRows)) * Tokens::rowH + addRowH + Tokens::pad;
+    return (s.tlm ? gridEnd : calculatorEnd) + Tokens::pad;
+}
 void Studio::Impl::inspector(Workspace& w) {
+    if (!s.layout.inspector.h) return;
     auto r = s.layout.inspector;
     box(r, mat);
     line(0, r.y, r.w, r.y, edge);
-    const float x = r.x + 12, ww = r.w - 24, half = ww / 2;
-    float y = r.y + 34;
+    const float x = r.x + Tokens::pad, ww = r.w - 2 * Tokens::pad, half = ww / 2;
+    float y = r.y + Tokens::headerH;
     const auto g = geometryAt(w, s.selected);
     const bool available = s.selected < w.results.size();
     auto* d = w.device(s.selected);
-    bool deviceWL = d && (std::isfinite(d->geometry.widthUm) || std::isfinite(d->geometry.lengthUm)) && !w.globalWL(*d);
-    bool sweepWL = false;
-    if (d && w.results[s.selected].fitGeometry) {
-        const auto inherited = inheritGeometry(w.cohort(s.selected)->geometry, d->geometry);
-        sweepWL = (std::isfinite(g.widthUm) && g.widthUm != inherited.widthUm) ||
-                  (std::isfinite(g.lengthUm) && g.lengthUm != inherited.lengthUm);
+    float labelEnd = x + ww;
+    if (available && !s.readOnly) {
+        constexpr float applyW = 64, applyH = 24, gap = 6;
+        const R applyCi{x + ww - applyW, r.y + (Tokens::headerH - applyH) / 2, applyW, applyH};
+        labelEnd = applyCi.x - gap;
+        if (!s.tlm && d) {
+            const R applyWL{labelEnd - applyW, applyCi.y, applyW, applyH};
+            compactButton(applyWL, "W/L → All", Act::apply);
+            labelEnd = applyWL.x - gap;
+        }
+        compactButton(applyCi, "C_{ox} → All", Act::applyLotCi);
     }
-    label({x, r.y + 9, ww - 86, 19}, sweepWL ? "Parameters · Sweep" : deviceWL ? "Parameters · Device" : "Parameters · Lot",
-          {11.5f, muted, true});
-    if (!s.tlm && d && !s.readOnly)
-        link(itemRect(r, {10, 3, 86, 28}, true), "Set lot W/L", Act::apply);
-    plate({x, y, ww, 64}, white, edge, 8);
-    line(x, y + 32, x + ww, y + 32, grid);
-    line(x + half, y, x + half, y + (s.tlm ? 64 : 32), grid);
+    centerText({x, r.y, labelEnd - x, Tokens::headerH}, "Parameters", {Tokens::small, muted, true});
+    plate({x, y, ww, 2 * Tokens::rowH}, white, edge, Tokens::control);
+    line(x, y + Tokens::rowH, x + ww, y + Tokens::rowH, grid);
+    line(x + half, y, x + half, y + (s.tlm ? 2 : 1) * Tokens::rowH, grid);
     const double voltage = gate < branches.size() ? gateVoltage(branches[gate]) : missing;
     bool rawLength = s.tlm && available && w.results[s.selected].family == "TLM" && !w.results[s.selected].source.empty();
-    bool cvBadge = !s.tlm && g.ciSource == "CV" && std::isfinite(g.ci);
-    auto fieldBox = [&](float xx, float wwCell, Field id, Str name, Str unit) {
-        R cell{xx, y, wwCell, 32};
-        float labelW = measure.advance(name, 11);
-        label({xx + 6, y + 8, labelW, 18}, name, {11, muted});
+    auto fieldBox = [&](float xx, float wwCell, Field id, Str name, Str unit, float h = Tokens::rowH, size_t layer = 0) {
+        R cell{xx, y, wwCell, h};
+        float labelW = measure.advance(name, Tokens::small);
         double number = rawLength && id == Field::length ? w.results[s.selected].lengthUm
-                                                         : fieldValue(g, parameter(id), voltage, w.fallbackVds);
+                                                         : fieldValue(g, parameter(id), voltage, w.fallbackVds, layer);
         const bool ohmic = id == Field::gateValue && gate < branches.size() && branches[gate] == "Ohmic";
         Text value = ohmic ? Text("Ohmic")
-                     : id == Field::fallback && !s.tlm && !std::isfinite(number) ? Text("Auto (Sat)")
+                     : id == Field::fallback && !s.tlm && !std::isfinite(number) ? Text("—")
                      : fmt(number, 4).append(unit);
-        float valueX = xx + 6 + labelW + 6;
-        if (id == Field::ci && cvBadge) valueX = xx + 73;
-        float valueW = xx + wwCell - 6 - valueX;
-        float size = 11.5f;
+        float valueX = xx + 8 + labelW + 6;
+        float valueW = xx + wwCell - 8 - valueX;
+        float size = Tokens::body;
         auto advance = measure.advance(value, size, true);
         if (advance > valueW) size *= valueW / advance;
-        label({valueX, y + 8, valueW, 18}, value, {size, primary, true, 2});
+        auto baseline = centerText({valueX, y, valueW, h}, value, {size, primary, true, 2});
+        baselineText({xx + 8, y, labelW, h}, baseline, name, {Tokens::small, muted});
         if (available && !s.readOnly && (id != Field::gateValue || std::isfinite(voltage)))
-            hit(cell, Act::edit, static_cast<size_t>(id));
+            targets.push_back({cell, Act::edit, static_cast<size_t>(id), layer, valueX - xx});
     };
     if (s.tlm) {
         if (rawLength) fieldBox(x, half, Field::length, "L", " µm");
         else fieldBox(x, half, Field::gateValue, "V_{GS}", " V");
         fieldBox(x + half, half, Field::width, "W", " µm");
-        y += 32;
+        y += Tokens::rowH;
         fieldBox(x, half, Field::ci, "C_{ox}", " nF/cm²");
         fieldBox(x + half, half, Field::fallback, "V_{DS} (fb)", " V");
         return;
     }
     fieldBox(x, half, Field::width, "W", " µm");
     fieldBox(x + half, half, Field::length, "L", " µm");
-    y += 32;
-    fieldBox(x, ww, Field::ci, "C_{ox}", " nF/cm²");
-    if (cvBadge) {
-        R pill{x + 34, y + 7, 33, 18};
-        box(pill, okFill, 4);
-        label(insetRect(pill, {0, 1, 0, 2}), measuredSource(w, w.results[s.selected], d),
-              {10, primary, true, 1});
+    y += Tokens::rowH;
+    const bool transfer = d && available && w.results[s.selected].family == "Transfer";
+    fieldBox(x, ww - (transfer ? 54 : 0), Field::ci, "C_{ox}", " nF/cm²");
+    if (transfer) {
+        const auto regime = d->geometry.regime;
+        compactButton({x + ww - 50, y + 3, 46, Tokens::rowH - 6},
+                      regime == Regime::sat ? "Sat" : regime == Regime::lin ? "Lin" : "Auto",
+                      s.readOnly ? Act::none : Act::regime, 0, Chevron::none, regime != Regime::auto_);
     }
-    y += 37;
-    if (available && w.results[s.selected].family == "CV") {
-        plate({x, y, half - 3, 32}, white, edge, 6);
-        fieldBox(x, half - 3, Field::area, "Area", " cm²");
-    } else if (available && w.results[s.selected].family == "Transfer" &&
-             (w.results[s.selected].condition.empty() || w.results[s.selected].condition.starts_with("Fallback"))) {
-        plate({x, y, half - 3, 32}, white, edge, 6);
-        fieldBox(x, half - 3, Field::fallback, "V_{DS}", " V");
+    y = r.y + calculatorTop;
+    if (available && w.results[s.selected].family == "Transfer" &&
+               !w.results[s.selected].analysis.curves.empty() &&
+               (w.results[s.selected].condition.empty() || w.results[s.selected].condition.starts_with("Fallback"))) {
+        plate({x, y, half - 3, Tokens::controlH}, white, edge, Tokens::control);
+        fieldBox(x, half - 3, Field::fallback, "V_{DS}", " V", Tokens::controlH);
     } else if (available) {
         auto condition = branchName(w.results[s.selected].condition);
-        label({x, y + 8, half - 3, 20}, condition, {11, muted});
+        centerText({x + 8, y, half - 11, Tokens::controlH}, condition, {Tokens::small, muted});
     }
-    R stack{x + half, y, half, 32};
-    if (stack.contains(pointerX, pointerY)) box(stack, selectedFill, 4);
-    auto stackW = measure.advance("Stack calc", 11.5f, true);
-    auto stackX = stack.x + (half - stackW - 17) / 2;
-    label({stackX, y + 8, stackW, 17}, "Stack calc", {11.5f, shade, true});
-    add(stackOpen ? Mark::downChevron : Mark::rightChevron, {stackX + stackW + 5, y, 12, 32}, colors[shade]);
-    hit(stack, Act::source);
+    const R stack{x + half, y, half, Tokens::controlH};
+    compactButton(stack, "C_{ox} calculator", Act::source, 0, stackOpen ? Chevron::down : Chevron::right, stackOpen);
     if (stackOpen) {
-        y += 38;
-        plate({x, y, ww, 32}, white, edge, 7);
-        line(x + half, y, x + half, y + 32, grid);
-        fieldBox(x, half, Field::epsilon, "ε_{r}", "");
-        fieldBox(x + half, half, Field::thickness, "t", " nm");
-        y += 36;
-        if (available) button({x, y, ww, 24}, "Use stack C_{ox}", Act::estimate);
+        y = r.y + stackTop;
+        const size_t rows = layerRows(g, inheritedRows);
+        constexpr float labelW = 48;
+        const float h = float(rows) * Tokens::rowH, cell = (ww - labelW - (rows > 1 ? 28 : 0)) / 2;
+        plate({x, y, ww, h}, white, edge, Tokens::control);
+        const float numericX = x + labelW;
+        line(numericX, y, numericX, y + h, divider);
+        line(numericX + cell, y, numericX + cell, y + h, divider);
+        if (rows > 1) line(numericX + 2 * cell, y, numericX + 2 * cell, y + h, divider);
+        for (size_t i = 0; i < rows; ++i, y += Tokens::rowH) {
+            if (i) line(x, y, x + ww, y, divider);
+            const Text name = i < g.layers.size() && !g.layers[i].label.empty() ? g.layers[i].label : "L" + std::to_string(i + 1);
+            const R labelCell{x, y, labelW, Tokens::rowH};
+            centerText(labelCell, middle(measure, name, labelW - 6, Tokens::small, true), {Tokens::small, muted, true, 1});
+            if (d && !s.readOnly) targets.push_back({labelCell, Act::edit, size_t(Field::layerLabel), i});
+            fieldBox(numericX, cell, Field::epsilon, "ε_{r}", "", Tokens::rowH, i);
+            fieldBox(numericX + cell, cell, Field::thickness, "t", " nm", Tokens::rowH, i);
+            if (rows > 1 && d && !s.readOnly) {
+                R remove{x + ww - 24, y + 6, 20, 20};
+                const bool over = remove.contains(pointerX, pointerY);
+                if (over) box(remove, selectedFill, Tokens::pill);
+                add(Mark::close, remove, colors[over ? primary : muted]);
+                hit(remove, Act::removeLayer, i);
+            }
+        }
+        if (d && !s.readOnly) {
+            if (rows < maxLayers) compactButton({x, y + addGap, ww, addButtonH}, "+ Add layer", Act::addLayer);
+            else centerText({x + 4, y + addGap, ww - 8, addButtonH}, "Max 4 layers", {Tokens::small, muted});
+        }
     }
+}
+void Studio::Impl::selectTarget(Workspace& w, Act act, size_t row, size_t series) {
+    if (act == Act::member) {
+        select(row);
+        s.outputView = !s.tlm && w.results[row].family == "Output";
+    } else if (act == Act::row) {
+        const auto previous = branchIndex;
+        select(row);
+        branchIndex = previous;
+        gate = series;
+    } else
+        selectDevice(w, row);
 }
 StudioAction Studio::Impl::dataAction(Workspace& w, const Target& t) {
     if (t.act == Act::fold) {
@@ -493,66 +475,101 @@ StudioAction Studio::Impl::dataAction(Workspace& w, const Target& t) {
         else
             folded.erase(pos);
     } else if (t.act == Act::member || t.act == Act::device || t.act == Act::group || t.act == Act::row) {
-        if (t.act == Act::member) {
-            select(t.index);
-            if (!s.tlm) s.mode = w.results[t.index].family == "Output" ? 1 : 0;
-        } else if (t.act == Act::row) {
-            const auto previous = branchIndex;
-            select(t.index);
-            branchIndex = previous;
-            gate = t.series;
-        } else
-            selectDevice(w, t.index);
+        selectTarget(w, t.act, t.index, t.series);
     } else if (t.act == Act::source) {
         stackOpen = !stackOpen;
     } else if (s.readOnly) {
         return StudioAction::none;
+    } else if (t.act == Act::addLayer || t.act == Act::removeLayer) {
+        auto& g = w.device(s.selected)->geometry;
+        const auto& shared = w.cohort(s.selected)->geometry.layers;
+        const bool inherited = g.layers.empty() && !shared.empty();
+        if (t.act == Act::addLayer) {
+            // Keep untouched inherited rows inherited: a blank placeholder is not a device override.
+            if (inherited) inheritedRows = std::max(shared.size(), inheritedRows) + 1;
+            else g.layers.resize(layerRows(g, 0) + 1);
+        } else if (inherited && t.index >= shared.size()) {
+            --inheritedRows;
+        } else {
+            if (inherited) {
+                g.layers = shared;
+                g.layers.resize(std::max(g.layers.size(), inheritedRows));
+            }
+            inheritedRows = 0;
+            const bool blank = g.layers[t.index].blank();
+            g.layers.erase(g.layers.begin() + t.index);
+            if (!blank) {
+                // A stack of placeholders cannot mask the cohort after a save/reopen.
+                if (!shared.empty() && std::ranges::all_of(g.layers, &DielectricLayer::blank)) g.layers.clear();
+                selectCompleteStack(g);
+            }
+        }
+        w.recompute();
+    } else if (t.act == Act::regime) {
+        const auto current = w.device(s.selected)->geometry.regime;
+        w.setRegime(s.selected, current == Regime::auto_ ? Regime::sat : current == Regime::sat ? Regime::lin : Regime::auto_, s.message);
     } else if (t.act == Act::clear) {
         return StudioAction::clear;
     } else if (t.act == Act::remove) {
-        removal = tree[t.index];
-        s.removalPrompt = removalScope(w, removal, true) + "\n\nRemove from this session? Source files will not be changed.";
-        return StudioAction::confirmRemove;
+        const auto& entry = tree[t.index];
+        s.remove(w, entry.row, scopeFor(entry.act));
     } else if (t.act == Act::edit) {
         const auto id = static_cast<Field>(t.index);
+        editLayer = t.series;
+        const auto g = geometryAt(w, s.selected);
+        if (id == Field::layerLabel) {
+            setField(id, t.editorRect(), editLayer < g.layers.size() ? g.layers[editLayer].label : Text{});
+            return StudioAction::edit;
+        }
         const double voltage = gate < branches.size() ? gateVoltage(branches[gate]) : missing;
         const double v = s.tlm && id == Field::length ? w.results[s.selected].lengthUm
-                           : id == Field::referenceHz ? w.referenceHz
-                           : fieldValue(geometryAt(w, s.selected), parameter(id), voltage, w.fallbackVds);
-        setField(id, t.r, std::isfinite(v) ? number(v) : Text{});
+                           : fieldValue(g, parameter(id), voltage, w.fallbackVds, editLayer);
+        setField(id, t.editorRect(), std::isfinite(v) ? number(v) : Text{});
         return StudioAction::edit;
-    } else if (t.act == Act::estimate) {
-        if (auto* d = w.device(s.selected)) {
-            auto g = geometryAt(w, s.selected);
-            g.ciSource = "Stack";
-            if (!std::isfinite(resolvedCi(g)))
-                s.message = "Enter dielectric constant and thickness first.";
-            else {
-                d->geometry.ci = missing;
-                d->geometry.ciSource = "Stack";
-                d->geometry.ciPath.clear();
-                d->geometry.ciSweep.clear();
-                w.recompute();
-            }
+    } else if (t.act == Act::applyLotCi) {
+        if (w.setLotCi(s.selected, geometryAt(w, s.selected), s.message)) {
+            inheritedRows = 0;
+            s.message = "Applied capacitance to all devices.";
         }
-    } else if (t.act == Act::applyCi) {
-        w.applyCi(s.selected, s.message);
-    } else if (t.act == Act::apply && w.device(s.selected)) {
-        if (w.setLotWL(s.selected, geometryAt(w, s.selected), s.message)) {
-            s.message = "Lot W/L defaults updated. Device overrides kept.";
-        }
+    } else if (t.act == Act::apply) {
+        if (w.setLotWL(s.selected, geometryAt(w, s.selected), s.message)) s.message = "Applied W/L to all devices.";
     }
     touch();
     return StudioAction::none;
 }
-void Studio::finishRemoval(Workspace& w, bool confirmed) {
-    const auto entry = impl->removal;
-    impl->removal.act = Act::none;
-    removalPrompt.clear();
-    if (!confirmed || readOnly || entry.act == Act::none) return;
-    if (entry.act == Act::group) {
+std::optional<ContextTarget> Studio::contextAt(Workspace& w, float x, float y) {
+    if (savePrompt) return {};
+    impl->build(w);
+    if (guideOpen || impl->menu != Act::none) return {};
+    TreeRow entry{Act::member, selected};
+    if (x < 0 && y < 0) {
+        auto it = std::ranges::find(impl->tree, selected, &TreeRow::row);
+        if (it != impl->tree.end()) entry = *it;
+    } else {
+        const auto& targets = impl->targets;
+        auto t = std::find_if(targets.rbegin(), targets.rend(), [&](const Target& hit) { return hit.r.contains(x, y); });
+        if (t == targets.rend()) return {};
+        if (t->act == Act::remove) entry = impl->tree[t->index];
+        else if (t->act == Act::group || t->act == Act::fold) entry = {Act::group, t->index};
+        else if (t->act == Act::device || t->act == Act::member || t->act == Act::row) entry = {t->act, t->index};
+        else return {};
+        if (entry.row < w.results.size()) impl->selectTarget(w, entry.act, entry.row, t->series);
+    }
+    if (entry.row >= w.results.size()) return {};
+    const auto& r = w.results[entry.row];
+    if (entry.act == Act::group || r.source.empty()) return ContextTarget{entry.row, RemovalScope::group, r.substrate, {}};
+    Text label = r.device + " · " + r.source;
+    if (!r.sweep.empty() && r.sweep != fileName(r.source)) label += " · " + r.sweep;
+    Text error;
+    auto path = joinPath(w.base, r.source, error);
+    if (!exists(path, error) || isDirectory(path, error) || !error.empty()) path.clear();
+    return ContextTarget{entry.row, scopeFor(entry.act), std::move(label), std::move(path)};
+}
+void Studio::remove(Workspace& w, size_t row, RemovalScope scope) {
+    if (readOnly || row >= w.results.size()) return;
+    if (scope == RemovalScope::group) {
         // Each removal rebuilds the results; resolve the next member by group identity.
-        const Text group = w.results[entry.row].substrate, lot = w.results[entry.row].cohort;
+        const Text group = w.results[row].substrate, lot = w.results[row].cohort;
         for (;;) {
             auto it = std::find_if(w.results.begin(), w.results.end(), [&](const Result& a) {
                 return a.inTlmGroup(lot, group);
@@ -563,7 +580,7 @@ void Studio::finishRemoval(Workspace& w, bool confirmed) {
             if (w.results.size() >= before) break;
         }
     } else
-        w.remove(entry.row, entry.act == Act::device);
+        w.remove(row, scope == RemovalScope::device);
     impl->folded.clear();
     impl->select(std::min(selected, w.results.size()));
     invalidate();
@@ -573,19 +590,25 @@ bool Studio::Impl::commitData(Workspace& w, Str value, Text& error) {
         error = "Select an available measurement.";
         return false;
     }
+    constexpr Str whitespace = " \t\n\r\f\v";
+    const auto first = value.find_first_not_of(whitespace);
+    value = first == Str::npos ? Str{} : value.substr(first, value.find_last_not_of(whitespace) - first + 1);
+    if (value.empty() && s.editValue.empty()) return true;
     if (field == Field::fallback && value.empty()) return w.setFallbackVds(missing, error);
-    double v;
-    if (!parseNumber(value, v) || !std::isfinite(v) ||
-        (field == Field::fallback ? v == 0 : field != Field::gateValue && v <= 0)) {
+    const bool label = field == Field::layerLabel;
+    if (label && s.editValue == value) return true;
+    double v = missing;
+    if (!label && (!parseNumber(value, v) || !std::isfinite(v) ||
+        (field == Field::fallback ? v == 0 : field != Field::gateValue && v <= 0))) {
         error = field == Field::gateValue  ? "Enter a measured gate voltage."
                 : field == Field::fallback ? "Enter a nonzero drain bias, or clear the field."
                                            : "Enter a finite positive number.";
         return false;
     }
     double original;
-    if (parseNumber(s.editValue, original) && original == v) return true;
+    const bool calculator = label || field == Field::epsilon || field == Field::thickness;
+    if (!calculator && parseNumber(s.editValue, original) && original == v) return true;
     if (field == Field::fallback) return w.setFallbackVds(v, error);
-    if (field == Field::referenceHz) return w.setReferenceHz(v, error);
     if (s.tlm && field == Field::length) return w.setLengthUm(s.selected, v, error);
     if (field == Field::gateValue) {
         double distance = INFINITY;
@@ -601,12 +624,20 @@ bool Studio::Impl::commitData(Workspace& w, Str value, Text& error) {
     }
     auto assign = [&](Device& d) {
         auto& g = d.geometry;
-        g.*parameter(field).member = v;
-        if (field == Field::width || field == Field::length) w.markGlobalWL(d, false);
-        if (field == Field::ci) {
-            g.ciSource = "Manual";
-            g.ciPath.clear();
-            g.ciSweep.clear();
+        if (calculator) {
+            if (g.layers.empty()) g.layers = w.cohort(s.selected)->geometry.layers;
+            g.layers.resize(std::max({g.layers.size(), editLayer + 1, inheritedRows}));
+            inheritedRows = 0;
+            auto& layer = g.layers[editLayer];
+            if (label) layer.label = value;
+            else {
+                (field == Field::epsilon ? layer.epsilonR : layer.thicknessNm) = v;
+                selectCompleteStack(g);
+            }
+        } else {
+            g.*parameter(field).member = v;
+            if (field == Field::width || field == Field::length) w.clearGlobalWL(d);
+            if (field == Field::ci) g.ciSource = "Manual";
         }
     };
     if (auto* d = w.device(s.selected))

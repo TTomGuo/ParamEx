@@ -1,5 +1,6 @@
 #include "files.h"
 #include "dialogs.h"
+#include "core/json.h"
 #include <windows.h>
 #include <algorithm>
 #include <cerrno>
@@ -46,6 +47,61 @@ bool equalPath(const fs::path& a, const fs::path& b) {
     return CompareStringOrdinal(a.c_str(), -1, b.c_str(), -1, TRUE) == CSTR_EQUAL;
 }
 }
+Text environmentPath(const wchar_t* name) {
+    wchar_t path[32768];
+    auto n = GetEnvironmentVariableW(name, path, static_cast<DWORD>(std::size(path)));
+    Text error;
+    return n && n < std::size(path) ? narrowPath({path, n}, error) : Text();
+}
+namespace {
+constexpr size_t recentLimit = 5;
+bool sessionPath(const Text& path) {
+    Text error;
+    return equalPath(nativePath(path, error).extension(), L".paramex");
+}
+void saveRecentSessions(const Text& file, const Vector<Text>& paths) {
+    if (file.empty()) return; // Portable Studio keeps only an in-memory list.
+    Json array(Json::Array);
+    for (const auto& path : paths) array.children.emplace_back(Json::String).text = path;
+    Text error;
+    auto bytes = writeJson(array, error);
+    if (makeDirectories(parentPath(file), error)) writeBytes(file, bytes, error);
+}
+}
+Vector<Text> loadRecentSessions(const Text& file) {
+    Text error;
+    auto bytes = readBytes(file, error);
+    if (!error.empty()) return {};
+    auto array = parseJson(bytes, error);
+    Vector<Text> paths;
+    if (!error.empty() || array.kind != Json::Array) return paths;
+    for (const auto& entry : array.children) {
+        Text problem;
+        const auto& path = entry.text;
+        if (entry.kind != Json::String || !sessionPath(path) || !exists(path, problem) || isDirectory(path, problem) ||
+            !problem.empty() || std::ranges::any_of(paths, [&](const Text& p) { return samePath(path, p, problem); })) continue;
+        paths.push_back(path);
+        if (paths.size() == recentLimit) break;
+    }
+    if (paths.size() != array.children.size()) saveRecentSessions(file, paths);
+    return paths;
+}
+void recordRecentSession(const Text& file, Vector<Text>& sessions, const Text& path) {
+    if (!sessionPath(path)) return;
+    Text error;
+    auto full = absolutePath(path, error);
+    if (!error.empty()) return;
+    std::erase_if(sessions, [&](const Text& p) { return samePath(p, full, error); });
+    sessions.insert(sessions.begin(), std::move(full));
+    if (sessions.size() > recentLimit) sessions.resize(recentLimit);
+    saveRecentSessions(file, sessions);
+}
+void removeRecentSession(const Text& file, Vector<Text>& sessions, const Text& path) {
+    if (std::erase_if(sessions, [&](const Text& p) {
+            Text error;
+            return samePath(p, path, error);
+        })) saveRecentSessions(file, sessions);
+}
 Text absolutePath(const Text& path, Text& error) {
     return utf8Path(resolve(nativePath(path, error), error), error);
 }
@@ -63,17 +119,6 @@ Text parentPath(const Text& path) {
 bool samePath(const Text& a, const Text& b, Text& error) {
     auto left = nativePath(a, error), right = nativePath(b, error);
     return error.empty() && equalPath(left, right);
-}
-SourceMatch matchSource(const Text& base, const Text& pin, const Text& source) {
-    if (pin.empty() || source.empty()) return SourceMatch::different;
-    Text error;
-    const auto left = resolveFrom(base, pin, error), right = resolveFrom(base, source, error);
-    if (!error.empty()) return SourceMatch::unknown;
-    if (left == right) return SourceMatch::same; // The same reference, even while offline.
-    std::error_code ec;
-    const bool same = fs::equivalent(left, right, ec);
-    if (ec) return SourceMatch::unknown;
-    return same ? SourceMatch::same : SourceMatch::different;
 }
 Text relativePath(const Text& path, const Text& base, Text& error, bool preserveCase) {
     auto target = resolve(nativePath(path, error), error);

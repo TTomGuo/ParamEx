@@ -57,17 +57,12 @@ Role roleOf(View label) {
         {"id",Role::ID},{"ids",Role::ID},{"draini",Role::ID},{"draincurrent",Role::ID},{"absid",Role::ID},
         {"ig",Role::IG},{"gatei",Role::IG},{"gatecurrent",Role::IG},{"absig",Role::IG},
         {"is",Role::IS},{"sourcei",Role::IS},{"sourcecurrent",Role::IS},{"absis",Role::IS},
-        {"c",Role::C},{"cf",Role::C},{"cp",Role::C},{"cpf",Role::C},{"cs",Role::C},{"csf",Role::C},
-        {"capacitance",Role::C},{"capacitancef",Role::C},{"g",Role::G},{"gp",Role::G},{"conductance",Role::G},
-        {"f",Role::F},{"freq",Role::F},{"frequency",Role::F},{"frequencyhz",Role::F},{"freqhz",Role::F}
     };
     for (auto [name,role] : names) if (k == name) return role;
     return Role::Unknown;
 }
 using Shift = std::optional<int>; // exact power of ten; nullopt means unsupported
-Shift unitShift(View u, Role role) {
-    const View base = role == Role::C ? "F" : role == Role::G ? "S" : role == Role::F ? "Hz" :
-                      role == Role::VG || role == Role::VD ? "V" : "A";
+Shift unitShift(View u, View base) {
     if (u.size() >= base.size() && same(u.substr(u.size()-base.size()),base)) {
         u.remove_suffix(base.size());
         if (u.empty()) return 0;
@@ -81,6 +76,9 @@ Shift unitShift(View u, Role role) {
         if (u == "G") return 9;
     }
     return {};
+}
+Shift unitShift(View u, Role role) {
+    return unitShift(u, role == Role::VG || role == Role::VD ? "V" : "A");
 }
 struct Units {
     Shift declared;
@@ -345,15 +343,12 @@ double scaledDecimal(View value, int shift) {
 }
 // A scalar declaration can carry the same unit on the tag, role, magnitude or in
 // a separate cell. Resolve all declarations before interpreting the decimal.
-enum class Quantity { voltage, area, length, capacitanceDensity, frequency };
+enum class Quantity { voltage, length, capacitanceDensity };
 Text scalarValue(Row row, size_t magnitude, Quantity quantity, Text& error) {
     const bool voltage = quantity == Quantity::voltage;
-    const Text name = voltage ? "voltage" : quantity == Quantity::area ? "area" :
-                      quantity == Quantity::length ? "length" : quantity == Quantity::frequency ? "frequency" : "Ci";
+    const Text name = voltage ? "voltage" : quantity == Quantity::length ? "length" : "Ci";
     auto shiftOf = [quantity](View unit) -> Shift {
         if (quantity == Quantity::voltage) return unitShift(unit,Role::VG);
-        if (quantity == Quantity::frequency) return unitShift(unit,Role::F);
-        if (quantity == Quantity::area) return areaShift(unit);
         if (quantity == Quantity::length) {
             if (unit == "µm" || unit == "μm" || unit == "um") return 0;
             if (unit == "nm") return -3;
@@ -361,7 +356,7 @@ Text scalarValue(Row row, size_t magnitude, Quantity quantity, Text& error) {
             if (unit == "cm") return 4;
             if (unit == "m") return 6;
         } else if (const auto slash = unit.find('/'); slash != View::npos) {
-            auto c = unitShift(trim(unit.substr(0,slash)),Role::C), area = areaShift(trim(unit.substr(slash+1)));
+            auto c = unitShift(trim(unit.substr(0,slash)),"F"), area = areaShift(trim(unit.substr(slash+1)));
             if (c && area) return *c+9-*area;
         }
         return {};
@@ -379,10 +374,8 @@ Text scalarValue(Row row, size_t magnitude, Quantity quantity, Text& error) {
     for (View label : row.first(magnitude)) {
         auto open = label.find_first_of("([{");
         const auto k = key(label.substr(0,open));
-        if (quantity == Quantity::area && k.starts_with("areacm")) declare("cm2");
         if (quantity == Quantity::length && k.ends_with("um")) declare("um");
         if (quantity == Quantity::capacitanceDensity && k.starts_with("cinfcm")) declare("nF/cm2");
-        if (quantity == Quantity::frequency && k.ends_with("hz")) declare("Hz");
         if (!labelParts(label,[](View){},declare)) error = "Unclosed " + name + " unit in " + Text(label);
     }
     auto cells = row.subspan(magnitude);
@@ -443,7 +436,7 @@ struct Declaration {
                 (measured ? "using measured column only." : "no measured column; correct this sweep's setup."));
             if (measured) { s.meta.erase(field); return; }
         } else if (kind != Kind::scalar) {
-            const Text reason = kind == Kind::conflict ? "Conflicting "+(field == "area_cm2" ? "area" : field)+" declarations" : value;
+            const Text reason = kind == Kind::conflict ? "Conflicting "+field+" declarations" : value;
             s.diagnostics.push_back(field+": "+reason);
             s.meta[field] = reason;
             return;
@@ -474,13 +467,11 @@ View scalarField(View label) {
     if (label == "measurementprimarystart" || label == "primarystart") return "primary_start";
     if (label == "measurementprimarystop" || label == "primarystop") return "primary_stop";
     if (label == "vgsstep" || label == "vgstep" || label.ends_with("secondarystep") || label.ends_with("vgsstep")) return "VGS_step";
-    if (label == "f" || label.ends_with("frequency") || label.ends_with("frequencyhz")) return "frequency_Hz";
     if (label.ends_with("integrationtime")) return "integration_time";
     if (label.ends_with("timestamp") || label == "datetime" || label == "measurementtime") return "timestamp";
     if (label == "l" || label == "length" || label == "lum" || label == "channellength" || label == "channellengthum") return "L_um";
     if (label == "w" || label == "width" || label == "wum" || label == "channelwidth" || label == "channelwidthum") return "W_um";
-    if (label == "area" || label == "areacm2" || label == "areacm" || label == "gatearea") return "area_cm2";
-    if (label == "ci" || label == "cinfcm2" || label == "cinfcm") return "Ci";
+    if (label == "cox" || label == "ci" || label == "cinfcm2" || label == "cinfcm") return "Ci";
     return {};
 }
 bool textField(View field) { return field == "integration_time" || field == "timestamp"; }
@@ -526,8 +517,8 @@ struct Setup {
         }
         const View field = scalarField(label);
         if (!field.empty() && !textField(field)) {
-            const auto quantity = field == "area_cm2" ? Quantity::area : field == "Ci" ? Quantity::capacitanceDensity :
-                field == "W_um" || field == "L_um" ? Quantity::length : field == "frequency_Hz" ? Quantity::frequency : Quantity::voltage;
+            const auto quantity = field == "Ci" ? Quantity::capacitanceDensity :
+                field == "W_um" || field == "L_um" ? Quantity::length : Quantity::voltage;
             declarations[Text(field)].declare(row,1,quantity);
             return;
         }
@@ -623,11 +614,11 @@ struct Columns {
     bool infer(Row row, Sweep& s, Text& error, auto laterHeader) {
         if (row.size() < 2 || setupRecord(row) || columnCount(row) < 2) return false;
         const Role first = roleOf(row.front());
-        if ((first == Role::Unknown || first == Role::VG || first == Role::VD || first == Role::F) && laterHeader()) return false;
+        if ((first == Role::Unknown || first == Role::VG || first == Role::VD) && laterHeader()) return false;
         return bind(row,s,error);
     }
     bool bind(Row row, Sweep& s, Text& error) {
-        std::array<View,8> seen{};
+        std::array<View,static_cast<size_t>(Role::Unknown)> seen{};
         for (size_t i = 0; i < row.size(); ++i) {
             const Role r = roleOf(row[i]);
             if (r == Role::Unknown) continue;
@@ -692,7 +683,6 @@ Vector<Sweep> taggedSweeps(Delimited file,Text& error,DialectEvidence* evidence)
     Setup setup;
     Columns columns;
     Vector<Sweep> sweeps;
-    bool namesVerified = true;
     size_t width = 0;
     auto nextName = [&] {
         auto it = setup.meta.find("SetupTitle");
@@ -710,7 +700,6 @@ Vector<Sweep> taggedSweeps(Delimited file,Text& error,DialectEvidence* evidence)
         Text name = nextName();
         auto& s = sweeps.emplace_back();
         s.name = std::move(name);
-        s.nameVerified = namesVerified;
         return s;
     };
     auto reject = [&](const char* reason) {
@@ -733,8 +722,6 @@ Vector<Sweep> taggedSweeps(Delimited file,Text& error,DialectEvidence* evidence)
             if (file.independentControl() && row.size() > 1 && control(tag)) evidence->recognized = true;
         }
         if (tag == Marker::title) {
-            // A fresh title restores sample attribution, not the ordinal of a lost name.
-            if (state == State::unknownScope) namesVerified = false;
             if (state == State::titled || state == State::preamble) reject("Setup has no DataName block");
             setup = {};
             if (row.size() < 2 || row[1].empty() || control(marker(row[1]))) {

@@ -9,10 +9,9 @@ struct Result {
     Analysis analysis;
     double lengthUm = missing; // Effective channel length of this raw TLM input.
     std::optional<Geometry> fitGeometry{}; // Resolved inputs of this sweep, shared by the solver and Studio.
-    bool sweepNameVerified = true;
-    bool contributesLotCi = false; // Accepted by this extraction's automatic or pinned lot selection.
+    bool excluded = false;
     bool inTlmGroup(std::string_view lot, std::string_view sub) const {
-        return family == "TLM" && !source.empty() && cohort == lot && substrate == sub;
+        return !excluded && family == "TLM" && !source.empty() && cohort == lot && substrate == sub;
     }
     const Text& conditionFor(std::string_view branch) const;
     const Text& conditionFor(const Metric& m) const {

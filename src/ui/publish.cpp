@@ -52,7 +52,7 @@ private:
                 const auto disk = readBytes(dest, error);
                 if (!error.empty()) return;
                 if (sha256(disk, error) != expected) {
-                    if (error.empty()) error = "The session changed on disk. Use File → Save As to keep your edits.";
+                    if (error.empty()) error = "The session changed on disk. Use Save As to keep your edits.";
                     return;
                 }
             }

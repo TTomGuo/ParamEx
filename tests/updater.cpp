@@ -132,7 +132,7 @@ void checkShortcut(const fs::path& exe, const fs::path& menu) {
         CHECK(link->GetIconLocation(value, MAX_PATH, &icon) == S_OK && icon == 0);
         CHECK(fs::equivalent(exe, value));
         CHECK(SUCCEEDED(link->GetDescription(value, MAX_PATH)) &&
-              std::wstring_view(value) == L"Thin-film transistor, TLM and dielectric parameter extraction");
+              std::wstring_view(value) == L"Thin-film transistor and TLM parameter extraction");
     }
     CoUninitialize();
 }

@@ -1,5 +1,4 @@
 #include "studio_impl.h"
-#include "platform/files.h"
 #include <cstdio>
 
 namespace px {
@@ -23,11 +22,55 @@ void Range::finish() {
     }
 }
 float Band::screenX(double rawX) const {
-    // lo and hi are axis coordinates. Bounds and samples stay in measured units.
-    if (logFrequency) rawX = rawX > 0 ? std::clamp(std::log10(rawX), lo, hi) : lo;
     return frame.x + static_cast<float>((rawX - lo) / (hi - lo)) * frame.w;
 }
-Text fmt(double v, int precision, bool zeros) {
+void Band::pan(double startLeft, double startRight, double fraction) {
+    if (fraction == 0) {
+        left = startLeft;
+        right = startRight;
+        return;
+    }
+    const double a = startLeft, b = startRight;
+    const double minShift = (samples.empty() ? lo : samples.front()) - a;
+    const double maxShift = (samples.empty() ? hi : samples.back()) - b;
+    if (!std::isfinite(a) || !std::isfinite(b) || a >= b || minShift > maxShift) return;
+    // Clamp the translation, not its endpoints, to retain the axis span at the edges.
+    const double shift = std::clamp(fraction * (hi - lo), minShift, maxShift);
+    if (shift == 0) {
+        left = startLeft;
+        right = startRight;
+        return;
+    }
+    const double lower = a + shift, upper = b + shift;
+    if (samples.empty()) {
+        left = lower;
+        right = upper;
+        return;
+    }
+    const auto nearest = [&](double x) {
+        const auto i = std::lower_bound(samples.begin(), samples.end(), x);
+        if (i == samples.begin()) return *i;
+        const double prev = *std::prev(i);
+        return i != samples.end() && *i - x < x - prev ? *i : prev;
+    };
+    left = nearest(lower);
+    right = nearest(upper);
+    if (left == right) {
+        // On a sparse grid both targets can round to one sample. Move one endpoint
+        // to a distinct neighbor, choosing the smaller increase in snap error.
+        const auto before = std::lower_bound(samples.begin(), samples.end(), left);
+        const auto after = std::upper_bound(before, samples.end(), right);
+        const auto extraError = [&](double neighbor, double target) {
+            return std::abs(neighbor - target) - std::abs(left - target);
+        };
+        if (before != samples.begin() &&
+            (after == samples.end() || extraError(*std::prev(before), lower) <= extraError(*after, upper)))
+            left = *std::prev(before);
+        else if (after != samples.end())
+            right = *after;
+    }
+}
+Text fmt(double v, int precision, bool zeros, int* exponent) {
     if (!std::isfinite(v)) return "—";
     double a = std::abs(v);
     Text suffix;
@@ -39,6 +82,7 @@ Text fmt(double v, int precision, bool zeros) {
             a = 1;
             ++exp;
         }
+        if (exponent) *exponent = exp;
         suffix = " × 10";
         constexpr const char* digits[] = {"⁰", "¹", "²", "³", "⁴", "⁵", "⁶", "⁷", "⁸", "⁹"};
         for (char c : std::to_string(exp)) suffix += c == '-' ? "⁻" : digits[c - '0'];
@@ -66,6 +110,7 @@ Text boundValue(double v) {
 }
 Text quality(double r2) {
     if (!std::isfinite(r2)) return "R² —";
+    if (r2 >= .99995) return "R² >0.9999";
     char buf[40];
     std::snprintf(buf, sizeof(buf), "R² %.4f", r2);
     return buf;
@@ -122,6 +167,8 @@ constexpr QuantityLabel quantities[] = {{"VT", "V_{TH}", "V"},
                                         {"Ion/Ioff", "I_{on}/I_{off}", ""},
                                         {"mu_sat", "µ_{sat}", "cm²/V·s"},
                                         {"mu_lin", "µ_{lin}", "cm²/V·s"},
+                                        {"r_sat", "r_{sat}", "%"},
+                                        {"r_lin", "r_{lin}", "%"},
                                         {"mu0", "µ_{0}", "cm²/V·s"},
                                         {"RcW", "R_{c}·W", "Ω·cm"},
                                         {"Rsh", "R_{sh}", "Ω/sq"},
@@ -133,7 +180,6 @@ constexpr QuantityLabel quantities[] = {{"VT", "V_{TH}", "V"},
                                         {"gds", "g_{ds}", "S"},
                                         {"g_ohmic", "g_{ohmic}", "S"},
                                         {"gm_max", "g_{m,max}", "S"},
-                                        {"Ci", "C_{ox}", "nF/cm²"},
                                         {"lambda", "λ", "V⁻¹"},
                                         {"VA", "V_{A}", "V"},
                                         {"Isat", "I_{sat}", "A"},
@@ -163,16 +209,11 @@ const Metric* findMetric(const Result& r, Str key, Str branch) {
 bool sameDevice(const Result& a, const Result& b) {
     return a.device == b.device && a.substrate == b.substrate && a.cohort == b.cohort;
 }
-bool isFrequencySweep(const Result& r) {
-    return findMetric(r, "Ci", "C-f") || std::any_of(r.analysis.curves.begin(), r.analysis.curves.end(),
-                                                     [](const Curve& c) { return c.key == "Cf"; });
-}
 State status(const Result& r, Str branch) {
     bool usable = false, error = false, warn = !r.analysis.diagnostics.empty();
     for (auto& m : r.analysis.metrics) {
         if (m.key == "direction" || (!branch.empty() && m.branch != branch)) continue;
-        if (m.status == "Err" && (m.reason.starts_with("A positive capacitor area") ||
-            m.reason.starts_with("Positive W, L and Ci required"))) return State::geometry;
+        if (m.status == "Err" && m.reason.starts_with("Positive W, L and Ci required")) return State::geometry;
         usable |= std::isfinite(m.value);
         error |= m.status == "Err";
         warn |= m.status == "Warn";
@@ -186,17 +227,15 @@ State status(const Result& r, Str branch) {
 bool StudioRect::contains(float px, float py) const {
     return px >= x && py >= y && px < x + w && py < y + h;
 }
-Studio::Studio() : impl(std::make_unique<Impl>(*this)) {
-    impl->geometry();
-}
+Studio::Studio() : impl(std::make_unique<Impl>(*this)) {}
 Studio::~Studio() = default;
 DirectWriteMeasurer& Studio::measurer() {
     return impl->measure;
 }
-void Studio::Impl::geometry() {
-    const float left = std::clamp(std::round(width / 5), 240.f, 300.f);
-    const float usable = height - 48, stageH = 44 + std::round((usable - 44) * .54f);
-    const float paramH = 148 + (stackOpen && !s.tlm ? 68.f : 0.f);
+void Studio::Impl::geometry(const Workspace& w) {
+    const float left = w.results.empty() ? 0.f : std::clamp(std::round(width / 5), 240.f, 300.f);
+    const float usable = height - 48, stageH = w.results.empty() ? usable : 44 + std::round((usable - 44) * .54f);
+    const float paramH = inspectorHeight(w);
     s.layout = {{0, 0, width, 48},
                 {0, 48, left, usable - paramH},
                 {left, 48, width - left, stageH},
@@ -210,7 +249,6 @@ void Studio::resize(float w, float h) {
         impl->width = w;
         impl->height = h;
         impl->dirty = true;
-        impl->geometry();
     }
 }
 void Studio::resetWorkspace(Workspace& w) {
@@ -247,34 +285,53 @@ void Studio::Impl::border(R r, Ink c, float radius) {
 void Studio::Impl::line(float x, float y, float ex, float ey, Ink c, float thick) {
     add(Mark::line, {x, y, ex, ey}, colors[c], thick);
 }
-void Studio::Impl::label(R r, const char* value, LabelStyle style) {
-    label(r, Str(value), style);
+float Studio::Impl::centerText(R r, Str value, LabelStyle style) {
+    const auto line = measure.layout(value, style.size, style.bold);
+    r = centeredLine(r, line);
+    label(r, value, style);
+    return r.y + line.baseline;
+}
+void Studio::Impl::baselineText(R r, float baselineY, Str value, LabelStyle style) {
+    const auto line = measure.layout(value, style.size, style.bold);
+    r.y = baselineY - line.baseline;
+    r.h = line.height;
+    label(r, value, style);
 }
 void Studio::Impl::label(R r, Str value, LabelStyle style) {
-    if (r.w > 0 && r.h > 0)
-        add(Mark::text, r, colors[style.ink], style.size, (style.bold ? 1 : 0) | (style.alignment << 2), value);
+    if (!value.empty() && r.w > 0 && r.h > 0)
+        add(Mark::text, r, style.color, style.size, (style.bold ? 1 : 0) | (style.alignment << 2), value);
 }
 void Studio::Impl::hit(R r, Act a, size_t i) {
     if (a != Act::none) targets.push_back({r, a, i});
 }
-void Studio::Impl::button(R r, Str t, Act a, size_t i, bool active) {
-    const bool over = r.contains(pointerX, pointerY);
-    box(r, active ? (over ? (pressed ? deep : shade) : accent) : (over ? selectedFill : white), 6);
-    if (!active) border(r, edge, 6);
-    label({r.x + 2, r.y + (r.h - 17) / 2, r.w - 4, 18}, t, {12, active ? white : shade, true, 1});
-    hit(r, a, i);
-}
-void Studio::Impl::link(R r, Str title, Act act, size_t index) {
-    if (act != Act::none && r.contains(pointerX, pointerY)) box(r, selectedFill, 4);
-    label({r.x, r.y + (r.h - 16) / 2, r.w, 17}, title,
-          {11.5f, act == Act::none ? muted : act == Act::clear && r.contains(pointerX, pointerY) ? red : shade,
-           true, 1});
+void Studio::Impl::button(R r, Str title, Act act, ButtonStyle style, size_t index) {
+    const bool enabled = act != Act::none;
+    const bool over = enabled && r.contains(pointerX, pointerY);
+    const bool destructive = over && act == Act::clear;
+    Color ink = colors[destructive ? errorInk : (over || style.expanded) ? shade : primary];
+    if (!enabled) {
+        box(r, mat, Tokens::control);
+        add(Mark::stroke, r, 0xe6eef2, Tokens::control);
+        ink = 0x5c000f30;
+    } else if (style.active) {
+        box(r, over ? (pressed ? deep : shade) : accent, Tokens::control);
+        ink = colors[white];
+    } else {
+        plate(r, destructive ? errorFill : over ? selectedFill : white,
+              destructive ? errorInk : edge, Tokens::control);
+    }
+    const bool hasChevron = style.chevron != Chevron::none;
+    const short rightInset = hasChevron ? 16 : 4;
+    centerText(insetRect(r, {4, 0, rightInset, 0}), title, {style.size, ink, true, 1});
+    if (hasChevron)
+        add(style.chevron == Chevron::down ? Mark::downChevron : Mark::rightChevron,
+            {r.x + r.w - rightInset, r.y, 12, r.h}, ink);
     hit(r, act, index);
 }
 void Studio::Impl::segment(R r, Str title, Act act, size_t index, bool active) {
-    if (active) box(r, white, 5);
-    label({r.x, r.y + 2, r.w, 20}, title,
-          {12.5f, active || r.contains(pointerX, pointerY) ? primary : muted, active, 1});
+    if (active) box(r, white, Tokens::control);
+    centerText(r, title,
+          {Tokens::body, active || r.contains(pointerX, pointerY) ? primary : muted, active, 1});
     hit(r, act, index);
 }
 void Studio::Impl::badge(R r, State state, Str title) {
@@ -287,7 +344,8 @@ void Studio::Impl::badge(R r, State state, Str title) {
                                      {"Warn", warnFill, warnInk, 36},
                                      {"Rejected", errorFill, errorInk, 50},
                                      {"Geometry", warnFill, warnInk, 56},
-                                     {"Manual", raised, shade, 45}};
+                                     {"Manual", raised, shade, 45},
+                                     {"Excluded", raised, muted, 54}};
     auto pill = pills[static_cast<int>(state)];
     float desired = float(pill.width);
     if (title.empty())
@@ -295,9 +353,13 @@ void Studio::Impl::badge(R r, State state, Str title) {
     else
         desired = measure.layout(title, 10, true).advance + 10;
     r.w = std::min(r.w, desired);
-    box(r, pill.fill, 4);
-    R text = insetRect(r, {4, 2, 3, 0});
-    label(text, middle(measure, title, text.w, 10, true), {10, pill.ink, true, desired > r.w ? 0 : 1});
+    box(r, pill.fill, Tokens::pill);
+    R text = insetRect(r, {4, 0, 3, 0});
+    centerText(text, middle(measure, title, text.w, 10, true), {10, pill.ink, true, desired > r.w ? 0 : 1});
+}
+R Target::editorRect() const {
+    if (valueInset > 0) return {r.x + valueInset, r.y + 3, r.w - valueInset - 6, r.h - 6};
+    return act == Act::bound ? r : insetRect(r, {2, 2, 2, 2});
 }
 void Studio::Impl::setField(Field f, R r, Text value) {
     field = f;
@@ -313,13 +375,14 @@ void Studio::Impl::change() {
 }
 void Studio::Impl::select(size_t row) {
     s.selected = row;
+    inheritedRows = 0;
     s.message.clear();
     change();
 }
 void Studio::Impl::scrollSelection() {
     auto item = std::ranges::find(tree, s.selected, &TreeRow::row);
     if (item == tree.end()) item = std::find_if(tree.begin(), tree.end(), [&](const auto& row) {
-        if (s.selected == row.tags[0] || s.selected == row.tags[1]) return true;
+        if (s.selected == row.output) return true;
         if (s.tlm || row.act != Act::device || activeDevice >= devices.size()) return false;
         auto range = devices[activeDevice];
         return row.row >= range.first && row.row < range.end && s.selected >= range.first &&
@@ -333,7 +396,7 @@ void Studio::Impl::scrollSelection() {
 const Color Studio::Impl::colors[inkCount] = {
     0xf3f7f9, 0xedf2f5, 0xdde7ec, 0xeef3f6, 0x000f30, 0x9e000f30, 0x003cff, 0x38b0cbff, 0xa51e56,
     0x5b59b3, 0xffffff, 0x001163, 0x0023a4, 0x737c8c, 0x144f47,   0xf4f8fa, 0x38b0cbff,
-    0xb7d1cb, 0x002e28, 0xefdbb6, 0x654900, 0xf8b5c6, 0x680031};
+    0xb7d1cb, 0x002e28, 0xefdbb6, 0x654900, 0xf8b5c6, 0x680031, 0xebf1f4};
 void Studio::Impl::build(Workspace& w) {
     if (!dirty) return;
     items.clear();
@@ -341,12 +404,14 @@ void Studio::Impl::build(Workspace& w) {
     traces.clear();
     bands.clear();
     scrub = {};
-    geometry();
     lists(w);
+    if (w.results.empty()) stackOpen = false;
+    geometry(w);
     box({0, 0, width, height}, white);
     header(w);
     rail(w);
-    stage(w);
+    if (w.results.empty()) welcome();
+    else stage(w);
     inspector(w);
     const int oldScroll = tableScroll;
     auto marks = items.size(), hits = targets.size();
@@ -357,23 +422,35 @@ void Studio::Impl::build(Workspace& w) {
         drawer(w);
     }
     lastSelected = s.selected;
-    line(s.layout.rail.w, 48, s.layout.rail.w, height, edge);
+    if (s.layout.rail.w) line(s.layout.rail.w, 48, s.layout.rail.w, height, edge);
     if (field != Field::none) {
         bool bound = field == Field::lower || field == Field::upper;
         auto index = bound ? boundIndex * 2 + (field == Field::upper) : static_cast<size_t>(field);
         for (const auto& target : targets)
-            if (target.act == (bound ? Act::bound : Act::edit) && target.index == index) {
-                s.editRect = target.r;
+            if (target.act == (bound ? Act::bound : Act::edit) && target.index == index &&
+                (bound || target.series == editLayer)) {
+                s.editRect = target.editorRect();
+                add(Mark::focus, s.editRect, colors[accent], bound ? Tokens::pill : Tokens::control);
                 break;
             }
     }
-    dropdown(w.hasDocument());
+    dropdown();
     if (s.guideOpen) guide();
+    if (s.dragHover && !w.results.empty()) dropOverlay();
+    if (s.savePrompt) savePrompt();
     dirty = false;
 }
 void Studio::paint(Painter& p, Workspace& w) {
     impl->build(w);
     impl->present(p);
+}
+std::optional<Point> Studio::Impl::thresholdIntercept(int bandIndex) const {
+    const auto& b = bands[static_cast<size_t>(bandIndex)];
+    const bool editing = dragMoved && dragging == bandIndex;
+    const double vt = editing ? preview.value : b.value;
+    if (!std::isfinite(vt) || !(b.lo <= vt && vt <= b.hi && b.yLo <= 0 && 0 <= b.yHi)) return std::nullopt;
+    const auto r = b.frame;
+    return Point{b.screenX(vt), r.y + r.h - float(-b.yLo / (b.yHi - b.yLo)) * r.h};
 }
 void Studio::Impl::present(Painter& p) {
     for (auto& i : items) {
@@ -382,14 +459,22 @@ void Studio::Impl::present(Painter& p) {
         case Mark::fill:
             p.fill(r.x, r.y, r.w, r.h, i.color, i.size);
             break;
+        case Mark::focus:
+            p.fill(r.x, r.y, r.w, r.h, colors[white], i.size);
+            p.stroke(r.x, r.y, r.w, r.h, i.color, 1.5f, i.size);
+            break;
+        case Mark::highlight:
         case Mark::stroke:
-            p.stroke(r.x, r.y, r.w, r.h, i.color, 1, i.size, i.flags != 0);
+            p.stroke(r.x, r.y, r.w, r.h, i.color, i.mark == Mark::highlight ? 1.5f : 1.f, i.size, i.flags != 0);
             break;
         case Mark::line:
             p.line(r.x, r.y, r.w, r.h, i.color, i.size);
             break;
         case Mark::dot:
             p.dot(r.x, r.y, i.size, i.color);
+            break;
+        case Mark::verticalText:
+            p.verticalText(r.x, r.y, r.w, r.h, i.text, i.size, i.color, (i.flags & 1) != 0, (i.flags & 2) != 0);
             break;
         case Mark::text:
             p.text(r.x, r.y, r.w, r.h, i.text, i.size, i.color, (i.flags & 1) != 0, i.flags >> 2);
@@ -403,6 +488,13 @@ void Studio::Impl::present(Painter& p) {
         case Mark::tft:
             p.tftMark(r.x, r.y, r.w);
             break;
+        case Mark::folder: {
+            auto at = [&](double x, double y) { return Point{r.x + x * r.w / 30, r.y + y * r.h / 24}; };
+            const Point points[]{at(3, 2), at(11, 2), at(15, 6), at(27, 6), at(29, 8), at(29, 20),
+                                 at(27, 22), at(3, 22), at(1, 20), at(1, 4), at(3, 2)};
+            p.path(points, i.color, 1.5f, false);
+            break;
+        }
         case Mark::downChevron:
         case Mark::rightChevron: {
             const double x = r.x + r.w / 2, y = r.y + r.h / 2;
@@ -454,7 +546,14 @@ void Studio::Impl::present(Painter& p) {
                 double v = (slope * (b.absX ? std::abs(x) : x) + intercept) * b.scale;
                 return r.y + r.h - static_cast<float>((v - b.yLo) / (b.yHi - b.yLo)) * r.h;
             };
-            Point path[] = {{r.x, y(b.lo)}, {r.x + r.w, y(b.hi)}, {}};
+            double lo = b.lo, hi = b.hi;
+            if (b.metric == "SS" && slope != 0) {
+                // The fit is in log10(A): extend each fitted endpoint by 1.5 decades.
+                const double pad = 1.5 / std::abs(slope);
+                lo = std::max(lo, b.left - pad);
+                hi = std::min(hi, b.right + pad);
+            }
+            Point path[] = {{b.screenX(lo), y(lo)}, {b.screenX(hi), y(hi)}, {}};
             size_t count = 2;
             if (b.absX && b.lo < 0 && b.hi > 0) {
                 path[2] = path[1];
@@ -462,14 +561,11 @@ void Studio::Impl::present(Painter& p) {
                 count = 3;
             }
             p.path({path, count}, i.color, 1.6f, true);
-            if (b.metric == "VT") {
-                const double vt = editing ? preview.value : b.value;
-                if (std::isfinite(vt))
-                    p.dot(r.x + float((vt - b.lo) / (b.hi - b.lo)) * r.w,
-                          r.y + r.h - float(-b.yLo / (b.yHi - b.yLo)) * r.h, 3, i.color);
-            }
             break;
         }
+        case Mark::fitDot:
+            if (auto dot = thresholdIntercept(i.flags)) p.dot(float(dot->x), float(dot->y), i.size, i.color);
+            break;
         case Mark::trace: {
             auto& tr = traces[static_cast<size_t>(i.flags)];
             if (tr.dots) {
@@ -490,9 +586,7 @@ StudioRect Studio::handle(Str metric, bool high) const {
         }
     return {};
 }
-void Studio::cancel() {
-    guideOpen = false;
-    impl->openFocused = false;
+void Studio::dismissTransient() {
     impl->pressed = false;
     impl->dragging = -1;
     impl->field = Field::none;
@@ -500,32 +594,16 @@ void Studio::cancel() {
     impl->menu = Act::none;
     impl->dirty = true;
 }
-Text Studio::identityAt(Workspace& w, float x, float y) {
-    auto& u = *impl;
-    u.build(w);
-    if (guideOpen || u.menu != Act::none) return {};
-    size_t row = selected;
-    if (x >= 0 || y >= 0) {
-        auto t = std::find_if(u.targets.rbegin(), u.targets.rend(), [&](const Target& target) {
-            return target.r.contains(x, y);
-        });
-        if (t == u.targets.rend() || (t->act != Act::device && t->act != Act::member &&
-            t->act != Act::row && t->act != Act::group)) return {};
-        row = t->index;
-    }
-    if (row >= w.results.size()) return {};
-    const auto& r = w.results[row];
-    if (r.source.empty()) return r.substrate;
-    Text identity = r.device + "\n" + r.source;
-    if (!r.sweep.empty() && r.sweep != fileName(r.source)) identity.append("\nSweep: ").append(r.sweep);
-    return identity;
+void Studio::cancel() {
+    guideOpen = false;
+    dismissTransient();
 }
 bool Studio::hover(float x, float y) {
     auto& u = *impl;
     auto crossed = [&](R r) { return r.contains(x, y) != r.contains(u.pointerX, u.pointerY); };
-    bool changed = (guideOpen && crossed(u.guideClose())) ||
-        std::any_of(u.targets.begin(), u.targets.end(), [&](const Target& t) {
-            return crossed(t.r);
+    bool changed = (!savePrompt && guideOpen && crossed(u.guideClose())) ||
+        std::ranges::any_of(u.targets, [&](const Target& t) {
+            return (savePrompt == (t.act == Act::confirm)) && crossed(t.r);
         });
     u.pointerX = x;
     u.pointerY = y;
@@ -537,7 +615,12 @@ StudioAction Studio::down(Workspace& w, float x, float y) {
     u.build(w);
     u.pointerX = x;
     u.pointerY = y;
-    u.openFocused = false;
+    if (savePrompt) {
+        u.touch();
+        for (const auto& t : u.targets)
+            if (t.r.contains(x, y)) return static_cast<StudioAction>(t.index);
+        return u.promptBox.contains(x, y) ? StudioAction::none : StudioAction::confirmCancel;
+    }
     u.pressed = true;
     if (guideOpen) {
         if (!u.guideBox.contains(x, y) || u.guideClose().contains(x, y))
@@ -550,7 +633,7 @@ StudioAction Studio::down(Workspace& w, float x, float y) {
     }
     if (u.menu != Act::none) {
         for (auto t = u.targets.rbegin(); t != u.targets.rend(); ++t)
-            if ((t->act == Act::choice || t->act == Act::open || t->act == Act::exports) && t->r.contains(x, y))
+            if ((t->act == Act::choice || t->act == Act::open || t->act == Act::save || t->act == Act::exports) && t->r.contains(x, y))
                 return u.activate(w, *t);
         u.menu = Act::none;
         u.dirty = true;
@@ -577,20 +660,36 @@ StudioAction Studio::down(Workspace& w, float x, float y) {
             }
         }
     }
-    if (chosen >= 0 && !readOnly) {
-        u.dragging = chosen;
-        u.dragStartX = x;
-        const auto& b = u.bands[static_cast<size_t>(chosen)];
-        u.dragStartBound = high ? b.right : b.left;
-        u.upper = high;
-        u.dragMoved = false;
-        return StudioAction::none;
+    if (!readOnly) {
+        const bool wholeRange = chosen < 0;
+        if (wholeRange) {
+            for (size_t i = 0; i < u.bands.size(); ++i) {
+                const auto& b = u.bands[i];
+                if (y >= b.frame.y && y <= b.frame.y + b.frame.h && b.left < b.right &&
+                    x > b.screenX(b.left) && x < b.screenX(b.right)) {
+                    chosen = static_cast<int>(i);
+                    break;
+                }
+            }
+        }
+        if (chosen >= 0) {
+            const auto& b = u.bands[static_cast<size_t>(chosen)];
+            u.dragging = chosen;
+            u.dragStartX = x;
+            u.dragStartLeft = b.left;
+            u.dragStartRight = b.right;
+            u.upper = high;
+            u.wholeRange = wholeRange;
+            u.dragMoved = false;
+            return StudioAction::none;
+        }
     }
     for (auto t = u.targets.rbegin(); t != u.targets.rend(); ++t)
         if (t->r.contains(x, y)) return u.activate(w, *t);
     return StudioAction::none;
 }
 StudioAction Studio::move(Workspace& w, float x, float) {
+    if (savePrompt) return StudioAction::none;
     auto& u = *impl;
     if (u.scrubbing && !u.branches.empty()) {
         auto n = static_cast<size_t>(std::lround(std::clamp((x - u.scrub.x) / u.scrub.w, 0.f, 1.f) *
@@ -605,40 +704,42 @@ StudioAction Studio::move(Workspace& w, float x, float) {
         (!u.dragMoved && x == u.dragStartX)) return StudioAction::none;
     auto& b = u.bands[static_cast<size_t>(u.dragging)];
     auto track = b.frame;
-    double v = std::lerp(b.lo, b.hi, std::clamp(static_cast<double>((x - track.x) / track.w), 0., 1.));
-    if (b.logFrequency) v = std::pow(10., v);
-    if (!b.samples.empty()) {
-        auto it = std::lower_bound(b.samples.begin(), b.samples.end(), v);
-        if (it == b.samples.end())
-            v = b.samples.back();
-        else if (it == b.samples.begin() || b.screenX(*it) - x < x - b.screenX(*std::prev(it)))
-            v = *it;
+    const double previousLeft = b.left, previousRight = b.right;
+    if (u.wholeRange) {
+        b.pan(u.dragStartLeft, u.dragStartRight, double(x - u.dragStartX) / track.w);
+    } else {
+        double v = std::lerp(b.lo, b.hi, std::clamp(static_cast<double>((x - track.x) / track.w), 0., 1.));
+        if (!b.samples.empty()) {
+            auto it = std::lower_bound(b.samples.begin(), b.samples.end(), v);
+            if (it == b.samples.end())
+                v = b.samples.back();
+            else if (it == b.samples.begin() || b.screenX(*it) - x < x - b.screenX(*std::prev(it)))
+                v = *it;
+            else
+                v = *std::prev(it);
+        }
+        if (u.upper)
+            b.right = std::max(std::nextafter(b.left, b.hi), v);
         else
-            v = *std::prev(it);
+            b.left = std::min(std::nextafter(b.right, b.lo), v);
     }
-    if (b.logFrequency) {
-        if (b.left == b.right) u.upper = v > b.left;
-        if (u.upper ? v <= b.left : v >= b.right) return StudioAction::none;
-    }
-    double previous = u.upper ? b.right : b.left;
-    if (u.upper)
-        b.right = b.logFrequency ? v : std::max(std::nextafter(b.left, b.hi), v);
-    else
-        b.left = b.logFrequency ? v : std::min(std::nextafter(b.right, b.lo), v);
-    if (previous != (u.upper ? b.right : b.left)) {
+    if (previousLeft != b.left || previousRight != b.right) {
         u.draft = {b.metric, b.branch, b.left, b.right, {}};
         u.preview = w.previewFit(selected, u.draft);
         u.previewLabel = quality(u.preview.r2);
         u.dragMoved = true;
-        if (b.logFrequency && previous == (u.upper ? b.left : b.right)) u.touch();
-        for (const auto& item : u.items)
-            if (item.mark == Mark::boundText && item.flags == 2 * u.dragging + int(u.upper) &&
-                u.measure.layout(boundValue(u.upper ? b.right : b.left) + item.text, item.size, false).advance > item.r.w)
+        for (const auto& item : u.items) {
+            if (item.mark != Mark::boundText || item.flags / 2 != u.dragging) continue;
+            const bool high = (item.flags & 1) != 0;
+            if ((high ? previousRight != b.right : previousLeft != b.left) &&
+                u.measure.layout(boundValue(high ? b.right : b.left) + item.text, item.size, false).advance > item.r.w)
                 u.touch();
+        }
     }
     return StudioAction::none;
 }
 StudioAction Studio::up(Workspace& w, float x, float y) {
+    if (savePrompt) return StudioAction::none;
     auto& u = *impl;
     move(w, x, y);
     u.dirty |= u.pressed;
@@ -654,12 +755,15 @@ StudioAction Studio::up(Workspace& w, float x, float y) {
         u.dirty = true;
         return StudioAction::none;
     }
-    if (!readOnly && x != u.dragStartX && u.dragStartBound != (u.upper ? b.right : b.left))
-        w.review(selected, {b.metric, b.branch, b.left, b.right, {}}, message);
+    const bool changed = u.wholeRange ? b.left != u.dragStartLeft || b.right != u.dragStartRight
+                         : x != u.dragStartX && (u.upper ? b.right != u.dragStartRight : b.left != u.dragStartLeft);
+    if (!readOnly && changed) w.review(selected, {b.metric, b.branch, b.left, b.right, {}}, message);
     u.dirty = true;
     return StudioAction::none;
 }
 StudioAction Studio::key(Workspace& w, unsigned vk, bool ctrl, bool shift) {
+    if (savePrompt) return vk == 13 ? StudioAction::confirmSave
+                         : vk == 27 ? StudioAction::confirmCancel : StudioAction::none;
     auto& u = *impl;
     if (vk && (u.dragging >= 0 || u.scrubbing)) cancel();
     u.build(w);
@@ -687,19 +791,13 @@ StudioAction Studio::key(Workspace& w, unsigned vk, bool ctrl, bool shift) {
         if (vk == 'E' && !w.results.empty()) return StudioAction::bundle;
         return StudioAction::none;
     }
-    if (vk >= '1' && vk <= '3') {
+    if (vk >= '1' && vk <= '2') {
         u.setTab(w, vk - '1');
     }
     if (vk == 27) {
         cancel();
         return StudioAction::none;
     }
-    if (w.results.empty() && vk == 9) {
-        u.openFocused = true;
-        u.dirty = true;
-    }
-    if (w.results.empty() && u.openFocused && (vk == 13 || vk == 32))
-        return StudioAction::loadFiles;
     if (w.results.empty()) return StudioAction::none;
     if (!u.devices.empty() && (vk == 'J' || vk == 40 || vk == 'K' || vk == 38)) {
         bool next = vk == 'J' || vk == 40;
@@ -719,6 +817,7 @@ StudioAction Studio::key(Workspace& w, unsigned vk, bool ctrl, bool shift) {
     return StudioAction::none;
 }
 void Studio::wheel(Workspace& w, float x, float y, int n) {
+    if (savePrompt) return;
     auto& u = *impl;
     u.build(w);
     if (!n || u.menu != Act::none) return;

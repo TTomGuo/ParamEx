@@ -25,13 +25,12 @@ struct Fixture {
 
 bool separate(const StudioRect& a, const StudioRect& b);
 StudioAction click(Studio& view, Workspace& work, float x, float y);
-StudioRect target(Studio& view, Workspace& work, ui::Act act, size_t index = Text::npos);
-StudioAction press(Studio& view, Workspace& work, ui::Act act, size_t index = Text::npos);
+StudioRect target(Studio& view, Workspace& work, ui::Act act, size_t index = Text::npos, size_t series = Text::npos);
+StudioAction press(Studio& view, Workspace& work, ui::Act act, size_t index = Text::npos, size_t series = Text::npos);
 
 void checkWorkbench(Workspace& work);
 void checkControls(const Workspace& fixture);
 void checkTextLayout(const Workspace& fixture);
 void checkPlotCases();
 void checkSweepIdentity(const fs::path& directory);
-void checkCapacitance(Workspace work);
 } // namespace px::test

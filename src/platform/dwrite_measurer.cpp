@@ -18,7 +18,7 @@ struct DirectWriteMeasurer::Fonts {
         float size;
         bool bold;
         ComPtr<IDWriteTextLayout> layout;
-        float advance, baseline;
+        float advance, baseline, height;
     };
     Vector<Cached> cache;
     size_t next = 0;
@@ -46,7 +46,7 @@ MeasuredText DirectWriteMeasurer::layout(std::string_view text, float size, bool
     if (!error.empty()) return {};
     for (const auto& run : fonts->cache)
         if (run.size == size && run.bold == bold && run.text == text)
-            return {run.layout.Get(), run.advance, run.baseline};
+            return {run.layout.Get(), run.advance, run.baseline, run.height};
     auto u = wideText(text, error);
     if (!error.empty()) return {};
     auto length = static_cast<UINT32>(u.size() - 1);
@@ -71,8 +71,8 @@ MeasuredText DirectWriteMeasurer::layout(std::string_view text, float size, bool
     DWRITE_LINE_METRICS line{};
     UINT32 count = 0;
     if (!require(layout->GetMetrics(&metrics), error) || !require(layout->GetLineMetrics(&line, 1, &count), error)) return {};
-    MeasuredText result{layout.Get(), metrics.widthIncludingTrailingWhitespace, line.baseline};
-    Fonts::Cached run{Text(text), size, bold, std::move(layout), result.advance, result.baseline};
+    MeasuredText result{layout.Get(), metrics.widthIncludingTrailingWhitespace, line.baseline, line.height};
+    Fonts::Cached run{Text(text), size, bold, std::move(layout), result.advance, result.baseline, result.height};
     if (fonts->cache.size() < 768) fonts->cache.push_back(std::move(run));
     else {
         fonts->cache[fonts->next] = std::move(run);

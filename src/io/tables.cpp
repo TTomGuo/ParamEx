@@ -24,7 +24,7 @@ Unit displayUnit(std::string_view key,Vector<double> values) {
     static constexpr struct { const char* metric; const char* unit; } units[] = {
         {"VT","V"},{"Von","V"},{"DeltaVT","V"},{"VA","V"},{"SS","mV/dec"},
         {"mu_lin","cm²/(V·s)"},{"mu_sat","cm²/(V·s)"},{"mu0","cm²/(V·s)"},
-        {"Ci","nF/cm²"},{"K","A/V²"},{"Rsh","Ω/□"},{"RcW","Ω·cm"},{"LT","µm"},
+        {"r_lin","%"},{"r_sat","%"},{"K","A/V²"},{"Rsh","Ω/□"},{"RcW","Ω·cm"},{"LT","µm"},
         {"Rc","Ω"},{"2Rc","Ω"},{"ro","Ω"},{"Ron","Ω"},{"lambda","1/V"}
     };
     for (const auto& u:units) if (key==u.metric) return {u.unit};
@@ -62,8 +62,11 @@ const Text& Result::conditionFor(std::string_view branch) const {
 
 Vector<DeviceAverage> deviceAverages(std::span<const Result> results) {
     Vector<DeviceAverage> rows;
-    for (const auto& r:results) for (const auto& m:r.analysis.metrics)
-        if (!internalMetric(m.key)) rows.push_back({&r,&m,m.status=="Err" ? missing : m.value,r.conditionFor(m)});
+    for (const auto& r:results) {
+        if (r.excluded) continue;
+        for (const auto& m:r.analysis.metrics)
+            if (!internalMetric(m.key)) rows.push_back({&r,&m,m.status=="Err" ? missing : m.value,r.conditionFor(m)});
+    }
     std::ranges::sort(rows, {}, deviceKey);
     size_t written=0;
     for (size_t i=0;i<rows.size();) {
@@ -88,7 +91,7 @@ Vector<Sheet> resultTables(std::span<const Result> results) {
     auto& diag=sheets[2];
     detail.name="Results";
     appendText(detail.rows.emplace_back(),{"Cohort","Substrate","Device","Family","Source","Sweep","Condition","Branch",
-        "Metric","Value","Unit","Status","Reason","xMin","xMax","R²","Points","Slope (native units)","Intercept (native units)","Fit mode"});
+        "Metric","Value","Unit","Status","Reason","xMin","xMax","R²","Points","Slope (native units)","Intercept (native units)","Fit mode","Lot status"});
     diag.name="Diagnostics";
     appendText(diag.rows.emplace_back(),{"Cohort","Substrate","Device","Family","Source","Sweep","Condition","Status","Diagnostic"});
     struct Column {
@@ -114,6 +117,8 @@ Vector<Sheet> resultTables(std::span<const Result> results) {
             auto& row=addResultRow(detail.rows,r,r.condition);
             row.resize(row.size()+4);
             appendText(row,{"Err",r.analysis.diagnostics.empty() ? "No supported measurement" : r.analysis.diagnostics.front()});
+            row.resize(detail.rows.front().size()-1);
+            appendText(row,{r.excluded ? "Excluded" : ""});
         }
         for (auto& m:r.analysis.metrics) {
             const auto& u=columns.at(m.key).unit;
@@ -122,7 +127,7 @@ Vector<Sheet> resultTables(std::span<const Result> results) {
             row.push_back(numericCell(m.value*u.factor));
             appendText(row,{u.name,m.status,m.reason});
             appendNumbers(row,{m.xMin,m.xMax,m.r2,m.n ? static_cast<double>(m.n) : missing,m.slope,m.intercept});
-            appendText(row,{m.manual ? "Manual" : ""});
+            appendText(row,{m.manual ? "Manual" : "",r.excluded ? "Excluded" : ""});
         }
     }
     summary.name="Summary";

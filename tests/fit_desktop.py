@@ -2,11 +2,12 @@
 import ctypes as C
 from ctypes import wintypes as W
 from concurrent.futures import Future
+from contextlib import contextmanager
 import subprocess
 from threading import Thread
 import uuid
 
-from session_lifecycle import B, H, U, api, k, u
+from session_lifecycle import B, H, U, api, dpi, k, rect, u
 
 
 # subprocess.STARTUPINFO does not expose lpDesktop. Specify it at creation,
@@ -27,7 +28,7 @@ def checked(value):
     return value
 
 
-def run_private(exe, session, env, replay, protected_pid):
+def run_private(exe, session, env, replay, protected_pid, *, portable=True):
     name = 'ParamEx-fit-' + uuid.uuid4().hex
     desk = api(u, 'CreateDesktopW', H, W.LPCWSTR, W.LPCWSTR, C.c_void_p, U, U, C.c_void_p)(
         name, None, None, 0, 0x1ff, None)
@@ -39,7 +40,8 @@ def run_private(exe, session, env, replay, protected_pid):
     worker = None
     try:
         startup = StartupInfo(cb=C.sizeof(StartupInfo), desktop=name)
-        command = C.create_unicode_buffer(subprocess.list2cmdline([exe, '--portable', session]))
+        args = [exe, '--portable', session] if portable else [exe, session]
+        command = C.create_unicode_buffer(subprocess.list2cmdline(args))
         block = '\0'.join(f'{key}={env[key]}' for key in sorted(env, key=str.upper)) + '\0\0'
         checked(api(k, 'CreateProcessW', B, W.LPCWSTR, W.LPWSTR, C.c_void_p, C.c_void_p, B, U,
                     W.LPCWSTR, W.LPCWSTR, C.POINTER(StartupInfo), C.POINTER(ProcessInfo))(
@@ -81,7 +83,8 @@ def run_private(exe, session, env, replay, protected_pid):
         api(u, 'CloseDesktop', B, H)(desk)
 
 
-def fit_limits(h, scale, client):
+@contextmanager
+def client_pixels(h, client):
     # GetDC/screen grabs cannot read DirectComposition on a non-input desktop.
     # Print only the Studio client into a memory DC (PW_CLIENTONLY | PW_RENDERFULLCONTENT).
     g = C.WinDLL('gdi32', use_last_error=True)
@@ -94,23 +97,7 @@ def fit_limits(h, scale, client):
         old = checked(select(mem, bitmap))
         checked(api(u, 'PrintWindow', B, H, H, U)(h, mem, 3))
         pixel = api(g, 'GetPixel', U, H, C.c_int, C.c_int)
-
-        def blue(x, y):
-            rgb = pixel(mem, x, round(y * scale))
-            b = (rgb >> 16) & 255
-            return b - (rgb & 255) > 120 and b - ((rgb >> 8) & 255) > 100
-
-        # Both limits cross all three rows. Count contiguous strokes, not the
-        # extrema of arbitrary blue pixels (a single limit isn't a valid fit).
-        runs = []
-        for x in range(round(289 * scale), round(615 * scale)):
-            if all(blue(x, y) for y in (173, 248, 322)):
-                if runs and runs[-1][1] + 1 == x:
-                    runs[-1][1] = x
-                else:
-                    runs.append([x, x])
-        if len(runs) == 2:
-            return tuple((a + b) / (2 * scale) for a, b in runs)
+        yield lambda x, y: pixel(mem, x, y)
     finally:
         if old:
             select(mem, old)
@@ -119,3 +106,45 @@ def fit_limits(h, scale, client):
         if mem:
             api(g, 'DeleteDC', B, H)(mem)
         api(u, 'ReleaseDC', C.c_int, H, H)(h, dc)
+
+
+def active_dataset(h):
+    client = W.RECT()
+    assert rect(h, C.byref(client))
+    scale = dpi(h) / 96
+    with client_pixels(h, (client.right, client.bottom)) as pixel:
+        # Blank top padding of each tab; only the active pill is white.
+        for dataset, offset in [('I–V', -42), ('TLM', 42)]:
+            if pixel(round(client.right / 2 + offset * scale), round(15 * scale)) == 0xffffff:
+                return dataset
+
+
+def save_prompt_visible(h):
+    client = W.RECT()
+    assert rect(h, C.byref(client))
+    scale = dpi(h) / 96
+    cx, cy = client.right / 2, client.bottom / 2
+    with client_pixels(h, (client.right, client.bottom)) as pixel:
+        # Sample the blank white card and the primary button above its label.
+        return (pixel(round(cx - 160*scale), round(cy + 18*scale)) == 0xffffff and
+                pixel(round(cx + 130*scale), round(cy + 27*scale)) in (0xff3c00, 0xd63000))
+
+
+def fit_limits(h, scale, client):
+    with client_pixels(h, client) as pixel:
+        def blue(x, y):
+            rgb = pixel(x, round(y * scale))
+            b = (rgb >> 16) & 255
+            return b - (rgb & 255) > 120 and b - ((rgb >> 8) & 255) > 100
+
+        # Both limits cross all three rows. Count contiguous strokes, not the
+        # extrema of arbitrary blue pixels (a single limit isn't a valid fit).
+        runs = []
+        for x in range(round(324 * scale), round(616 * scale)):
+            if all(blue(x, y) for y in (173, 248, 322)):
+                if runs and runs[-1][1] + 1 == x:
+                    runs[-1][1] = x
+                else:
+                    runs.append([x, x])
+        if len(runs) == 2:
+            return tuple((a + b) / (2 * scale) for a, b in runs)

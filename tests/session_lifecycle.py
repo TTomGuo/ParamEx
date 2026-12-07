@@ -1,4 +1,4 @@
-"""Windows desktop regression. Run with Python 3 and the path to ParamEx.exe."""
+"""Replay the session lifecycle on a private desktop; setup as for fit_capture.py."""
 import ctypes as C
 from ctypes import wintypes as W
 import json
@@ -6,7 +6,6 @@ import os
 from pathlib import Path
 import shutil
 import struct
-import subprocess
 import sys
 import tempfile
 import time
@@ -84,8 +83,9 @@ def pick_path(dialog, path):
     wait(lambda: not visible(dialog), 'picker did not accept filename')
 
 
-def drop(h, path):
-    payload = struct.pack('<IiiII', 20, 0, 0, 0, 1) + (str(path) + '\0\0').encode('utf-16-le')
+def drop(h, *paths):
+    assert paths
+    payload = struct.pack('<IiiII', 20, 0, 0, 0, 1) + ('\0'.join(map(str, paths)) + '\0\0').encode('utf-16-le')
     block = api(k, 'GlobalAlloc', H, U, C.c_size_t)(0x42, len(payload))
     ptr = api(k, 'GlobalLock', C.c_void_p, H)(block)
     assert ptr
@@ -95,8 +95,11 @@ def drop(h, path):
 
 
 def exercise(root, binary):
+    from fit_desktop import active_dataset, run_private, save_prompt_visible
+
     exe = root / 'ParamEx.exe'
     shutil.copyfile(binary, exe)
+    (root / 'ParamEx.exe.update-lock').touch()
     csv = root / 'Transfer.csv'
     csv.write_text('VG,ID\n0,1e-10\n1,2e-9\n2,4e-8\n3,8e-7\n')
     device = {'name': 'D', 'geometry': {'widthUm': 200}, 'files': [{'path': csv.name}]}
@@ -107,10 +110,10 @@ def exercise(root, binary):
     shutil.copyfile(first, second)
     bad = root / 'invalid.paramex'
     bad.write_text('{incomplete')
-    env = dict(os.environ, LOCALAPPDATA=str(root / 'local'), APPDATA=str(root / 'profile'))
-    child = subprocess.Popen([exe, '--portable', first], cwd=root, env=env)
-    try:
-        h = wait(lambda: window(child.pid, 'ParamEx.Studio'), 'private Studio')
+    env = dict(os.environ, LOCALAPPDATA=str(root / 'local'), APPDATA=str(root / 'profile'), TEMP=str(root), TMP=str(root))
+
+    def replay(pid, exited):
+        h = wait(lambda: window(pid, 'ParamEx.Studio'), 'private Studio')
         def named(path, dirty=False):
             wait(lambda: path.name in title(h) and ('*' in title(h)) == dirty, f'title: {path.name}, dirty={dirty}')
         named(first)
@@ -119,6 +122,8 @@ def exercise(root, binary):
         scale = dpi(h) / 96
         assert position(h, None, 0, 0, round(1024*scale)+r.right-r.left-c.right,
                         round(680*scale)+r.bottom-r.top-c.bottom, 0x16)
+
+        wait(lambda: active_dataset(h) == 'I–V', 'saved Transfer document opened in I–V')
 
         def width(value=None):
             def open_editor():
@@ -136,12 +141,16 @@ def exercise(root, binary):
             wait(lambda: not find(h, None, 'Edit', None), 'editor dismissed')
             return float(buf.value)
 
-        def answer(button, close_while_saving=False):
-            dlg = wait(lambda: window(child.pid, '#32770'), 'decision dialog')
-            assert post(dlg, 0x111, button, 0)
+        def answer(choice, close_while_saving=False):
+            wait(lambda: save_prompt_visible(h), f'save card appeared before {choice}')
+            assert not window(pid, '#32770'), 'unexpected native dialog for save confirmation'
+            if choice in ('escape', 'enter'):
+                assert post(h, 0x100, 27 if choice == 'escape' else 13, 1)
+            else:
+                click(h, {'backdrop': 40, 'discard': 563, 'save': 650}[choice], 377)
             if close_while_saving:
                 assert post(h, 0x10, 0, 0)
-            wait(lambda: not visible(dlg), 'dialog dismissed')
+            wait(lambda: not save_prompt_visible(h), f'{choice} dismissed the card')
 
         # Opening even a noncanonical saved document is clean. No prompt.
         drop(h, second)
@@ -159,29 +168,30 @@ def exercise(root, binary):
         # The actual Open picker uses the same replacement gate as drop.
         unsupported = root / 'future.paramex'
         unsupported.write_text('{"version":99,"cohorts":[]}')
-        click(h, 812, 23)
-        click(h, 825, 57)
-        dlg = wait(lambda: window(child.pid, '#32770'), 'Open picker')
+        click(h, 156, 68)
+        click(h, 160, 102)
+        dlg = wait(lambda: window(pid, '#32770'), 'Open picker')
         pick_path(dlg, unsupported)
         assert width() == 321.5
         named(second, True)
         print('PASS: malformed drop and unsupported Open preserve second.paramex and W=321.5')
         # Cancel each destructive command, including validated replacement.
-        for request in (lambda: click(h, 211, 67), lambda: post(h, 0x10, 0, 0), lambda: drop(h, first)):
+        for request, choice in ((lambda: click(h, 211, 67), 'escape'), (lambda: post(h, 0x10, 0, 0), 'backdrop'),
+                                (lambda: drop(h, first), 'escape')):
             request()
-            answer(2)
+            answer(choice)
             named(second, True)
             assert width() == 321.5
-        print('PASS: Cancel vetoes Clear, Close and validated replacement')
+        print('PASS: Escape and backdrop veto Clear, Close and validated replacement')
         # The existing document is locked against replacement: a failed save must veto Clear.
         with second.open('rb'):
             click(h, 211, 67)
-            answer(6, close_while_saving=True)
+            answer('save', close_while_saving=True)
             assert width() == 321.5
         named(second, True)
         print('PASS: failed locked-file Save vetoes Clear and a concurrent Close')
         drop(h, first)
-        answer(6)
+        answer('enter')
         named(first)
         assert json.loads(second.read_text())['cohorts'][0]['substrates'][0]['devices'][0]['geometry']['widthUm'] == 321.5
         print('PASS: save-then-replace writes W=321.5 to second.paramex before opening first.paramex')
@@ -191,32 +201,37 @@ def exercise(root, binary):
         drop(h, more)
         assert post(h, 0x10, 0, 0)
         named(first, True)
-        if window(child.pid, '#32770'):
-            answer(2)
+        assert post(h, 0x100, 27, 1)  # Cancel if Close arrived after the append completed.
         click(h, 211, 67)
-        answer(7)
+        answer('discard')
         wait(lambda: title(h) == 'ParamEx · Studio', 'discard applied Clear')
         print('PASS: Close during append does not lose the import; Discard then clears it')
         # A new import has no save destination. Cancelling its Save picker vetoes Close.
         drop(h, csv)
         wait(lambda: '*' in title(h), 'new import is unsaved')
         assert post(h, 0x10, 0, 0)
-        answer(6)
-        answer(2)
-        assert '*' in title(h) and child.poll() is None
+        answer('enter')
+        picker = wait(lambda: window(pid, '#32770'), 'Save As picker')
+        assert post(picker, 0x111, 2, 0)
+        wait(lambda: not visible(picker), 'picker cancelled')
+        assert '*' in title(h) and not exited()
         drop(h, second)
-        answer(7)
+        answer('discard')
         named(second)
-        assert width() == 321.5
-        assert post(h, 0x10, 0, 0) and child.wait(timeout=5) == 0
-        print('PASS: cancelled Save picker keeps unsaved import; Discard replaces; clean Close exits 0')
-    finally:
-        if child.poll() is None:
-            child.kill()
-            child.wait(timeout=5)
+        assert width(432.5) == 321.5
+        named(second, True)
+        drop(h, second)
+        answer('enter')
+        named(second)
+        assert width() == 432.5  # The validated pre-save snapshot must not replace the just-saved data.
+        assert post(h, 0x10, 0, 0)
+        wait(exited, 'clean Close')
+        print('PASS: cancelled Save picker keeps unsaved import; Discard replaces; Save to the same path retains edits')
+
+    run_private(exe, first, env, replay, int(os.environ['QA_DAEMON_PID']))
 
 
 if __name__ == '__main__':
     with tempfile.TemporaryDirectory(prefix='ParamEx lifecycle ') as directory:
         exercise(Path(directory), Path(sys.argv[1]).resolve())
-    print('PASS: native session lifecycle')
+    print('PASS: Studio session lifecycle')

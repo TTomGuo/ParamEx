@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <set>
 
 namespace px {
 namespace {
@@ -67,7 +68,6 @@ bool measurementExtension(const Text& path) {
 void rebaseSession(Session& session, const Text& from, const Text& out, Text& error) {
     auto rebase = [&](const Text& ref) { return relativePath(joinPath(from, ref, error), out, error, /*preserveCase=*/true); };
     for (auto& c : session.cohorts) {
-        if (!c.geometry.ciPath.empty()) c.geometry.ciPath = rebase(c.geometry.ciPath);
         for (auto& sub : c.substrates)
             for (auto& d : sub.devices) {
                 for (auto& f : d.files) {
@@ -96,19 +96,21 @@ bool varies(const Vector<double>* values) {
 }
 const char* assignedFamily(const Text& name) {
     const auto family = lower(name);
-    if (family == "cv" || family == "c-v" || family == "cf" || family == "c-f") return "CV";
     if (family == "transfer") return "Transfer";
     if (family == "output") return "Output";
     if (family == "tlm") return "TLM";
     return nullptr;
 }
 const char* familyOf(const Sweep& s, const Source& f, const Text& path, Text& error) {
+    if (!s.get(Role::ID)) {
+        error = "Unsupported measurement: drain current is required";
+        return nullptr;
+    }
     if (!f.family.empty()) {
-        if (auto family = assignedFamily(f.family)) return s.get(Role::C) ? "CV" : family;
+        if (auto family = assignedFamily(f.family)) return family;
         error = "Unknown assigned family " + f.family;
         return nullptr;
     }
-    if (s.get(Role::C)) return "CV";
     auto setup = s.meta.find("SetupTitle");
     auto hint = fileName(path);
     hint += ' ';
@@ -119,42 +121,37 @@ const char* familyOf(const Sweep& s, const Source& f, const Text& path, Text& er
     const auto folder = fileName(parent);
     double numeric;
     if (hint.find("tlm") != hint.npos || lower(folder).find("tlm") != hint.npos ||
-        (lengthFolder(parent) && s.get(Role::ID) && (!parseNumber(folder,numeric) ||
+        (lengthFolder(parent) && (!parseNumber(folder,numeric) ||
             lower(fileName(parentPath(parent))).find("tlm") != hint.npos)))
         return "TLM";
-    if (s.get(Role::ID) && varies(s.get(Role::VD))) {
+    if (varies(s.get(Role::VD))) {
         if (!s.get(Role::VG) || heldGateSteps(s)) return "Output";
         // A nominal VDS is fit evidence, not proof that the drain was held.
         if (varies(s.get(Role::VG)) && std::isfinite(fixedDrain(s,/*measuredOnly=*/true))) return "Transfer";
         error = "Both gate and drain vary without a resolved gate step or fixed drain bias";
         return nullptr;
     }
-    if (s.get(Role::VG) && s.get(Role::ID)) return "Transfer";
-    if (s.get(Role::VD) && s.get(Role::ID)) return "Output";
+    if (s.get(Role::VG)) return "Transfer";
+    if (s.get(Role::VD)) return "Output";
     error = "Unrecognized measurement family";
     return nullptr;
 }
-struct Measurement {
-    size_t row;
-    const Sweep* sweep;
-    const Device* device;
-    const Text* path;
-    double fileLength;
-};
 struct Dimension {
     const char* key;
     double Geometry::* value;
 };
 constexpr Dimension dimensions[] = {{"L_um", &Geometry::lengthUm},
                                     {"W_um", &Geometry::widthUm},
-                                    {"area_cm2", &Geometry::areaCm2},
                                     {"Ci", &Geometry::ci}};
-Geometry geometryFor(const Sweep& s, const Cohort& cohort, const Device& device) {
+Geometry geometryFor(const Sweep& s, const Cohort& cohort, const Device& device,
+                     bool appliedWL, bool appliedCi, std::string_view family) {
     const Geometry& own = device.geometry;
     Geometry g = inheritGeometry(cohort.geometry, own);
     if (own.ciSource.empty() && std::isfinite(own.ci)) g.ciSource = "Manual";
     for (auto [key, field] : dimensions) {
         if (std::isfinite(own.*field) || (field == &Geometry::ci && !own.ciSource.empty())) continue;
+        if ((appliedWL && (field == &Geometry::widthUm || (family != "TLM" && field == &Geometry::lengthUm))) ||
+            ((appliedCi || family != "Transfer") && field == &Geometry::ci)) continue;
         auto it = s.meta.find(key);
         double value;
         if (it == s.meta.end()) continue;
@@ -164,49 +161,6 @@ Geometry geometryFor(const Sweep& s, const Cohort& cohort, const Device& device)
     }
     return g;
 }
-void useMeasuredCi(Settings& geometry, double value, bool expectsCv) {
-    if (!std::isfinite(value) && !expectsCv && geometry.ciPath.empty()) {
-        // An automatic C-V marker without a remaining source is not an override.
-        if (geometry.ciSource == "CV") geometry.ciSource.clear();
-        return;
-    }
-    if (geometry.ciSource == "CV" || (geometry.ciSource.empty() && !std::isfinite(resolvedCi(geometry)))) {
-        geometry.ciSource = "CV";
-        geometry.ci = value;
-    }
-}
-double measuredCi(const Result& r) {
-    const auto it = std::ranges::find(r.analysis.metrics, "Ci", &Metric::key);
-    return it == r.analysis.metrics.end() ? missing : it->value;
-}
-SourceMatch pinSource(const Text& base, const Settings& lot, const Source& file) {
-    auto match = matchSource(base, lot.ciPath, file.path);
-    if (match == SourceMatch::unknown && file.expectsCv == false) {
-        // A known non-C-V input (including an unrelated, previously rejected file)
-        // is not a missing calibration. Never use that hint to dismiss a spelling alias.
-        Text error;
-        auto pin = joinPath(base, lot.ciPath, error), source = joinPath(base, file.path, error);
-        if (!samePath(pin, source, error) && !exists(source, error) && error.empty()) return SourceMatch::different;
-    }
-    return match;
-}
-// All eligible assignments must prove the same normalization. No evidence is not agreement.
-struct PinResolution {
-    double value = missing;
-    bool conflict = false, incomplete = false, assigned = false, uncertainIdentity = false;
-    void observe(double ci) {
-        if (!std::isfinite(value)) value = ci;
-        else if (ci != value) conflict = true;
-    }
-    const char* diagnostic() const {
-        if (uncertainIdentity) return "Reselect lot C-V or restore the source: file identity is unverified.";
-        if (conflict || (incomplete && std::isfinite(value)))
-            return "Reselect lot C-V: assignments disagree or are unverified.";
-        if (!assigned) return "Reselect lot C-V: the pinned assignment is absent.";
-        if (incomplete) return "Restore or reselect lot C-V: the pinned sweep is unavailable.";
-        return nullptr;
-    }
-};
 bool covers(const Review& w, const Result& r) {
     return (w.source.empty() || w.source == r.source) && (w.sweep.empty() || w.sweep == r.sweep);
 }
@@ -215,13 +169,12 @@ void appendReviews(Vector<Override>& reviews, const Device& d, const Result& r) 
         if (covers(w, r)) reviews.push_back(w);
 }
 Analysis fitMeasurement(const Sweep& sweep, const Result& r, const Device& d,
-                        double referenceHz, const Override* draft = nullptr) {
+                        const Override* draft = nullptr) {
     Vector<Override> windows;
     if (draft) windows.push_back(*draft);
     appendReviews(windows, d, r);
     if (r.family == "Output") return output(sweep, windows);
     if (!r.fitGeometry) return {};
-    if (r.family == "CV") return dielectric(sweep, *r.fitGeometry, referenceHz, windows);
     if (r.family == "Transfer") return transfer(sweep, *r.fitGeometry, windows);
     return {};
 }
@@ -288,7 +241,6 @@ bool Workspace::seedFrom(const Workspace& original, Text& error) {
     savedFingerprint = original.savedFingerprint;
     unsaved = original.unsaved;
     fallbackVds = original.fallbackVds;
-    referenceHz = original.referenceHz;
     return true;
 }
 Workspace::Input Workspace::readInput(const Source& f, const Text& path, Text problem) {
@@ -332,14 +284,9 @@ bool Workspace::load(std::span<const Text> paths, Text& error, const Text& exclu
         const auto from = parentPath(path);
         rebaseSession(next, from, base.empty() ? from : base, error);
         if (!error.empty()) return false;
-        double fallback = missing, reference = defaultReferenceHz;
+        double fallback = missing;
         if (!next.extra.empty()) {
             auto object = extras(next.extra, error);
-            if (const auto* hz = object.find("referenceHz")) {
-                if (hz->kind == Json::Number && hz->scalar > 0 && std::isfinite(hz->scalar))
-                    reference = hz->scalar;
-                else error = "Reference frequency must be finite and positive.";
-            }
             // Normalize the alias on import so older releases can read the next save.
             if (error.empty() && object.find("fallbackVds")) {
                 object.take("tlmFallbackVds", error);
@@ -358,7 +305,6 @@ bool Workspace::load(std::span<const Text> paths, Text& error, const Text& exclu
         if (base.empty()) base = from;
         session = std::move(next);
         fallbackVds = fallback;
-        referenceHz = reference;
         opened = path;
     } else {
         if (base.empty()) base = parentPath(absolutePath(paths.front(), error));
@@ -376,7 +322,6 @@ bool Workspace::load(std::span<const Text> paths, Text& error, const Text& exclu
             seen.push_back(path);
             auto& file = candidates[{parentPath(path),companionBase(stem(path))}].emplace_back();
             file.path = relativePath(path,base,error,/*preserveCase=*/true);
-            file.expectsCv = false; // Newly added, with no prior measurement history.
             fresh.emplace(file.path,readInput(file,path,std::move(problem)));
         };
         for (auto& input : paths) {
@@ -446,37 +391,29 @@ bool Workspace::load(std::span<const Text> paths, Text& error, const Text& exclu
 }
 void Workspace::recompute() {
     results.clear();
-    Vector<std::pair<size_t, const char*>> sourceDiagnostics;
     size_t offset = 0;
     const Text fallback = std::isfinite(fallbackVds) ? number(fallbackVds) : Text{};
     for (auto& c : session.cohorts) {
-        // Measured normalization is valid only after this extraction verifies its sources.
-        if (c.geometry.ciSource == "CV") c.geometry.ci = missing;
-        bool cohortExpectsCv = false;
-        Vector<Measurement> electrical;
-        Vector<double> cohortCi;
-        PinResolution pin;
-        Vector<size_t> pinRows;
-        const size_t firstRow = results.size();
-        for (auto& sub : c.substrates)
+        Text error;
+        const auto flags = extras(c.geometry.extra, error);
+        auto applied = [&](const char* key) {
+            const auto* flag = flags.find(key);
+            return flag && flag->kind == Json::Number && flag->scalar == 1;
+        };
+        const bool appliedWL = applied("appliedWL"), appliedCi = applied("appliedCi");
+        Vector<Result> groups; // Keep aggregate rows after all source rows.
+        for (auto& sub : c.substrates) {
+            Vector<TlmInput> lengths;
+            Vector<Override> lengthReviews;
             for (auto& d : sub.devices) {
-                if (d.geometry.ciSource == "CV") d.geometry.ci = missing;
-                bool deviceExpectsCv = false;
-                Vector<double> deviceCi;
                 for (auto& file : d.files) {
-                    const size_t first = results.size();
-                    const auto match = pinSource(base, c.geometry, file);
-                    const bool pinned = match == SourceMatch::same;
-                    const bool eligible = c.geometry.acceptsOwner(sub.name, d.name);
-                    const bool candidate = pinned && eligible;
-                    if (match == SourceMatch::unknown && eligible) pin.uncertainIdentity = true;
-                    bool verifiedCv = false;
                     const auto hint = assignedFamily(file.family);
                     auto addRow = [&]() -> Result& {
                         auto& r = results.emplace_back();
                         r.cohort = c.name;
                         r.substrate = sub.name;
                         r.device = d.name;
+                        r.excluded = d.excluded;
                         r.source = file.path;
                         r.family = hint ? hint : file.family;
                         return r;
@@ -485,7 +422,6 @@ void Workspace::recompute() {
                     for (auto& sweep : input.sweeps) {
                         auto& r = addRow();
                         r.sweep = sweep.name;
-                        r.sweepNameVerified = sweep.nameVerified;
                         // A family hint must not turn a rejected sheet into a measurement.
                         if (sweep.columns.empty() || sweep.columns.front().values.empty()) {
                             r.analysis.diagnostics = sweep.diagnostics;
@@ -494,8 +430,6 @@ void Workspace::recompute() {
                         Text problem;
                         auto family = familyOf(sweep, file, input.path, problem);
                         if (!family) {
-                            // An invalid family assignment can't disprove the observed capacitance columns.
-                            if (sweep.get(Role::C)) file.expectsCv = true;
                             r.analysis.diagnostics = sweep.diagnostics;
                             r.analysis.diagnostics.push_back(std::move(problem));
                             continue;
@@ -510,20 +444,47 @@ void Workspace::recompute() {
                                 r.condition = "Fallback VDS=" + fallback + " V";
                             }
                         }
-                        if (r.family == "CV") {
-                            file.expectsCv = true; // Any sweep in a packed source can supply Ci.
-                            r.fitGeometry = geometryFor(sweep, c, d);
-                            r.analysis = fitMeasurement(sweep, r, d, referenceHz);
-                            if (const double ci = measuredCi(r); std::isfinite(ci)) {
-                                deviceCi.push_back(ci);
-                                if (!pinned || (r.sweepNameVerified && r.sweep == c.geometry.ciSweep)) {
-                                    verifiedCv = true;
-                                    r.contributesLotCi = c.geometry.ciPath.empty() || candidate;
-                                    if (candidate) pin.observe(ci);
+                        r.fitGeometry = geometryFor(sweep, c, d, appliedWL, appliedCi, r.family);
+                        if (r.family == "TLM") {
+                            auto& g = *r.fitGeometry;
+                            r.analysis.diagnostics = sweep.diagnostics;
+                            if (std::isfinite(file.lengthUm)) {
+                                g.lengthUm = file.lengthUm;
+                            } else if (!std::isfinite(d.geometry.lengthUm) && !sweep.meta.contains("L_um")) {
+                                double length = channelLengthFromPath(input.path,true);
+                                if (!std::isfinite(length)) length = channelLengthFromPath(sweep.name);
+                                if (std::isfinite(length)) {
+                                    g.lengthUm = length;
+                                    r.analysis.diagnostics.emplace_back("L inferred from path");
                                 }
                             }
-                        } else
-                            electrical.push_back({results.size() - 1, &sweep, &d, &input.path, file.lengthUm});
+                            r.lengthUm = g.lengthUm;
+                            if (!d.excluded) {
+                                lengths.push_back({&sweep, g, r.source});
+                                appendReviews(lengthReviews, d, r);
+                            }
+                            auto& count = r.analysis.metrics.emplace_back();
+                            count.key = "rows";
+                            count.branch = "Input";
+                            count.value = static_cast<double>(sweep.columns.front().values.size());
+                            auto vg = sweep.get(Role::VG), vd = sweep.get(Role::VD), id = sweep.get(Role::ID);
+                            const bool gate = varies(vg) || (!vd && vg);
+                            auto axis = gate ? vg : vd;
+                            if (id && axis) {
+                                auto& trace = r.analysis.curves.emplace_back();
+                                trace.key = gate ? "TlmGateId" : "TlmDrainId";
+                                trace.branch = "Input";
+                                for (size_t k = 0; k < (std::min)(id->size(), axis->size()); ++k)
+                                    trace.points.push_back({(*axis)[k], std::abs((*id)[k])});
+                            }
+                        } else {
+                            if (r.family == "Transfer" && r.condition.empty()) {
+                                const double bias = fixedDrain(sweep);
+                                if (std::isfinite(bias)) r.condition = "VDS=" + number(bias) + " V";
+                                else if (sweep.get(Role::VD) || sweep.meta.contains("VDS")) r.condition = "Invalid VDS";
+                            }
+                            r.analysis = fitMeasurement(sweep, r, d);
+                        }
                     }
                     if (!input.error.empty()) {
                         auto& r = addRow();
@@ -532,119 +493,25 @@ void Workspace::recompute() {
                                          inheritGeometry(c.geometry, d.geometry).lengthUm;
                         r.analysis.diagnostics.push_back(input.error);
                     }
-                    if (pinned || (eligible && match == SourceMatch::unknown))
-                        for (size_t row = first; row < results.size(); ++row) pinRows.push_back(row);
-                    if (candidate) {
-                        pin.assigned = true;
-                        pin.incomplete |= !verifiedCv;
-                    }
-                    if (pinned) file.expectsCv = true;
-                    if (!file.expectsCv.has_value() && match != SourceMatch::unknown) {
-                        // Today's electrical sheets cannot rule out a lost capacitance sheet.
-                        const bool original = !input.digest.empty() && input.digest == file.sha256;
-                        if (hint) file.expectsCv = std::string_view(hint) == "CV";
-                        else if (original || (c.geometry.ciSource != "CV" && d.geometry.ciSource != "CV"))
-                            file.expectsCv = false;
-                        else sourceDiagnostics.emplace_back(first,
-                            "Legacy source role unverified; retaining measured capacitance dependency.");
-                    }
-                    if (file.expectsCv == true && !verifiedCv)
-                        sourceDiagnostics.emplace_back(first, pinned ? "Expected linked capacitance sweep did not supply Ci."
-                                                                     : "Expected capacitance source did not supply Ci.");
-                    // A role identifies a dependency; only its measured Ci verifies the bytes.
-                    if (match != SourceMatch::unknown && input.error.empty() && file.sha256.empty() &&
-                        (verifiedCv || file.expectsCv == false))
-                        file.sha256 = input.digest;
-                    deviceExpectsCv |= file.expectsCv.value_or(d.geometry.ciSource == "CV");
-                    cohortExpectsCv |= file.expectsCv.value_or(c.geometry.ciSource == "CV");
+                    if (input.error.empty() && file.sha256.empty()) file.sha256 = input.digest;
                 }
-                const double average = mean(deviceCi);
-                if (!deviceCi.empty()) cohortCi.push_back(average);
-                useMeasuredCi(d.geometry, average, deviceExpectsCv);
             }
-        // Equal device weighting, independent of the input order or replicate count.
-        const auto* pinIssue = c.geometry.ciPath.empty() ? nullptr : pin.diagnostic();
-        useMeasuredCi(c.geometry, c.geometry.ciPath.empty() ? mean(cohortCi) : (pinIssue ? missing : pin.value),
-                      cohortExpectsCv);
-        const size_t firstGroup = results.size();
-        for (size_t i = 0; i < electrical.size();) {
-            auto substrate = results[electrical[i].row].substrate;
-            Vector<TlmInput> lengths;
-            Vector<Override> lengthReviews;
-            do {
-                const auto item = electrical[i++];
-                auto& r = results[item.row];
-                const auto& s = *item.sweep;
-                r.fitGeometry = geometryFor(s, c, *item.device);
-                if (r.family == "TLM") {
-                    auto& g = *r.fitGeometry;
-                    r.analysis.diagnostics = s.diagnostics;
-                    if (std::isfinite(item.fileLength)) {
-                        g.lengthUm = item.fileLength;
-                    } else if (!std::isfinite(item.device->geometry.lengthUm) && !s.meta.contains("L_um")) {
-                        double length = channelLengthFromPath(*item.path,true);
-                        if (!std::isfinite(length)) length = channelLengthFromPath(s.name);
-                        if (std::isfinite(length)) {
-                            g.lengthUm = length;
-                            r.analysis.diagnostics.emplace_back("L inferred from path");
-                        }
-                    }
-                    r.lengthUm = g.lengthUm;
-                    lengths.push_back({&s, g, r.source});
-                    appendReviews(lengthReviews, *item.device, r);
-                    auto& count = r.analysis.metrics.emplace_back();
-                    count.key = "rows";
-                    count.branch = "Input";
-                    count.value = static_cast<double>(s.columns.empty() ? 0 : s.columns.front().values.size());
-                    auto vg = s.get(Role::VG), vd = s.get(Role::VD), id = s.get(Role::ID);
-                    const bool gate = varies(vg) || (!vd && vg);
-                    auto axis = gate ? vg : vd;
-                    if (id && axis) {
-                        auto& trace = r.analysis.curves.emplace_back();
-                        trace.key = gate ? "TlmGateId" : "TlmDrainId";
-                        trace.branch = "Input";
-                        for (size_t k = 0; k < (std::min)(id->size(), axis->size()); ++k)
-                            trace.points.push_back({(*axis)[k], std::abs((*id)[k])});
-                    }
-                } else {
-                    if (r.family == "Transfer" && r.condition.empty()) {
-                        const double bias = fixedDrain(s);
-                        if (std::isfinite(bias)) r.condition = "VDS=" + number(bias) + " V";
-                        else if (s.get(Role::VD) || s.meta.contains("VDS")) r.condition = "Invalid VDS";
-                    }
-                    r.analysis = fitMeasurement(s, r, *item.device, referenceHz);
-                }
-            } while (i < electrical.size() && results[electrical[i].row].substrate == substrate);
             if (!lengths.empty()) {
-                auto& group = results.emplace_back();
+                auto& group = groups.emplace_back();
                 group.cohort = c.name;
-                group.substrate = std::move(substrate);
+                group.substrate = sub.name;
                 group.device = "Length series";
                 group.family = "TLM";
                 group.analysis = tlm(lengths, lengthReviews);
                 if (group.analysis.tlmGates.empty()) group.condition = "Unknown VDS";
             }
         }
-        if (pinIssue && c.geometry.ciSource == "CV") {
-            for (size_t i = firstRow; i < results.size(); ++i) {
-                auto& r = results[i];
-                r.contributesLotCi = false;
-                const bool dependent = (r.family == "Transfer" || r.family == "TLM") && r.fitGeometry &&
-                                       r.fitGeometry->ciSource == "CV" && !std::isfinite(r.fitGeometry->ci);
-                if (dependent || std::ranges::binary_search(pinRows, i)) {
-                    // Lead with the lot action on a dependent fit; keep a source's own read error first.
-                    auto& diagnostics = r.analysis.diagnostics;
-                    diagnostics.insert(dependent ? diagnostics.begin() : diagnostics.end(), pinIssue);
-                }
-            }
-        }
         std::map<Text,Vector<TlmGate*>> byGate;
-        for (size_t i = firstGroup; i < results.size(); ++i)
-            for (auto& gate : results[i].analysis.tlmGates) byGate[gate.branch].push_back(&gate);
+        for (auto& group : groups)
+            for (auto& gate : group.analysis.tlmGates) byGate[gate.branch].push_back(&gate);
         for (auto& [branch,gates] : byGate) labelTlmPopulations(gates);
+        for (auto& group : groups) results.push_back(std::move(group));
     }
-    // Electrical fits above replace the analysis; attach source diagnostics to the finished rows.
-    for (auto [row, message] : sourceDiagnostics) results[row].analysis.diagnostics.emplace_back(message);
     checkChanges();
 }
 namespace {
@@ -662,33 +529,30 @@ bool setExtraNumber(Text& members, const char* name, double v, Text& error) {
     return true;
 }
 }
-bool Workspace::globalWL(const Device& d) {
-    if (d.geometry.extra.empty()) return false;
+void Workspace::clearGlobalWL(Device& d) {
+    if (d.geometry.extra.empty()) return;
     Text error;
-    auto obj = extras(d.geometry.extra, error);
-    auto key = obj.find("globalWL");
-    return key && key->kind == Json::Number && key->scalar == 1;
-}
-void Workspace::markGlobalWL(Device& d, bool global) {
-    if (!global && d.geometry.extra.empty()) return;
-    Text error;
-    setExtraNumber(d.geometry.extra, "globalWL", global ? 1 : missing, error);
+    setExtraNumber(d.geometry.extra, "globalWL", missing, error);
 }
 bool Workspace::setLotWL(size_t row, const Geometry& g, Text& error) {
     auto* lot = cohort(row);
     if (!lot || !std::isfinite(g.widthUm) || !std::isfinite(g.lengthUm) || g.widthUm <= 0 || g.lengthUm <= 0) {
-        error = "Select a device with positive W and L to set the lot defaults.";
+        error = "Enter positive W and L first.";
         return false;
     }
     error.clear();
+    if (!setExtraNumber(lot->geometry.extra, "appliedWL", 1, error)) return false;
     lot->geometry.widthUm = g.widthUm;
     lot->geometry.lengthUm = g.lengthUm;
-    // Release older copies of the lot defaults, not explicit device or source overrides.
-    for (auto& sub : lot->substrates) for (auto& d : sub.devices)
-        if (globalWL(d)) {
-            d.geometry.widthUm = d.geometry.lengthUm = missing;
-            markGlobalWL(d, false);
-        }
+    std::set<std::pair<std::string_view, std::string_view>> tlmDevices;
+    for (const auto& r : results)
+        if (r.cohort == lot->name && r.family == "TLM" && !r.source.empty())
+            tlmDevices.emplace(r.substrate, r.device);
+    for (auto& sub : lot->substrates) for (auto& d : sub.devices) {
+        d.geometry.widthUm = missing;
+        if (!tlmDevices.contains({sub.name, d.name})) d.geometry.lengthUm = missing;
+        clearGlobalWL(d);
+    }
     recompute();
     return true;
 }
@@ -702,13 +566,19 @@ bool Workspace::setFallbackVds(double v, Text& error) {
     recompute();
     return true;
 }
-bool Workspace::setReferenceHz(double hz, Text& error) {
-    if (!std::isfinite(hz) || hz <= 0) {
-        error = "Reference frequency must be finite and positive.";
-        return false;
-    }
-    if (!setExtraNumber(session.extra, "referenceHz", hz == defaultReferenceHz ? missing : hz, error)) return false;
-    referenceHz = hz;
+bool Workspace::setRegime(size_t row, Regime regime, Text& error) {
+    auto* d = device(row);
+    if (!d) { error = "Select a device to set its transfer regime."; return false; }
+    error.clear();
+    d->geometry.regime = regime;
+    recompute();
+    return true;
+}
+bool Workspace::setExcluded(size_t row, bool excluded, Text& error) {
+    auto* d = device(row);
+    if (!d) { error = "Select a device to change its summary inclusion."; return false; }
+    error.clear();
+    d->excluded = excluded;
     recompute();
     return true;
 }
@@ -725,13 +595,6 @@ bool Workspace::setLengthUm(size_t row, double v, Text& error) {
     error = "Select a TLM source and enter a positive channel length.";
     return false;
 }
-static bool mayStillHavePin(const Text& base, const Cohort& lot) {
-    for (const auto& sub : lot.substrates)
-        for (const auto& device : sub.devices)
-            for (const auto& file : device.files)
-                if (pinSource(base, lot.geometry, file) != SourceMatch::different) return true;
-    return false;
-}
 void Workspace::remove(size_t row, bool wholeDevice) {
     Located p;
     if (row >= results.size() || !locate(session, results[row], p)) return;
@@ -739,51 +602,48 @@ void Workspace::remove(size_t row, bool wholeDevice) {
     auto& sub = cohort.substrates[p.substrate];
     auto& d = sub.devices[p.device];
     const auto& source = results[row].source;
-    bool removedPinnedSource = false;
     for (size_t i = d.files.size(); i-- > 0;) {
         if (!wholeDevice && d.files[i].path != source) continue;
-        removedPinnedSource |= pinSource(base, cohort.geometry, d.files[i]) == SourceMatch::same;
         inputs.erase(inputs.begin() + p.offset + i);
         d.files.erase(d.files.begin() + i);
     }
     if (d.files.empty()) sub.devices.erase(sub.devices.begin() + p.device);
     else d.overrides.erase(std::remove_if(d.overrides.begin(), d.overrides.end(),
         [&](const Review& review) { return review.source == source; }), d.overrides.end());
-    // Ownership is by lot assignment; recompute verifies the retained sweep, not removal.
-    if (removedPinnedSource && !mayStillHavePin(base, cohort)) {
-        cohort.geometry.ciPath.clear();
-        cohort.geometry.ciSweep.clear();
-        cohort.geometry.ciOwner.reset();
-    }
     recompute();
 }
-Cohort* Workspace::cohort(size_t row) {
+const Cohort* Workspace::cohort(size_t row) const {
     if (row < results.size())
         for (auto& c : session.cohorts)
             if (c.name == results[row].cohort) return &c;
     return nullptr;
 }
-Device* Workspace::device(size_t row) {
+const Device* Workspace::device(size_t row) const {
     Located p;
     if (row >= results.size() || !locate(session, results[row], p)) return nullptr;
     return &session.cohorts[p.cohort].substrates[p.substrate].devices[p.device];
 }
-bool Workspace::applyCi(size_t row, Text& error) {
+bool Workspace::setLotCi(size_t row, const Geometry& g, Text& error) {
+    auto* lot = cohort(row);
+    const double ci = resolvedCi(g);
+    if (!lot || !std::isfinite(ci) || ci <= 0) {
+        error = "Select a measurement with positive capacitance.";
+        return false;
+    }
     error.clear();
-    if (row >= results.size() || results[row].family != "CV" || !std::isfinite(measuredCi(results[row]))) {
-        error = "Select a valid capacitance measurement.";
-        return false;
+    auto& dest = lot->geometry;
+    const bool stack = g.ciSource == "Stack" || g.ciSource == "stack" || (g.ciSource.empty() && !(g.ci > 0 && std::isfinite(g.ci)));
+    dest.ciSource = stack ? "Stack" : "Manual";
+    dest.ci = stack ? missing : ci;
+    dest.layers = stack ? g.layers : Vector<DielectricLayer>{};
+    std::erase_if(dest.layers, [](const auto& layer) { return layer.blank(); });
+    if (!setExtraNumber(dest.extra, "appliedCi", 1, error)) return false;
+    for (auto& sub : lot->substrates) for (auto& d : sub.devices) {
+        auto& own = d.geometry;
+        own.ci = missing;
+        own.layers.clear();
+        own.ciSource.clear();
     }
-    auto& r = results[row];
-    if (!r.sweepNameVerified) {
-        error = "Cannot pin this sweep: an earlier acquisition has an unknown identity.";
-        return false;
-    }
-    auto& g = cohort(row)->geometry;
-    g.ciSource = "CV";
-    g.ciPath = r.source;
-    g.ciSweep = r.sweep;
-    g.ciOwner = CiOwner{r.substrate, r.device};
     recompute();
     return true;
 }
@@ -881,7 +741,7 @@ Analysis Workspace::refit(size_t row, const Override* draft) const {
         const auto& input = inputs[p.offset++];
         if (f.path == r.source)
             for (auto& sweep : input.sweeps)
-                if (sweep.name == r.sweep) return fitMeasurement(sweep, r, d, referenceHz, draft);
+                if (sweep.name == r.sweep) return fitMeasurement(sweep, r, d, draft);
     }
     return {};
 }

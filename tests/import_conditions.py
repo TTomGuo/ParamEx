@@ -53,6 +53,38 @@ for n, pair in enumerate(([base, comp], [comp, base])):
     assert {(r['Device'], r['Family']) for r in detail} == {('D 01','Transfer'), ('D 01','Output')}
 assert len({r['Device'] for r in run('ambiguous', other, base, comp)}) == 3
 
+# A folder drop retains all electrical families and reports unrelated sweeps as rejected files.
+folder_mix = root / 'mixed-input'
+csv_file(folder_mix, 'D.csv', columns, [(i*.1, .1, i*1e-7) for i in range(21)])
+csv_file(folder_mix, 'D_output.csv', columns, [(0, i*.01, i*1e-6) for i in range(21)])
+csv_file(folder_mix, 'TLM-L10.csv', columns, [(2, i*.01, i*1e-6) for i in range(21)])
+for stray, header in [('bias-pad', ('VG', 'Cp [pF]')), ('frequency-pad', ('Frequency [Hz]', 'C [F]'))]:
+    csv_file(folder_mix, stray+'.csv', header, [(i, 4) for i in range(3)])
+mixed = run('mixed-import', folder_mix)
+assert {r['Family'] for r in mixed if r['Metric']} == {'Transfer', 'Output', 'TLM'}
+for name in ('bias-pad', 'frequency-pad'):
+    rejected, = [r for r in mixed if r['Device'] == name]
+    assert rejected['Status'] == 'Err' and not rejected['Metric'] and not rejected['Family']
+
+# Open a v3 document without touching the retired source, then save only current fields.
+legacy = root / 'legacy.paramex'
+for ci in (40, 0, None):
+    geometry = {'areaCm2': .01, 'ciPath': 'absent.csv', 'ciSweep': 'pad', 'ciSource': 'C-f',
+                'ciOwner': {'substrate': 'S', 'device': 'D'}}
+    if ci is not None:
+        geometry['ci'] = ci
+    device = {'name': 'D', 'files': [{'path': 'absent.csv', 'family': 'C-f'},
+                                     {'path': 'mixed-input/D.csv', 'expectsCv': False}]}
+    legacy.write_text(json.dumps({'version': 3, 'referenceHz': 1000, 'cohorts': [{'name': 'Lot',
+                    'geometry': geometry, 'substrates': [{'name': 'S', 'devices': [device]}]}]}))
+    case = f'legacy-{ci}'
+    assert {r['Family'] for r in run(case, legacy)} == {'Transfer'}
+    saved = json.loads((root / case / 'session.paramex').read_bytes())
+    lot, = saved['cohorts']
+    assert lot['geometry'] == ({'ci': 40, 'ciSource': 'Manual'} if ci else {})
+    source, = lot['substrates'][0]['devices'][0]['files']
+    assert 'expectsCv' not in source and 'referenceHz' not in saved and saved['version'] == 2
+
 # A saved identity and its explicitly grouped repeats survive refiling/export.
 session = root / 'forward' / 'session.paramex'
 doc = json.loads(session.read_text(encoding='utf-8-sig'))

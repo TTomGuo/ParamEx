@@ -3,12 +3,15 @@
 #include <dwrite.h>
 #include <wrl/client.h>
 
+#undef small // Windows RPC macro collides with Tokens::small.
+
 namespace px::test {
 namespace {
 void layoutChecks(const StudioLayout& l) {
     const StudioRect zones[] = {l.bar, l.rail, l.stage, l.inspector, l.drawer};
     for (size_t i = 0; i < std::size(zones); ++i) {
-        CHECK(zones[i].w > 0 && zones[i].h > 0);
+        CHECK((i == 1 || i == 3 ? zones[i].w >= 0 : zones[i].w > 0) &&
+              (i >= 3 ? zones[i].h >= 0 : zones[i].h > 0));
         for (size_t j = 0; j < i; ++j) CHECK(separate(zones[i], zones[j]));
     }
     CHECK(l.bar.h == 48 && l.rail.x == 0 && l.rail.y == 48);
@@ -57,6 +60,515 @@ float textWidth(DirectWriteMeasurer& fonts, const ui::Item& item) {
     }
     return float(advance);
 }
+bool containsRect(const StudioRect& outer, const StudioRect& inner) {
+    return outer.contains(inner.x, inner.y) && inner.x + inner.w <= outer.x + outer.w + .01f &&
+           inner.y + inner.h <= outer.y + outer.h + .01f;
+}
+void checkSessionPill(Workspace& document) {
+    using namespace ui;
+    Workspace empty;
+    Studio view;
+    const auto closeEnough = [](float a, float b) { return std::abs(a - b) < .01f; };
+    for (float width : {1024.f, 1280.f, 1920.f, 3840.f}) {
+        view.resize(width, 680);
+        const auto check = [&](Workspace& w, Str expected) {
+            view.invalidate();
+            auto& scene = StudioTestAccess::layout(view, w);
+            const auto track = std::ranges::find_if(scene.items, [](const Item& item) {
+                return item.mark == Mark::fill && item.color == 0x6c000000;
+            });
+            const auto pill = std::ranges::find_if(scene.items, [](const Item& item) {
+                return item.mark == Mark::fill && item.r.x == 114 && item.r.y == 13;
+            });
+            CHECK(track != scene.items.end() && pill != scene.items.end());
+            CHECK(pill->r.x + pill->r.w <= track->r.x - 16);
+            const auto label = std::ranges::find_if(scene.items, [&](const Item& item) {
+                return item.mark == Mark::text && containsRect(pill->r, item.r);
+            });
+            CHECK(label != scene.items.end());
+            const float used = scene.measure.advance(label->text, Tokens::small, false);
+            CHECK(label->size == Tokens::small && label->flags == 4 && label->r.w == pill->r.w);
+            CHECK(closeEnough(label->r.y + label->r.h / 2, pill->r.y + pill->r.h / 2));
+            CHECK(closeEnough((pill->r.w - used) / 2, 8));
+            const bool untitled = !w.hasDocument() && view.sessionName.empty();
+            CHECK(pill->color == (untitled ? 0x0cffffffu : 0x12ffffffu));
+            CHECK(label->color == (untitled ? 0x78ffffffu : 0xc0ffffffu));
+            if (scene.measure.advance(expected, Tokens::small, false) + 16 <= track->r.x - 16 - pill->r.x)
+                CHECK(label->text == expected);
+            else
+                CHECK(label->text != expected && label->text.find("…") != Text::npos && label->text.ends_with(".paramex"));
+        };
+        view.sessionName.clear();
+        check(empty, "Untitled");
+        check(document, "Unsaved");
+        for (Str name : {"Lot 07.paramex", "Long_Session_Name_2026_Experiment.paramex"}) {
+            view.sessionName = name;
+            check(document, name);
+        }
+        for (size_t count : {30u, 60u, 120u, 240u}) {
+            view.sessionName = "測定_" + Text(count, 'W') + ".paramex";
+            check(document, view.sessionName);
+        }
+    }
+}
+void checkCompactButton(Studio& view, Workspace& w, ui::R r, ui::Act act, ui::Str title,
+                        ui::Mark chevron = ui::Mark::text, bool expanded = false) {
+    using namespace ui;
+    const auto sameBounds = [&](R other) { return containsRect(r, other) && containsRect(other, r); };
+    view.hover(-1, -1);
+    for (bool hovered : {false, true}) {
+        CHECK(view.hover(hovered ? r.x + r.w / 2 : -1, hovered ? r.y + r.h / 2 : -1) ==
+              (hovered && act != Act::none));
+        const auto& scene = StudioTestAccess::layout(view, w);
+        const bool over = hovered && act != Act::none;
+        const bool destructive = over && act == Act::clear;
+        const Color ink = act == Act::none ? 0x5c000f30 : scene.colors[destructive ? errorInk :
+                                      over || expanded ? shade : primary];
+        const auto hasPlate = [&](Mark mark, Color color) {
+            return std::ranges::any_of(scene.items, [&](const auto& item) {
+                return item.mark == mark && item.color == color && item.size == Tokens::control &&
+                       sameBounds(item.r);
+            });
+        };
+        CHECK(hasPlate(Mark::fill, scene.colors[act == Act::none ? mat : destructive ? errorFill : over ? selectedFill : white]));
+        CHECK(hasPlate(Mark::stroke, act == Act::none ? 0xe6eef2 : scene.colors[destructive ? errorInk : edge]));
+        const auto label = std::ranges::find_if(scene.items, [&](const Item& item) {
+            return item.mark == Mark::text && item.text == title && containsRect(r, item.r);
+        });
+        CHECK(label != scene.items.end() && label->color == ink && label->size == Tokens::small && label->flags == 5);
+        CHECK(textWidth(view.measurer(), *label) <= label->r.w + .01f);
+        CHECK(std::abs(label->r.y + label->r.h / 2 - (r.y + r.h / 2)) < .01f);
+        if (chevron != Mark::text) {
+            const auto glyph = std::ranges::find_if(scene.items, [&](const Item& item) {
+                return item.mark == chevron && containsRect(r, item.r);
+            });
+            CHECK(glyph != scene.items.end() && glyph->color == ink && label->r.x + label->r.w <= glyph->r.x);
+        }
+        size_t hits = 0;
+        for (const auto& t : scene.targets) {
+            if (t.act == act && sameBounds(t.r)) ++hits;
+            else CHECK(separate(r, t.r));
+        }
+        CHECK(hits == (act == Act::none ? 0u : 1u));
+    }
+    view.hover(-1, -1);
+}
+void checkActionButtons(Workspace w) {
+    using namespace ui;
+    Studio view;
+    Workspace empty;
+    view.resize(1024, 680);
+    const auto button = [&](Act act, Str title, R panel, float height, Mark chevron = Mark::text, bool expanded = false) {
+        const auto r = target(view, w, act);
+        CHECK(containsRect(panel, r) && r.h == height);
+        checkCompactButton(view, w, r, act, title, chevron, expanded);
+        return r;
+    };
+    auto& scene = StudioTestAccess::layout(view, w);
+    CHECK(view.layout.rail.w == 240);
+    const R railHeader{0, view.layout.rail.y, view.layout.rail.w, 44};
+    const auto open = button(Act::open, "Open", railHeader, 26, Mark::downChevron);
+    const auto clear = button(Act::clear, "Clear", railHeader, 26);
+    CHECK(open.w == 60 && clear.w == 46 && clear.x - (open.x + open.w) == 6 && open.y == clear.y);
+    view.invalidate();
+    StudioTestAccess::layout(view, empty);
+    CHECK(view.layout.rail.w == 0);
+    CHECK(std::ranges::none_of(scene.items, [&](const Item& item) { return item.text == "Clear" || item.text == "Open"; }));
+    CHECK(std::ranges::none_of(scene.targets, [&](const Target& item) { return !separate(item.r, clear); }));
+    view.invalidate();
+    StudioTestAccess::layout(view, w);
+    const auto dock = view.layout.inspector;
+    const R params{dock.x, dock.y, dock.w, Tokens::headerH};
+    const auto wl = button(Act::apply, "W/L → All", params, 24);
+    const auto ci = button(Act::applyLotCi, "C_{ox} → All", params, 24);
+    const auto parameters = std::ranges::find(scene.items, "Parameters", &Item::text);
+    CHECK(parameters != scene.items.end() && parameters->r.x + parameters->r.w <= wl.x - 6);
+    CHECK(ci.x - (wl.x + wl.w) == 6 && ci.y == wl.y && wl.y - params.y == (params.h - wl.h) / 2);
+    for (auto [value, title] : {std::pair{Regime::auto_, "Auto"}, {Regime::sat, "Sat"}, {Regime::lin, "Lin"}}) {
+        CHECK(w.device(view.selected)->geometry.regime == value);
+        button(Act::regime, title, dock, Tokens::rowH - 6, Mark::text, value != Regime::auto_);
+        press(view, w, Act::regime);
+    }
+    CHECK(w.device(view.selected)->geometry.regime == Regime::auto_);
+    Text error;
+    CHECK(w.setExcluded(view.selected, true, error));
+    view.invalidate();
+    StudioTestAccess::layout(view, w);
+    const auto tag = std::ranges::find(scene.items, "Out", &Item::text);
+    const auto excluded = std::ranges::find(scene.items, "Excluded", &Item::text);
+    CHECK(tag != scene.items.end() && excluded != scene.items.end() && tag->r.x + tag->r.w < excluded->r.x);
+    CHECK(std::ranges::count(scene.items, "Excluded", &Item::text) == 2);
+    CHECK(std::ranges::count(scene.items, "Overall (n = 5)", &Item::text) == 1);
+    CHECK(w.setExcluded(view.selected, false, error));
+    view.invalidate();
+    button(Act::source, "C_{ox} calculator", dock, 28, Mark::rightChevron);
+    press(view, w, Act::source);
+    StudioTestAccess::layout(view, w);
+    button(Act::source, "C_{ox} calculator", view.layout.inspector, 28, Mark::downChevron, true);
+    button(Act::addLayer, "+ Add layer", view.layout.inspector, 24);
+    press(view, w, Act::source);
+
+    const size_t row = view.selected;
+    const auto* fit = findMetric(w.results[row], "VT", "Forward");
+    CHECK(fit && w.review(row, {"VT", "Forward", fit->xMin, fit->xMax, {}}, error));
+    auto& curves = w.results[row].analysis.curves;
+    const auto firstPair = curves;
+    for (auto c : firstPair) {
+        if (c.branch != "Forward" && c.branch != "Reverse") continue;
+        c.branch += " 2";
+        curves.push_back(std::move(c));
+    }
+    view.invalidate();
+    StudioTestAccess::layout(view, w);
+    const auto stage = view.layout.stage;
+    const R plotHeader{stage.x + 18, stage.y + 54, (stage.w - 54) / 2, 24};
+    const auto reset = button(Act::reset, "Reset", plotHeader, 24);
+    const auto upperBound = target(view, w, Act::bound, 1);
+    CHECK(upperBound.y == reset.y + 2 && upperBound.x + upperBound.w < reset.x);
+    view.readOnly = true;
+    view.invalidate();
+    StudioTestAccess::layout(view, w);
+    checkCompactButton(view, w, reset, Act::none, "Reset");
+    view.readOnly = false;
+    view.invalidate();
+    const R context{stage.x, stage.y, stage.w, 44};
+    for (auto [index, title] : {std::pair{size_t{2}, "Pair 1"}, {size_t{0}, "Pair 2"}}) {
+        const auto pair = target(view, w, Act::branch, index);
+        CHECK(containsRect(context, pair) && pair.h == Tokens::controlH && pair.y == context.y + 8);
+        checkCompactButton(view, w, pair, Act::branch, title, Mark::rightChevron);
+        press(view, w, Act::branch, index);
+    }
+
+    press(view, w, Act::guide);
+    for (auto [state, title] : {std::pair{UpdateView::idle, "Check for updates"},
+         {UpdateView::checking, "Checking…"}, {UpdateView::current, "Up to date"},
+         {UpdateView::failed, "Check failed · Retry"}, {UpdateView::notWritable, "Folder is read-only · Retry"},
+         {UpdateView::idle, "Restart to v2.2.0"}}) {
+        if (Str(title).starts_with("Restart")) view.updateVersion = "2.2.0";
+        view.updateState = state;
+        view.invalidate();
+        StudioTestAccess::layout(view, w);
+        const R close = scene.guideClose();
+        const float width = scene.measure.advance(title, Tokens::small, true) + 18;
+        const R update{close.x - width - 8, close.y, width, close.h};
+        const Act act = !view.updateVersion.empty() ? Act::restartUpdate :
+                        state == UpdateView::checking ? Act::none : Act::checkUpdate;
+        CHECK(containsRect(scene.guideBox, update) && separate(update, close) && update.h == 28);
+        checkCompactButton(view, w, update, act, title);
+    }
+}
+void checkScene(Studio& view, Workspace& w) {
+    using namespace ui;
+    auto& scene = StudioTestAccess::layout(view, w);
+    const auto dock = view.layout.inspector;
+    float lowest = dock.y;
+    for (const auto& item : scene.items) {
+        if (dock.contains(item.r.x, item.r.y) && (item.mark == Mark::stroke || item.mark == Mark::rightChevron ||
+                                                   item.mark == Mark::downChevron))
+            lowest = std::max(lowest, item.r.y + item.r.h);
+        if (item.mark != Mark::text) continue;
+        const bool bold = (item.flags & 1) != 0;
+        const auto line = scene.measure.layout(item.text, item.size, bold);
+        CHECK(line.layout && line.height <= item.r.h + .01f);
+        CHECK(scene.measure.advance(item.text, item.size, bold) <= item.r.w + .03f);
+    }
+    for (const auto& t : scene.targets) {
+        if (t.act != Act::addLayer) continue;
+        const auto layerGrid = std::ranges::find_if(scene.items, [&](const Item& item) {
+            return item.mark == Mark::stroke && item.r.x == t.r.x && item.r.w == t.r.w &&
+                   item.r.y + item.r.h + 6 == t.r.y;
+        });
+        CHECK(containsRect(dock, t.r) && layerGrid != scene.items.end() && t.r.h == 24);
+        CHECK(t.r.x == dock.x + Tokens::pad && t.r.w == dock.w - 2 * Tokens::pad);
+        CHECK(t.r.y + t.r.h + Tokens::pad == dock.y + dock.h);
+    }
+    for (const auto& item : scene.items)
+        if (item.text == "Max 4 layers") lowest = std::max(lowest, item.r.y + (item.r.h + 24) / 2);
+    for (const auto& t : scene.targets) {
+        const bool parameter = dock.contains(t.r.x, t.r.y);
+        if (t.act != Act::workspace && !(t.act == Act::edit && parameter)) continue;
+        float baseline = 0;
+        size_t count = 0;
+        for (const auto& item : scene.items) {
+            if (item.mark != Mark::text || !t.r.contains(item.r.x, item.r.y)) continue;
+            const float y = item.r.y + scene.measure.layout(item.text, item.size, item.flags & 1).baseline;
+            CHECK(!count || std::abs(y - baseline) < .5f);
+            CHECK(item.r.y + item.r.h <= t.r.y + t.r.h);
+            baseline = y;
+            ++count;
+        }
+        CHECK(count == (t.act == Act::edit && t.index == size_t(Field::layerLabel) ? 1u : 2u));
+    }
+    if (w.results.empty()) CHECK(dock.h == 0);
+    else CHECK(dock.y + dock.h - lowest >= 8 && dock.y + dock.h - lowest <= 14);
+}
+void checkScenes(Workspace w) {
+    using namespace ui;
+    Workspace empty;
+    for (float width : {1024.f, 1280.f}) {
+        Studio view;
+        view.resize(width, width == 1024 ? 680.f : 800.f);
+        checkScene(view, empty);
+        view.invalidate();
+        auto calculator = [&] {
+            checkScene(view, w);
+            press(view, w, Act::source);
+            checkScene(view, w);
+            press(view, w, Act::source);
+        };
+        press(view, w, Act::source);
+        checkScene(view, w);
+        const float oneLayer = view.layout.inspector.h;
+        for (size_t n = 2; n <= 4; ++n) {
+            press(view, w, Act::addLayer);
+            checkScene(view, w);
+            layoutChecks(view.layout);
+            CHECK(view.layout.inspector.h == oneLayer + float(n - 1) * Tokens::rowH);
+            const auto row = target(view, w, Act::edit, size_t(Field::thickness), n - 1);
+            const auto name = target(view, w, Act::edit, size_t(Field::layerLabel), n - 1);
+            CHECK(press(view, w, Act::edit, size_t(Field::layerLabel), n - 1) == StudioAction::edit);
+            StudioTestAccess::layout(view, w);
+            CHECK(containsRect(name, view.editRect));
+            Text error;
+            CHECK(view.commit(w, "HfO₂−δ", error));
+            CHECK(press(view, w, Act::edit, size_t(Field::layerLabel), n - 1) == StudioAction::edit);
+            CHECK(view.editValue == "HfO₂−δ" && view.commit(w, "", error));
+            const auto remove = target(view, w, Act::removeLayer, n - 1);
+            CHECK(remove.w == 20 && remove.h == 20 && separate(row, remove));
+        }
+        const auto& hits = StudioTestAccess::layout(view, w).targets;
+        CHECK(std::ranges::none_of(hits, [](const auto& t) { return t.act == Act::addLayer; }));
+        for (size_t n = 4; n > 1; --n) press(view, w, Act::removeLayer, n - 1);
+        press(view, w, Act::source);
+        press(view, w, Act::ivView, 1);
+        calculator(); // Output
+        view.key(w, '2', false);
+        checkScene(view, w); // TLM has no calculator row.
+        view.key(w, '1', false);
+        const auto corrupt = std::ranges::find_if(w.results, [](const Result& r) { return r.source.ends_with(".xlsx"); });
+        CHECK(corrupt != w.results.end());
+        press(view, w, Act::device, size_t(corrupt - w.results.begin()));
+        calculator();
+    }
+}
+void checkWelcome() {
+    using namespace ui;
+    Workspace empty;
+    Studio view;
+    constexpr Str notice = "Removed missing session from Recent: 測定.paramex";
+    const Vector<Text> sessions{"D:/Measurements/Lot 07.paramex", "D:/Runs/B.paramex", "D:/Runs/測定.paramex",
+                                "D:/Runs/D.paramex", "D:/Runs/E.paramex"};
+    for (float width : {1024.f, 1280.f, 1600.f}) {
+        for (float height : {680.f, 800.f}) {
+            view.resize(width, height);
+            auto& state = StudioTestAccess::layout(view, empty);
+            state.stackOpen = true; // Simulate clearing the last file with the calculator open.
+            for (int rows : {0, 2, 5}) for (bool hasNotice : {false, true}) {
+                view.hover(-1, -1);
+                view.dragHover = false;
+                view.recentSessions.assign(sessions.begin(), sessions.begin() + rows);
+                view.message = hasNotice ? Text(notice) : Text{};
+                view.invalidate();
+                StudioTestAccess::layout(view, empty);
+                CHECK(!state.stackOpen && view.layout.inspector.h == 0 && view.layout.rail.w == 0);
+                CHECK(std::ranges::none_of(state.items, [](const Item& item) {
+                    return item.text == "Parameters" || item.text.starts_with("I–V · ");
+                }));
+                const auto find = [&](auto matches) -> const Item& {
+                    auto item = std::ranges::find_if(state.items, matches);
+                    CHECK(item != state.items.end());
+                    return *item;
+                };
+                const auto& stroke = find([](const Item& item) {
+                    return item.mark == Mark::stroke && item.color == 0xb9cbd4;
+                });
+                CHECK(stroke.size == 8 && stroke.flags == 1);
+                const R drop = stroke.r, stage = view.layout.stage;
+                CHECK(view.layout.drawer.h == 0 && stage.x == 0 && stage.y == 48 &&
+                      stage.w == width && stage.h == height - 48);
+                CHECK(drop.w == 460 && containsRect(stage, drop) && drop.x + drop.w / 2 == width / 2);
+                const float blockEnd = drop.y + drop.h + (rows ? 40 + rows * 30 : 0);
+                CHECK(drop.y - stage.y == height - blockEnd);
+                CHECK(std::ranges::count(state.targets, Act::openRecent, &Target::act) == rows);
+                CHECK(std::ranges::count(state.items, Mark::close, &Item::mark) == 0);
+                const auto& fill = find([](const Item& item) {
+                    return item.mark == Mark::fill && item.color == 0xf8fbfd;
+                });
+                CHECK(fill.size == 8 && fill.r.x == drop.x && fill.r.y == drop.y &&
+                      fill.r.w == drop.w && fill.r.h == drop.h);
+                const auto& folder = find([](const Item& item) { return item.mark == Mark::folder; });
+                CHECK(folder.r.w == 34 && folder.r.h == 27);
+                const float centerX = drop.x + drop.w / 2;
+                CHECK(folder.r.x + folder.r.w / 2 == centerX && folder.r.y > drop.y);
+                const auto textItem = [&](Str text) -> const Item& {
+                    return find([&](const Item& item) { return item.mark == Mark::text && item.text == text; });
+                };
+                const auto& title = textItem("Drop files or folders");
+                CHECK(textItem("Untitled").color == 0x78ffffff);
+                CHECK(textItem("Open files…").r.y == textItem("Open folder…").r.y);
+                const R r = title.r;
+                CHECK(r.x + r.w / 2 == centerX && r.x >= drop.x && r.w <= drop.w);
+                CHECK(r.y >= folder.r.y + folder.r.h && r.y + r.h <= drop.y + drop.h && (title.flags >> 2) == 1);
+                const auto measured = state.measure.layout(title.text, title.size, (title.flags & 1) != 0);
+                DWRITE_TEXT_METRICS metrics{};
+                CHECK(measured.layout && SUCCEEDED(measured.layout->GetMetrics(&metrics)));
+                CHECK(measured.advance <= r.w && metrics.height <= r.h);
+                CHECK(press(view, empty, Act::loadFiles) == StudioAction::loadFiles);
+                CHECK(press(view, empty, Act::loadFolder) == StudioAction::loadFolder);
+                CHECK(view.key(empty, 'O', true) == StudioAction::loadFiles);
+                CHECK(view.key(empty, 'O', true, true) == StudioAction::loadFolder);
+                if (hasNotice) {
+                    StudioTestAccess::layout(view, empty);
+                    const auto& status = textItem(notice);
+                    CHECK(containsRect(stage, status.r) && status.r.y > blockEnd &&
+                          status.r.x + status.r.w / 2 == width / 2 && (status.flags >> 2) == 1);
+                }
+                if (rows) {
+                    StudioTestAccess::layout(view, empty);
+                    const auto& heading = textItem("Recent sessions");
+                    CHECK(heading.r.x + heading.r.w / 2 == width / 2 && (heading.flags >> 2) == 1);
+                }
+                for (int i = 0; i < rows; ++i) {
+                    const R row = target(view, empty, Act::openRecent, i);
+                    const R remove = target(view, empty, Act::removeRecent, i);
+                    CHECK(row.h == 30 && row.x == drop.x && row.w == drop.w);
+                    CHECK(containsRect(row, remove) && remove.w == 20 && remove.h == 20);
+                    const float y = row.y + row.h / 2;
+                    const auto glyphs = [&](Ink ink) {
+                        StudioTestAccess::layout(view, empty);
+                        return std::ranges::count_if(state.items, [&](const Item& item) {
+                            return item.mark == Mark::close && containsRect(remove, item.r) && item.color == state.colors[ink];
+                        });
+                    };
+                    CHECK(view.hover(row.x + 24, y) && glyphs(muted) == 1);
+                    CHECK(view.hover(remove.x + 4, y) && glyphs(primary) == 1);
+                    CHECK(view.hover(row.x + 24, y) && glyphs(muted) == 1);
+                    CHECK(view.hover(-1, -1) && glyphs(muted) == 0 && glyphs(primary) == 0);
+                    CHECK(press(view, empty, Act::removeRecent, i) == StudioAction::removeRecent);
+                    CHECK(view.openRecentPath == sessions[i]);
+                    CHECK(press(view, empty, Act::openRecent, i) == StudioAction::openRecent);
+                    CHECK(view.openRecentPath == sessions[i]);
+                    view.hover(-1, -1);
+                }
+                for (float x : {.005f, .5f, .995f}) for (float y : {.005f, .5f, .995f}) {
+                    view.hover(-1, -1);
+                    const float px = drop.x + x * drop.w, py = drop.y + y * drop.h;
+                    CHECK(view.hover(px, py));
+                    StudioTestAccess::layout(view, empty);
+                    find([&](const Item& item) {
+                        return item.mark == Mark::fill && item.color == state.colors[selectedFill] &&
+                               item.r.x == drop.x && item.r.y == drop.y && item.r.w == drop.w && item.r.h == drop.h;
+                    });
+                    CHECK(click(view, empty, px, py) == StudioAction::none && state.menu == Act::open);
+                    StudioTestAccess::layout(view, empty);
+                    CHECK(std::ranges::count(state.targets, Act::choice, &Target::act) == 2);
+                    for (Str text : {"Open files or session…", "Ctrl+O", "Ctrl+Shift+O"})
+                        CHECK(textItem(text).r.x >= std::min(px, width - 242));
+                    for (auto action : {StudioAction::loadFiles, StudioAction::loadFolder}) {
+                        const auto item = target(view, empty, Act::choice, size_t(action));
+                        CHECK(item.y >= py + 3 && item.x >= std::min(px, width - 242) &&
+                              item.x + item.w <= width && item.y + item.h <= height);
+                    }
+                    const auto action = y < .5f ? StudioAction::loadFiles : StudioAction::loadFolder;
+                    CHECK(press(view, empty, Act::choice, size_t(action)) == action && state.menu == Act::none);
+                }
+                view.hover(-1, -1);
+                view.dragHover = true;
+                view.invalidate();
+                StudioTestAccess::layout(view, empty);
+                CHECK(textItem("Drop to open").flags & 1);
+                CHECK(find([](const Item& i) { return i.mark == Mark::highlight; }).color == state.colors[accent]);
+            }
+        }
+    }
+}
+void checkSavePrompt(Workspace w) {
+    using namespace ui;
+    using enum StudioAction;
+    const struct {
+        StudioAction action;
+        float width;
+        Color fill, hover;
+    } buttons[]{{confirmCancel, 76, 0xffffff, 0xedf2f5},
+                {confirmDiscard, 82, 0xffffff, 0xf8b5c6},
+                {confirmSave, 76, 0x003cff, 0x0030d6}};
+    for (float width : {1024.f, 1280.f, 1921.f}) for (float height : {680.f, 801.f}) {
+        for (bool guide : {false, true}) {
+            Studio view;
+            view.resize(width, height);
+            const R row = target(view, w, Act::row, 0);
+            CHECK(view.contextAt(w, row.x + 4, row.y + 4));
+            CHECK(view.contextAt(w, -1, -1));
+            view.guideOpen = guide;
+            view.updateVersion = "2.1.4";
+            view.invalidate();
+            auto& state = StudioTestAccess::layout(view, w);
+            const R guideClose = state.guideClose();
+            const auto selected = view.selected, mode = view.mode, tab = view.guideTab;
+            const int rail = state.railScroll, table = state.tableScroll;
+            const float guideScroll = state.guideScroll;
+            view.savePrompt = true;
+            view.invalidate();
+            StudioTestAccess::layout(view, w);
+            const R card = state.promptBox;
+            CHECK(card.w == 400 && card.h == 152 && 2 * card.x + card.w == width && 2 * card.y + card.h == height);
+            CHECK(state.targets.size() == std::size(buttons));
+            for (const auto& t : state.targets) CHECK(t.act == Act::confirm);
+            CHECK(std::ranges::count_if(state.items, [&](const Item& i) {
+                return i.mark == Mark::fill && i.color == 0x73000f30 && i.r.w == width && i.r.h == height;
+            }) == (guide ? 2 : 1));
+            if (guide) {
+                const auto guideTitle = std::ranges::find(state.items, "Technical Guide", &Item::text);
+                const auto promptTitle = std::ranges::find(state.items, "Save changes?", &Item::text);
+                CHECK(guideTitle != state.items.end() && guideTitle < promptTitle && promptTitle != state.items.end());
+                CHECK(!view.hover(guideClose.x + 4, guideClose.y + 4));
+            }
+            float right = 0;
+            for (const auto& button : buttons) {
+                const R b = target(view, w, Act::confirm, size_t(button.action));
+                CHECK(b.w == button.width && b.h == 30 && b.y + b.h == card.y + card.h - 24);
+                CHECK(card.contains(b.x, b.y) && card.contains(b.x + b.w, b.y + b.h));
+                if (right) CHECK(b.x - right == 8);
+                right = b.x + b.w;
+                const auto hasFill = [&](Color fill) {
+                    return std::ranges::any_of(state.items, [&](const Item& i) {
+                        return i.mark == Mark::fill && i.color == fill && i.size == Tokens::control &&
+                               i.r.x == b.x && i.r.y == b.y && i.r.w == b.w && i.r.h == b.h;
+                    });
+                };
+                CHECK(hasFill(button.fill));
+                for (float x : {.01f, .5f, .99f}) for (float y : {.01f, .5f, .99f}) {
+                    const float px = b.x + x * b.w, py = b.y + y * b.h;
+                    CHECK(view.hover(px, py) && !view.hover(px, py));
+                    StudioTestAccess::layout(view, w);
+                    CHECK(hasFill(button.hover));
+                    CHECK(click(view, w, px, py) == button.action);
+                    CHECK(view.hover(-1, -1));
+                }
+            }
+            CHECK(right == card.x + card.w - 24);
+            for (auto [x, y] : {std::pair{1.f, 1.f}, {width - 1, height - 1}, {card.x - 1, card.y + 30}})
+                CHECK(click(view, w, x, y) == confirmCancel);
+            CHECK(click(view, w, card.x + 24, card.y + 24) == none);
+            CHECK(view.key(w, 13, false) == confirmSave && view.key(w, 27, false) == confirmCancel);
+            for (bool ctrl : {false, true}) for (bool shift : {false, true})
+                for (unsigned key : {unsigned('O'), unsigned('S'), unsigned('2'), 9u, 38u, 40u, 93u})
+                    CHECK(view.key(w, key, ctrl, shift) == none);
+            for (int delta : {-5, 5}) {
+                view.wheel(w, view.layout.rail.x + 4, view.layout.rail.y + 4, delta);
+                CHECK(state.railScroll == rail && state.guideScroll == guideScroll);
+                view.wheel(w, row.x + 4, row.y + 4, delta);
+                CHECK(state.tableScroll == table && state.guideScroll == guideScroll);
+            }
+            CHECK(!view.contextAt(w, row.x + 4, row.y + 4) && !view.contextAt(w, -1, -1));
+            CHECK(view.selected == selected && view.mode == mode && view.guideTab == tab && view.guideOpen == guide);
+            view.savePrompt = false;
+            view.invalidate();
+            if (guide) CHECK(press(view, w, Act::restartUpdate) == restartUpdate);
+            else CHECK(view.key(w, 'O', true) == loadFiles && view.contextAt(w, -1, -1));
+        }
+    }
+}
 double contrastOnWhite(ui::Color color) {
     double alpha = color >> 24 ? double(color >> 24) / 255 : 1;
     auto linear = [&](unsigned shift) {
@@ -70,45 +582,63 @@ double contrastOnWhite(ui::Color color) {
 void checkControls(const Workspace& fixture) {
     using ui::Act;
     using ui::Field;
+    checkWelcome();
+    checkSavePrompt(fixture);
     Studio view;
     Workspace empty, w = fixture;
     view.resize(1024, 680);
     auto& emptyUI = StudioTestAccess::layout(view, empty);
-    for (auto action : {Act::save, Act::exports, Act::clear, Act::estimate})
+    for (auto action : {Act::save, Act::exports, Act::clear, Act::source, Act::edit, Act::apply, Act::applyLotCi})
         CHECK(std::none_of(emptyUI.targets.begin(), emptyUI.targets.end(),
                            [&](const auto& t) { return t.act == action; }));
     CHECK(view.key(empty, 'S', true) == StudioAction::none && view.key(empty, 'E', true) == StudioAction::none);
     for (unsigned activate : {13u, 32u}) {
         view.key(empty, 9, false);
-        CHECK(view.key(empty, activate, false) == StudioAction::loadFiles);
+        CHECK(view.key(empty, activate, false) == StudioAction::none);
     }
-    CHECK(press(view, empty, Act::files) == StudioAction::loadFiles);
+    CHECK(view.key(empty, 'O', true) == StudioAction::loadFiles);
     CHECK(press(view, empty, Act::open) == StudioAction::none);
-    CHECK(press(view, empty, Act::choice, 1) == StudioAction::loadFolder);
+    CHECK(press(view, empty, Act::choice, size_t(StudioAction::loadFolder)) == StudioAction::loadFolder);
     CHECK(view.key(empty, 'O', true, true) == StudioAction::loadFolder);
-    press(view, empty, Act::source);
-    StudioTestAccess::layout(view, empty);
-    CHECK(std::none_of(emptyUI.targets.begin(), emptyUI.targets.end(),
-                       [](const auto& t) { return t.act == Act::estimate; }));
-    press(view, empty, Act::source);
     view.invalidate();
 
     auto& ui = StudioTestAccess::layout(view, w);
-    CHECK(std::none_of(ui.targets.begin(), ui.targets.end(), [](const auto& t) {
-        return t.act == Act::files;
+    const auto statusHeader = std::ranges::find(ui.items, "Status", &ui::Item::text);
+    CHECK(statusHeader != ui.items.end() && statusHeader->r.y + statusHeader->r.h / 2 == view.layout.drawer.y + 15.5f);
+    const auto firstRow = target(view, w, Act::row, 0);
+    CHECK(std::ranges::any_of(ui.items, [&](const ui::Item& item) {
+        return item.mark == ui::Mark::fill && item.r.x == statusHeader->r.x && item.r.h == 18 &&
+               item.r.y + item.r.h / 2 == firstRow.y + firstRow.h / 2;
     }));
+    auto wl = target(view, w, Act::apply), ci = target(view, w, Act::applyLotCi);
+    CHECK(separate(wl, ci) && wl.x + wl.w <= ci.x && ci.x + ci.w <= view.layout.inspector.w);
+    for (const auto& i : ui.items) if (i.text == "Parameters" || i.text.starts_with("Apply ")) {
+        CHECK(textWidth(view.measurer(), i) <= i.r.w);
+        if (i.text == "Parameters") CHECK(i.r.x + i.r.w + 6 <= wl.x);
+    }
+    view.readOnly = true;
+    view.invalidate();
+    const auto& locked = StudioTestAccess::layout(view, w).targets;
+    CHECK(std::ranges::none_of(locked, [](const auto& t) { return t.act == Act::apply || t.act == Act::applyLotCi; }));
+    view.readOnly = false;
+    view.invalidate();
     for (int i = 0; i < 6; ++i) view.key(w, 'J', false);
     auto selectedRow = target(view, w, Act::row, view.selected);
-    CHECK(w.results[view.selected].device == "TFT A07" && ui.tableScroll == 2);
-    CHECK(view.identityAt(w, selectedRow.x + 10, selectedRow.y + 8).starts_with("TFT A07\n"));
+    CHECK(w.results[view.selected].device == "TFT A07" && ui.tableScroll == 7 - ui.tableCapacity);
+    const auto context = view.contextAt(w, selectedRow.x + 10, selectedRow.y + 8);
+    CHECK(context && context->label.starts_with("TFT A07 · ") && context->row == view.selected);
+    CHECK(context->scope == RemovalScope::source && !context->path.empty());
+    const auto keyboard = view.contextAt(w, -1, -1);
+    CHECK(keyboard && keyboard->row == context->row && keyboard->scope == RemovalScope::device);
     view.key(w, 'K', false);
     StudioTestAccess::layout(view, w);
-    CHECK(ui.tableScroll == 2); // Already visible; don't rewind the grid.
+    CHECK(ui.tableScroll == 7 - ui.tableCapacity); // Already visible; don't rewind the grid.
     for (int i = 0; i < 5; ++i) view.key(w, 'K', false);
     StudioTestAccess::layout(view, w);
     CHECK(ui.tableScroll == 0);
     const size_t rowCount = w.results.size(), deviceCount = w.session.cohorts[0].substrates[0].devices.size();
-    for (auto family : {"Output", "CV"}) {
+    {
+        constexpr auto family = "Output";
         auto it = std::find_if(w.results.begin(), w.results.end(), [&](const auto& r) { return r.family == family; });
         CHECK(it != w.results.end());
         const auto index = size_t(it - w.results.begin());
@@ -116,18 +646,17 @@ void checkControls(const Workspace& fixture) {
         auto tag = target(view, w, Act::member, index);
         const float x = tag.x + tag.w / 2, y = tag.y + tag.h / 2;
         CHECK(view.hover(x, y));
+        const auto row = target(view, w, Act::device, 0), remove = target(view, w, Act::remove);
+        CHECK(tag.h == 18 && y == row.y + row.h / 2);
+        CHECK(remove.w == 20 && remove.h == 20 && y == remove.y + remove.h / 2);
         auto hovered = target(view, w, Act::member, index);
         CHECK(hovered.x == tag.x && hovered.y == tag.y && hovered.w == tag.w);
         click(view, w, x, y);
         CHECK(w.results.size() == rowCount && w.session.cohorts[0].substrates[0].devices.size() == deviceCount);
         CHECK(view.selected == index && w.results[index].family == family);
-        press(view, w, Act::workspace, 0);
+        press(view, w, Act::ivView, 0);
         CHECK(view.selected == 0 && w.results[view.selected].family == "Transfer");
     }
-    press(view, w, Act::member, 2);
-    CHECK(w.results[view.selected].family == "CV");
-    view.key(w, '1', false);
-    CHECK(view.selected == 0 && view.mode == 0);
     press(view, w, Act::open);
     press(view, w, Act::exports);
     CHECK(ui.menu == Act::exports);
@@ -146,9 +675,16 @@ void checkControls(const Workspace& fixture) {
     view.resize(1600,900);
     auto after = target(view, w, Act::bound, 1);
     CHECK(after.x != before.x && view.editRect.x == after.x && view.editRect.y == after.y);
+    auto hasFocusRing = [&](float radius) {
+        return std::ranges::any_of(ui.items, [&](const ui::Item& item) {
+            return item.mark == ui::Mark::focus && item.color == ui.colors[ui::accent] && item.size == radius &&
+                   item.r.x == view.editRect.x && item.r.w == view.editRect.w;
+        });
+    };
+    CHECK(hasFocusRing(4));
     view.cancel();
     view.resize(1024,680);
-    view.key(w, '3', false);
+    view.key(w, '2', false);
     const size_t group = view.selected;
     CHECK(w.results[group].family == "TLM" && w.results[group].source.empty());
     auto raw = std::find_if(w.results.begin(), w.results.end(), [](const auto& r) {
@@ -168,7 +704,10 @@ void checkControls(const Workspace& fixture) {
     before = view.editRect;
     view.resize(1600,900);
     after = target(view, w, Act::edit, size_t(Field::length));
-    CHECK(after.y != before.y && view.editRect.y == after.y && view.editRect.w == after.w);
+    CHECK(view.editRect.y != before.y && hasFocusRing(6));
+    CHECK(view.editRect.x >= after.x + 8 + view.measurer().advance("L", 11));
+    CHECK(view.editRect.x + view.editRect.w == after.x + after.w - 6);
+    CHECK(view.editRect.y > after.y && view.editRect.y + view.editRect.h < after.y + after.h);
     Text error;
     CHECK(view.commit(w,"13",error));
     CHECK(w.results[member].lengthUm == 13 && w.device(member)->geometry.lengthUm == 10);
@@ -187,14 +726,14 @@ void checkControls(const Workspace& fixture) {
     CHECK(view.guideOpen && view.guideTab == 2);
     for (size_t i = 0; i < 3; ++i) {
         press(view, w, Act::guideTab, i);
-        CHECK(view.guideTab == i && view.mode == 2 && view.selected == group);
+        CHECK(view.guideTab == i && view.mode == 1 && view.selected == group);
         const auto& items = StudioTestAccess::layout(view, w).items;
         const auto overlay = std::find_if(items.begin(), items.end(), [](const auto& item) {
             return item.mark == ui::Mark::fill && item.color == 0x73000f30;
         });
         auto card = StudioRect{};
         unsigned rows = 0;
-        constexpr ui::Str starts[][5]{{"√|I_{D}|", "V_{TH}", "log_{10}", "ΔV_{TH}", "C_{ox}"},
+        constexpr ui::Str starts[][5]{{"|I_{D}|^{1/2}", "V_{TH}", "log_{10}", "ΔV_{TH}", "C_{ox}"},
                                      {"g_{ohmic}", "|I_{D}|"}, {"R_{tot}", "R_{sh}", "μ_{0}"}};
         for (auto it = overlay; it != items.end(); ++it) {
             const auto& item = *it;
@@ -211,12 +750,12 @@ void checkControls(const Workspace& fixture) {
         }
         CHECK(rows == (i == 0 ? 5u : i == 1 ? 2u : 3u));
         view.key(w, unsigned('1' + (i + 1) % 3), false);
-        CHECK(view.guideTab == (i + 1) % 3 && view.mode == 2 && view.selected == group);
+        CHECK(view.guideTab == (i + 1) % 3 && view.mode == 1 && view.selected == group);
     }
     view.key(w, 39, false);
     CHECK(view.guideTab == 1);
     view.key(w, 37, false);
-    CHECK(view.guideTab == 0 && view.mode == 2);
+    CHECK(view.guideTab == 0 && view.mode == 1);
     view.resize(1024,540);
     StudioTestAccess::layout(view,w);
     CHECK(ui.guideScrollMax > 0);
@@ -230,12 +769,12 @@ void checkControls(const Workspace& fixture) {
 
 static void checkSummaryPopulations() {
     Workspace w;
-    auto device = [&](Text name, Text lot, Text condition, int microamps, bool reverse, bool rejectSS) {
+    auto device = [&](Text name, Text lot, Text condition, int mobility, bool reverse, bool rejectSS) {
         Result r{lot, "S", name, "Transfer", name + ".csv", {}, condition, {}};
         for (Text branch : {"Forward", "Reverse"}) {
             if (branch == "Reverse" && !reverse) continue;
-            auto& ion = r.analysis.metrics.emplace_back();
-            ion.key = "Ion"; ion.branch = branch; ion.value = microamps * 1e-6;
+            auto& mu = r.analysis.metrics.emplace_back();
+            mu.key = "mu_sat"; mu.branch = branch; mu.value = mobility;
             auto& ss = r.analysis.metrics.emplace_back();
             ss.key = "SS"; ss.branch = branch; ss.value = rejectSS ? missing : 1000.;
             if (rejectSS) ss.status = "Err";
@@ -250,7 +789,8 @@ static void checkSummaryPopulations() {
     for (float width : {1024.f, 1920.f}) {
         Studio view;
         view.resize(width, 800);
-        auto check = [&](size_t row, size_t bi, int devices, int ionMean, int ssN, int ssRejected) {
+        StudioTestAccess::layout(view, w);
+        auto check = [&](size_t row, size_t bi, int devices, int mobilityMean, int ssN, int ssRejected) {
             Studio::Impl scene(view);
             view.selected = row;
             scene.branches = {"Forward", "Reverse"};
@@ -259,31 +799,30 @@ static void checkSummaryPopulations() {
             const auto& r = w.results[row];
             const auto branch = scene.branches[bi];
             const auto& drawer = view.layout.drawer;
-            const float bottom = drawer.y + drawer.h - 66;
-            auto has = [&](Str value, float y) {
-                return std::ranges::any_of(scene.items, [&](const auto& item) { return item.r.y == y && item.text == value; });
+            const float bottom = drawer.y + drawer.h - 40;
+            auto has = [&](Str value) {
+                return std::ranges::any_of(scene.items, [&](const auto& item) { return item.r.y >= bottom && item.text == value; });
             };
-            CHECK(has("Summary · Lot: " + r.cohort + " · " + ui::branchName(r.condition) + " · " + Text(branch) +
-                      " · Devices: " + std::to_string(devices), bottom + 2));
+            CHECK(has("Overall (n = " + std::to_string(devices) + ")"));
             if (bi) CHECK(std::ranges::any_of(scene.items, [](const auto& item) { return item.text == "Not measured"; }));
             const auto& summary = sheets[1].rows;
             auto exported = std::find_if(summary.begin() + 2, summary.end(), [&](const auto& cells) {
                 return cells[0] == Cell(r.cohort) && cells[2] == Cell(r.condition) && cells[3] == Cell(Text(branch));
             });
             CHECK(exported != summary.end());
-            for (Text key : {"Ion", "SS"}) {
-                const Text heading = key == "Ion" ? "I_{on} (µA)" : "SS (mV/dec)";
+            for (Text key : {"mu_sat", "SS"}) {
+                const Text heading = key == "mu_sat" ? "µ_{sat} (cm²/V·s)" : "SS (mV/dec)";
                 const auto head = std::ranges::find(scene.items, heading, &ui::Item::text);
                 CHECK(head != scene.items.end());
-                auto metricCell = [&](Text value, float y) {
+                auto metricCell = [&](Text value) {
                     return std::ranges::any_of(scene.items, [&](const auto& item) {
-                        return item.r.x == head->r.x && item.r.y == y && item.text == value;
+                        return item.r.x == head->r.x && item.r.y >= bottom && item.text == value;
                     });
                 };
-                int n = key == "Ion" ? devices : ssN, rej = key == "Ion" ? 0 : ssRejected;
-                double mean = key == "Ion" ? ionMean : ssN ? 1000. : missing;
-                CHECK(metricCell(ui::fmt(mean, 3, true), bottom + 20));
-                CHECK(metricCell(std::to_string(n) + " / " + std::to_string(rej), bottom + 49));
+                int n = key == "mu_sat" ? devices : ssN, rej = key == "mu_sat" ? 0 : ssRejected;
+                double mean = key == "mu_sat" ? mobilityMean : ssN ? 1000. : missing;
+                CHECK(metricCell(ui::fmt(mean, 3, true)));
+                CHECK(metricCell("n=" + std::to_string(n)) == (n > 0 && n < devices));
                 for (size_t c = 4; c < summary[0].size(); ++c) {
                     if (!std::get<Text>(summary[0][c]).starts_with(key + " (")) continue;
                     const auto& stat = std::get<Text>(summary[1][c]);
@@ -321,31 +860,67 @@ static void checkTlmScopeSelection() {
     for (float width : {1024.f,1920.f}) {
         Studio view;
         view.resize(width,800);
-        view.key(w,'3',false);
-        auto check = [&](Str scope, int gate, int groups, double mean, Str count) {
+        view.key(w,'2',false);
+        auto check = [&](Str title, double mean) {
             auto& ui = StudioTestAccess::layout(view,w);
-            const auto footer = view.layout.drawer.y + view.layout.drawer.h - 66;
-            auto title = "Summary · Lot: Lot · " + Text(scope) + " · V_{GS} = " + std::to_string(gate) +
-                         " V · Groups: " + std::to_string(groups);
+            const auto footer = view.layout.drawer.y + view.layout.drawer.h - 40;
             auto head = std::ranges::find(ui.items,"R_{sh} (Ω/sq)",&ui::Item::text);
             CHECK(head != ui.items.end());
             const auto x = head->r.x;
-            CHECK(std::ranges::any_of(ui.items,[&](const auto& t){ return t.r.y == footer+2 && t.text == title; }));
-            CHECK(std::ranges::any_of(ui.items,[&](const auto& t){ return t.r.x == x && t.r.y == footer+20 && t.text == ui::fmt(mean,3,true); }));
-            CHECK(std::ranges::any_of(ui.items,[&](const auto& t){ return t.r.x == x && t.r.y == footer+49 && t.text == count; }));
+            CHECK(std::ranges::any_of(ui.items,[&](const auto& t){ return t.r.y >= footer && t.text == title; }));
+            CHECK(std::ranges::any_of(ui.items,[&](const auto& t){ return t.r.x == x && t.r.y >= footer && t.text == ui::fmt(mean,3,true); }));
         };
-        check("VDS=0.05 V",1,1,10000,"1 / 0");
+        check("Overall (n = 1)",10000);
         press(view,w,ui::Act::row,1);
-        check("VDS=0.15 V",1,1,30000,"1 / 0");
+        check("Overall (n = 1)",30000);
         const auto slider = StudioTestAccess::layout(view,w).scrub;
         click(view,w,slider.x + slider.w/2,slider.y + 4);
-        check("VDS=0.05 V",2,2,10000,"2 / 0");
+        check("Overall (n = 2)",10000);
         click(view,w,slider.x + slider.w-1,slider.y + 4);
-        check("Mixed VDS",3,1,missing,"0 / 1");
+        check("Overall (n = 0, 1 rej.)",missing);
+    }
+}
+
+static void checkThresholdDrag() {
+    using namespace ui;
+    Fixture curved(true); // A curved transfer makes the intercept depend on the selected samples.
+    auto& w = curved.work;
+    for (float width : {1024.f, 1280.f}) {
+        Studio drag;
+        drag.resize(width, 800);
+        drag.key(w, 'B', false);
+        auto& scene = StudioTestAccess::layout(drag, w);
+        const auto intercept = [&] {
+            const auto dot = std::ranges::find(scene.items, Mark::fitDot, &Item::mark);
+            CHECK(dot != scene.items.end());
+            const auto p = scene.thresholdIntercept(dot->flags);
+            CHECK(p);
+            return *p;
+        };
+        const auto saved = intercept();
+        const auto bound = drag.handle("VT", true);
+        const float x = bound.x + bound.w / 2, y = bound.y + bound.h / 2;
+        const bool dirty = w.dirty();
+        for (float delta : {-12.f, -24.f}) {
+            CHECK(drag.down(w, x, y) == StudioAction::none);
+            drag.move(w, x + delta, y);
+            StudioTestAccess::layout(drag, w);
+            CHECK(scene.dragMoved && scene.dragging >= 0 && w.dirty() == dirty);
+            const auto live = intercept();
+            const auto& band = scene.bands[static_cast<size_t>(scene.dragging)];
+            CHECK(live.x == band.screenX(scene.preview.value) && std::abs(live.x - saved.x) > .05 && live.y == saved.y);
+            drag.key(w, 27, false);
+            StudioTestAccess::layout(drag, w);
+            CHECK(intercept().x == saved.x && intercept().y == saved.y && w.dirty() == dirty);
+        }
     }
 }
 
 void checkWorkbench(Workspace& w) {
+    checkThresholdDrag();
+    checkSessionPill(w);
+    checkActionButtons(w);
+    checkScenes(w);
     checkSummaryPopulations();
     checkTlmScopeSelection();
     const auto output =
@@ -364,19 +939,19 @@ void checkWorkbench(Workspace& w) {
           Size{2048, 1360, 192}, Size{3840, 2160, 192}}) {
         view.mode = 0;
         view.resize(float(width) * 96 / dpi, float(height) * 96 / dpi);
-        layoutChecks(view.layout);
         {
             for (size_t tab = 0; tab < 3; ++tab) {
                 bool tlm = view.tlm = tab == 2;
-                view.mode = tab;
+                view.mode = tlm ? 1 : 0;
                 const auto header = [&](Workspace& state, size_t selected) {
                     view.selected = selected;
                     Studio::Impl workbench(view);
                     workbench.width = float(width) * 96 / dpi;
                     workbench.height = float(height) * 96 / dpi;
                     workbench.build(state);
+                    layoutChecks(view.layout);
                     CHECK(std::count_if(workbench.targets.begin(), workbench.targets.end(),
-                          [](const auto& t) { return t.act == ui::Act::workspace; }) == 3);
+                          [](const auto& t) { return t.act == ui::Act::workspace; }) == 2);
                     Vector<StudioRect> boxes;
                     const auto& drawer = view.layout.drawer;
                     const auto& fit = view.layout.stage;
@@ -397,14 +972,12 @@ void checkWorkbench(Workspace& w) {
                             if (mark.mark == ui::Mark::trace) ++traces;
                         }
                         if (mark.mark != ui::Mark::text) continue;
-                        if (mark.text.starts_with("Summary · ") || mark.text == "No summary") {
+                        if (mark.text.starts_with("Overall (")) {
                             footer = true;
-                            CHECK(mark.r.y >= drawer.y + drawer.h - 66);
-                            if (&state == &w && tab == 0)
-                                CHECK(mark.text == "Summary · Lot: IGZO · Lot 07 · V_{DS} = −20 V · Forward · Devices: 6");
-                            if (&state == &w && tab != 0)
-                                CHECK(mark.text.find(ui::branchName(workbench.branches[workbench.gate])) != Text::npos);
+                            CHECK(mark.r.y >= drawer.y + drawer.h - 40);
+                            if (tab == 0) CHECK(mark.text == "Overall (n = 6)");
                         }
+                        if (state.results.empty()) CHECK(mark.text != "Device" && mark.text != "Status");
                         for (auto key : {"Cohort", "mu_sat", "Ion/Ioff", "RcW", " VT ", "VGS="})
                             CHECK(mark.text.find(key) == Text::npos);
                         if (drawer.contains(mark.r.x, mark.r.y) && mark.text != "No results for this view.") {
@@ -415,10 +988,28 @@ void checkWorkbench(Workspace& w) {
                             CHECK(used <= mark.r.w + .01f);
                         }
                     }
+                    if (!state.results.empty()) {
+                        constexpr Str headings[][9]{
+                            {"Device", "µ_{sat} (cm²/V·s)", "r_{sat} (%)", "V_{TH} (V)", "V_{on} (V)", "SS (mV/dec)", "I_{on}/I_{off}", "ΔV_{TH} (V)", "Status"},
+                            {"Device", "V_{GS} (V)", "R_{on} (kΩ)", "g_{ohmic} (µS)", "r_{o} (MΩ)", "g_{ds} (µS)", "V_{A} (V)", "λ (V⁻¹)", "Status"},
+                            {"Group", "V_{GS} (V)", "R_{c}·W (Ω·cm)", "R_{sh} (Ω/sq)", "L_{T} (µm)", "µ_{0} (cm²/V·s)", "R_{c} (Ω)", "2R_{c} (Ω)", "Status"}};
+                        size_t column = 0;
+                        for (const auto& m : workbench.items) if (m.mark == ui::Mark::text && m.r.x >= drawer.x &&
+                            m.r.y >= drawer.y && m.r.y < drawer.y + 31) {
+                            CHECK(column < 9 && m.text == headings[tab][column]);
+                            ++column;
+                        }
+                        CHECK(column == 9);
+                    }
                     if (tab == 0 && &state == &w) {
+                        CHECK(std::ranges::count(workbench.items, "n=5", &ui::Item::text) == 2);
+                        CHECK(std::ranges::any_of(workbench.items, [](const auto& m) { return m.text.starts_with(" ×/÷ "); }));
+                        CHECK(std::ranges::any_of(workbench.items, [](const auto& m) { return m.text == "r_{sat} (%)"; }));
+                        CHECK(std::ranges::any_of(workbench.items, [](const auto& m) { return m.text == "|I_{D}|, |I_{G}| (A)"; }));
                         // All seven summary columns retain their spread, even when it needs a second line.
                         CHECK(std::count_if(workbench.items.begin(), workbench.items.end(), [&](const auto& m) {
-                            return m.mark == ui::Mark::text && m.r.y >= drawer.y + drawer.h - 34 &&
+                            const float bottom = drawer.y + drawer.h;
+                            return m.mark == ui::Mark::text && m.r.y >= bottom - 40 && m.r.y + m.r.h < bottom - 8.75f &&
                                    (m.text.starts_with(" ± ") || m.text.starts_with(" ×"));
                         }) == 7);
                         const auto branch = [&](size_t i) {
@@ -440,18 +1031,12 @@ void checkWorkbench(Workspace& w) {
                         branch(0);
                         CHECK(workbench.bands.front().branch == "Forward" && overlay() == 0);
                     }
-                    CHECK(footer);
+                    CHECK(footer == !state.results.empty());
                     if (&state == &w && !tlm && tab == 1) CHECK(traces == 6);
-                    return boxes;
+                    if (state.results.empty()) CHECK(boxes.empty() && drawer.h == 0);
                 };
-                const auto emptyHeader = header(empty, 0);
-                const auto loadedHeader = header(w, tlm        ? size_t(group - w.results.begin())
-                                                    : tab == 1 ? size_t(output - w.results.begin())
-                                                               : 0);
-                for (const auto& fixed : emptyHeader)
-                    CHECK(std::any_of(loadedHeader.begin(), loadedHeader.end(), [&](const StudioRect& r) {
-                        return r.x == fixed.x && r.y == fixed.y && r.w == fixed.w && r.h == fixed.h;
-                    }));
+                header(empty, 0);
+                header(w, tlm ? size_t(group - w.results.begin()) : tab == 1 ? size_t(output - w.results.begin()) : 0);
             }
         }
     }
@@ -521,20 +1106,25 @@ void checkTextLayout(const Workspace& fixture) {
     for (float width : {1024.f,1050.f,1089.f,1090.f,1280.f,1600.f})
         for (float height : {680.f,900.f}) {
             view.resize(width,height);
-            for (unsigned key : {'1','2','3'}) {
-                view.key(w,key,false);
-                audit(false);
-            }
             view.key(w,'1',false);
-            press(view,w,Act::member,2);
+            audit(false);
+            press(view,w,Act::ivView,1);
+            audit(false);
+            view.key(w,'2',false);
+            audit(false);
+            view.key(w,'1',false);
             if (!state.stackOpen) press(view,w,Act::source);
             audit(false);
-            CHECK(separate(target(view,w,Act::edit,size_t(Field::area)),
+            CHECK(separate(target(view,w,Act::edit,size_t(Field::ci)),
                            target(view,w,Act::edit,size_t(Field::epsilon))));
             press(view,w,Act::guide);
             for (unsigned key : {'1','2','3'}) {
                 view.key(w,key,false);
                 audit(true);
+                if (key == '1') CHECK(std::ranges::any_of(state.items, [](const Item& item) {
+                    return item.mark == Mark::text && item.text.starts_with("Linear V_{TH}:") &&
+                           item.text.find("|I_{D}|^{1/2}") != Text::npos;
+                }));
             }
             view.cancel();
         }
@@ -561,9 +1151,9 @@ void checkTextLayout(const Workspace& fixture) {
     view.updateVersion = "2.2.0";
     view.invalidate();
     audit(false);
-    const auto restart = target(view, w, Act::restartUpdate), tab = target(view, w, Act::workspace, 2);
+    const auto restart = target(view, w, Act::restartUpdate), tab = target(view, w, Act::workspace, 1);
     CHECK(hasText("Restart · v2.2.0") && tab.x + tab.w < restart.x);
-    CHECK(restart.x + restart.w < target(view, w, Act::open).x);
+    CHECK(restart.x + restart.w < target(view, w, Act::save).x);
     CHECK(press(view, w, Act::restartUpdate) == StudioAction::restartUpdate);
     press(view, w, Act::guide);
     audit(true);

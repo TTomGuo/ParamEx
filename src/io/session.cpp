@@ -6,10 +6,16 @@
 namespace px {
 namespace {
 using View = std::string_view;
+bool legacySweep(View name) {
+    if (name.empty() || (name.front() != 'C' && name.front() != 'c')) return false;
+    name.remove_prefix(1);
+    if (name.starts_with('-')) name.remove_prefix(1);
+    else if (name.starts_with("–")) name.remove_prefix(View("–").size());
+    return name == "F" || name == "f" || name == "V" || name == "v";
+}
 struct Dimension { const char* name; double Geometry::*field; };
 constexpr Dimension fields[] = {
-    {"widthUm",&Geometry::widthUm},{"lengthUm",&Geometry::lengthUm},{"ci",&Geometry::ci},
-    {"areaCm2",&Geometry::areaCm2},{"epsilonR",&Geometry::epsilonR},{"thicknessNm",&Geometry::thicknessNm}
+    {"widthUm",&Geometry::widthUm},{"lengthUm",&Geometry::lengthUm},{"ci",&Geometry::ci}
 };
 bool validate(const Override& r, Text& error) {
     if (r.metric.empty() || r.branch.empty() || !std::isfinite(r.xMin) || !std::isfinite(r.xMax) || r.xMin>=r.xMax)
@@ -48,6 +54,13 @@ struct Reader {
         if (required && f->text.find_first_not_of(" \t\r\n") == f->text.npos) absent(key);
         return std::move(f->text);
     }
+    bool boolField(Json& object, const char* key) {
+        auto* f = object.take(key,error);
+        if (!f) return false;
+        if (f->kind == Json::True) return true;
+        f->require(Json::False,error);
+        return false;
+    }
     double numericField(Json& object, const char* key) {
         auto* f = object.take(key,error);
         if (!f) return missing;
@@ -73,24 +86,35 @@ struct Reader {
         }
         return {};
     }
-    void readGeometry(Json& parent,Settings& g,bool lot = false) {
+    void readGeometry(Json& parent,Settings& g) {
         auto* obj = parent.take("geometry",error);
         if (!obj) return;
+        g.ciSource = textField(*obj,"ciSource");
+        if (obj->find("regime")) {
+            const auto regime = textField(*obj,"regime");
+            if (regime == "Sat") g.regime = Regime::sat;
+            else if (regime == "Lin") g.regime = Regime::lin;
+            else { error = "Expected Sat or Lin for geometry regime"; return; }
+        }
+        const bool legacy = legacySweep(g.ciSource);
         for (auto f:fields) {
             g.*f.field = numericField(*obj,f.name);
+            if (legacy && f.field == &Geometry::ci && !(g.ci > 0)) g.ci = missing;
             if (std::isfinite(g.*f.field) && g.*f.field <= 0)
                 { error = Text("nonpositive geometry ")+f.name; return; }
         }
-        g.ciSource = textField(*obj,"ciSource");
-        g.ciPath = textField(*obj,"ciPath");
-        g.ciSweep = textField(*obj,"ciSweep");
-        if (auto* owner = obj->take("ciOwner",error)) {
-            if (!lot || g.ciSource != "CV" || g.ciPath.empty() || g.ciSweep.empty()) {
-                error = "ciOwner requires a lot capacitance path and sweep";
-                return;
-            }
-            g.ciOwner = CiOwner{textField(*owner,"substrate",true),textField(*owner,"device",true)};
-        }
+        auto readLayer = [&](Json& row, Text label) {
+            DielectricLayer layer{numericField(row,"epsilonR"), numericField(row,"thicknessNm"), std::move(label)};
+            if (layer.epsilonR <= 0 || layer.thicknessNm <= 0) error = "nonpositive dielectric layer";
+            if (!layer.blank()) g.layers.push_back(std::move(layer));
+        };
+        if (obj->find("layers")) {
+            for (auto& row : listField(*obj,"layers")) readLayer(row,textField(row,"label"));
+            obj->take("epsilonR",error);
+            obj->take("thicknessNm",error);
+        } else readLayer(*obj,{});
+        for (auto key : {"areaCm2", "ciPath", "ciSweep", "ciOwner"}) obj->take(key,error);
+        if (legacy) g.ciSource = g.ci > 0 ? "Manual" : "";
         g.extra = remaining(*obj);
     }
     void readSource(Json& obj,Source& s) {
@@ -101,10 +125,7 @@ struct Reader {
         for (char& c:s.sha256) if (c>='A' && c<='F') c+=32;
         s.lengthUm = numericField(obj,"lengthUm");
         if (s.lengthUm <= 0) error = "Nonpositive source lengthUm";
-        if (auto cv=obj.take("expectsCv",error)) {
-            s.expectsCv=cv->kind==Json::True;
-            if (!*s.expectsCv) cv->require(Json::False,error);
-        }
+        obj.take("expectsCv",error);
         s.extra=remaining(obj);
     }
     void readReview(Json& obj,Review& r) {
@@ -121,7 +142,7 @@ struct Reader {
         for (auto& co:listField(root,"cohorts")) {
             if (!error.empty()) return {};
             auto& c=s.cohorts.emplace_back();
-            c.name=textField(co,"name",true); readGeometry(co,c.geometry,true);
+            c.name=textField(co,"name",true); readGeometry(co,c.geometry);
             for (auto& so:listField(co,"substrates")) {
                 if (!error.empty()) return {};
                 auto& sub=c.substrates.emplace_back();
@@ -130,15 +151,15 @@ struct Reader {
                     if (!error.empty()) return {};
                     auto& d=sub.devices.emplace_back();
                     d.name=textField(dev,"name",true); readGeometry(dev,d.geometry);
-                    if (auto reviewed=dev.take("reviewed",error)) {
-                        d.reviewed=reviewed->kind==Json::True;
-                        if (!d.reviewed) reviewed->require(Json::False,error);
-                    }
+                    d.reviewed=boolField(dev,"reviewed");
+                    d.excluded=boolField(dev,"excluded");
                     for (auto& f:listField(dev,"files")) {
+                        if (auto* family = f.find("family"); family && legacySweep(family->text)) continue;
                         readSource(f,d.files.emplace_back());
                         if (!error.empty()) return {};
                     }
                     for (auto& r:listField(dev,"overrides",false)) {
+                        if (auto* branch = r.find("branch"); branch && legacySweep(branch->text)) continue;
                         readReview(r,d.overrides.emplace_back());
                         if (!error.empty()) return {};
                     }
@@ -148,6 +169,7 @@ struct Reader {
             }
             c.extra=remaining(co);
         }
+        root.take("referenceHz",error);
         s.extra=remaining(root);
         if (!error.empty() || !checkHierarchy(s,error)) return {};
         return s;
@@ -180,21 +202,25 @@ public:
     void geometry(const Settings& g) {
         key("geometry"); object(g.extra);
         for (auto f:fields) if (std::isfinite(g.*f.field)) real(f.name,g.*f.field);
-        if (!g.ciSource.empty()) text("ciSource",g.ciSource);
-        if (g.ciSource=="CV" && !g.ciPath.empty()) {
-            path("ciPath",g.ciPath); text("ciSweep",g.ciSweep);
-            if (g.ciOwner) {
-                key("ciOwner"); object({});
-                text("substrate",g.ciOwner->substrate); text("device",g.ciOwner->device);
-                out+='}';
-            }
+        if (g.regime != Regime::auto_) text("regime",g.regime == Regime::sat ? "Sat" : "Lin");
+        bool wroteLayers = false;
+        for (const auto& layer : g.layers) {
+            if (layer.blank()) continue;
+            if (!wroteLayers) list("layers");
+            wroteLayers = true;
+            object({});
+            if (!layer.label.empty()) text("label",layer.label);
+            if (std::isfinite(layer.epsilonR)) real("epsilonR",layer.epsilonR);
+            if (std::isfinite(layer.thicknessNm)) real("thicknessNm",layer.thicknessNm);
+            out+='}';
         }
+        if (wroteLayers) out+=']';
+        if (!g.ciSource.empty()) text("ciSource",g.ciSource);
         out+='}';
     }
     void source(const Source& s) {
         object(s.extra); path("path",s.path); text("sha256",s.sha256);
         if (!s.family.empty()) text("family",s.family);
-        if (s.expectsCv) { key("expectsCv"); out+=*s.expectsCv ? "true" : "false"; }
         if (std::isfinite(s.lengthUm)) real("lengthUm",s.lengthUm);
         out+='}';
     }
@@ -219,10 +245,7 @@ Text writeSession(const Session& s,Text& error,MapPath mapPath,const void* conte
     error.clear();
     if (!checkHierarchy(s,error)) return {};
     Writer w{error,mapPath,context,{}};
-    // v2 readers otherwise ignore owner information and resolve conflicting pins by file order.
-    bool pinned = false;
-    for (const auto& c:s.cohorts) pinned |= c.geometry.ciSource=="CV" && !c.geometry.ciPath.empty();
-    w.object(s.extra); w.real("version",pinned ? 3 : 2); w.list("cohorts");
+    w.object(s.extra); w.real("version",2); w.list("cohorts");
     for (auto& c:s.cohorts) {
         w.object(c.extra); w.text("name",c.name); w.geometry(c.geometry); w.list("substrates");
         for (auto& sub:c.substrates) {
@@ -230,6 +253,7 @@ Text writeSession(const Session& s,Text& error,MapPath mapPath,const void* conte
             for (auto& d:sub.devices) {
                 w.object(d.extra); w.text("name",d.name); w.geometry(d.geometry);
                 if (d.reviewed) { w.key("reviewed"); w.out+="true"; }
+                if (d.excluded) { w.key("excluded"); w.out+="true"; }
                 w.list("files");
                 for (auto& f:d.files) w.source(f);
                 w.out+=']'; w.list("overrides");
@@ -247,9 +271,10 @@ Text writeSession(const Session& s,Text& error,MapPath mapPath,const void* conte
 Geometry inheritGeometry(const Geometry& cohort,const Geometry& device) {
     Geometry result=cohort;
     for (auto f:fields) if (std::isfinite(device.*f.field)) result.*f.field=device.*f.field;
+    if (device.regime != Regime::auto_) result.regime=device.regime;
+    if (!device.layers.empty()) result.layers=device.layers;
     if (!device.ciSource.empty()) result.ciSource=device.ciSource;
     if (device.ciSource=="Stack" || device.ciSource=="stack") result.ci=missing;
-    if (device.ciSource=="CV") result.ci=device.ci;
     if (!std::isfinite(device.ci) && device.ciSource!=cohort.ciSource && !device.ciSource.empty())
         result.ci=missing;
     return result;

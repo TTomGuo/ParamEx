@@ -20,25 +20,24 @@ def records(sep, rows, quoting=csv.QUOTE_MINIMAL):
     return stream.getvalue()
 
 
-def sweep(name, pf):
-    return [['SetupTitle', name], ['Area', '.01', 'mm2'], ['DataName', 'V', 'Cp [pF]'],
-            *(['DataValue', v, pf] for v in range(3))]
+def sweep(name, slope):
+    return [['SetupTitle', name], ['VGS', 1], ['DataName', 'VD', 'ID [µA]'],
+            *(['DataValue', i / 20, slope * (i / 20 if i < 5 else .2 + i / 200)] for i in range(21))]
 
 
 def check(case, ext, text, expected, rc, problem=None):
     d = root / f'{case}-{ext}'
     d.mkdir()
-    source = d / ('Cap.' + ext)
+    source = d / ('Drain.' + ext)
     raw = text.encode()
     source.write_bytes(raw)
     session = d / 'input.paramex'
-    session.write_text(json.dumps({'version': 2, 'cohorts': [{'name': 'Lot', 'geometry': {
-        'ciSource': 'CV', 'ciPath': source.name, 'ciSweep': 'First'}, 'substrates': [{'name': 'S',
-        'devices': [{'name': 'Cap', 'files': [{'path': source.name}]}]}]}]}))
+    session.write_text(json.dumps({'version': 2, 'cohorts': [{'name': 'Lot', 'substrates': [{'name': 'S',
+        'devices': [{'name': 'Drain', 'files': [{'path': source.name}]}]}]}]}))
     out = d / 'out'
     got = subprocess.run([exe, '--extract', session, '--out', out], capture_output=True, timeout=20).returncode
     rows, _, diagnostics = audit_tables(out)
-    actual = [(r['Sweep'], round(r['Value'], 6), r['Points']) for r in rows if r['Metric'] == 'Ci' and r['Value'] is not None]
+    actual = [(r['Sweep'], round(r['Value'], 6)) for r in rows if r['Metric'] == 'g_ohmic' and r['Value'] is not None]
     assert got == rc and actual == expected, (d, got, actual, diagnostics)
     assert not problem or any(problem in r['Diagnostic'] for r in diagnostics), (d, diagnostics)
     lot, = json.loads((out / 'session.paramex').read_bytes())['cohorts']
@@ -46,11 +45,11 @@ def check(case, ext, text, expected, rc, problem=None):
     assert file['sha256'] == (hashlib.sha256(raw).hexdigest() if rc == 0 else ''), (d, file)
 
 
-values = [('First', 40., 3), ('Repeat', 60., 3)]
+values = [('First', 4.), ('Repeat', 6.)]
 for sep, count, paste, layout in itertools.product(',\t', range(3), ('tag', 'flat', 'prose'), range(3)):
     other = ',' if sep == '\t' else '\t'
     explicit = 'tsv' if sep == '\t' else 'csv'
-    ref = records(other, sweep('First', 8) if paste == 'tag' else [['V', 'Cp [pF]'], [0, 8], [1, 8]])
+    ref = records(other, sweep('First', 8) if paste == 'tag' else [['VD', 'ID [µA]'], [0, 8], [1, 8]])
     payload = '\r\n' + (ref if paste != 'prose' else 'check "zero"\r\n') + 'Comment' + other + 'reference'
     key = ['Date' + other + ' time', '站点: оператор', 'a' + other + 'b'][layout]
     lead = [key, 'note: "α"\r\nleft' + other]
@@ -58,7 +57,7 @@ for sep, count, paste, layout in itertools.product(',\t', range(3), ('tag', 'fla
         lead.insert(1, 'rack' + other + 'stage')
     meta = [lead, ['備考', payload]]
     note = records(sep, meta, csv.QUOTE_ALL if layout == 2 else csv.QUOTE_MINIMAL)
-    real = [row for n, pf in [('First', 4), ('Repeat', 6)][:count] for row in sweep(n, pf)]
+    real = [row for n, slope in [('First', 4), ('Repeat', 6)][:count] for row in sweep(n, slope)]
     text = note + records(sep, real)
     assert list(csv.reader(io.StringIO(text), delimiter=sep, strict=True))[:2] == meta
     for ext in (explicit, 'dat', 'txt'):

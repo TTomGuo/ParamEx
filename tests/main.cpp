@@ -10,8 +10,6 @@ void test_tables();
 void test_extraction();
 void test_studio();
 void test_tlm_group();
-void test_shared_ci();
-void test_ci_owner();
 void render_previews(const std::filesystem::path&);
 void checkExplorerIcon(const wchar_t* executable);
 
@@ -33,13 +31,11 @@ int wmain(int argc,wchar_t** argv) {
         {"Release versions, offline verification and executable replacement",test_updater},
         {"Session hierarchy, geometry and review round-trip",test_session},
         {"B1500A, delimited text, DEFLATE ZIP and XLSX ingestion",test_io},
-        {"CV, Transfer Lin/Sat/SS, Output, TLM and statistics",test_physics},
+        {"Transfer Lin/Sat/SS, Output, TLM and statistics",test_physics},
         {"House v2 numeric CSV and XLSX results",test_tables},
-        {"Headless extraction, CV normalization and diagnostics",test_extraction},
+        {"Headless extraction, session replay and diagnostics",test_extraction},
         {"Studio layout, keyboard, fit handles and reviewed provenance",test_studio},
         {"TLM group review, geometry and source removal",test_tlm_group},
-        {"Lot calibration across shared source removals",test_shared_ci},
-        {"Pinned and legacy capacitance assignment resolution",test_ci_owner}
     };
     for (auto g:groups) {
         g.run();

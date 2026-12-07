@@ -178,12 +178,6 @@ struct Stage {
     }
 };
 
-Text environmentPath(const wchar_t* name) {
-    wchar_t path[32768];
-    auto n = GetEnvironmentVariableW(name, path, static_cast<DWORD>(std::size(path)));
-    Text error;
-    return n && n < std::size(path) ? narrowPath({path, n}, error) : Text();
-}
 }
 
 Text updateExePath() {

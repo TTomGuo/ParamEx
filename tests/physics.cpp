@@ -19,7 +19,7 @@ bool has(const Analysis& a, std::string_view key) {
 }
 Geometry geom() {
     Geometry g;
-    g.widthUm = 100; g.lengthUm = 10; g.ci = 10; g.areaCm2 = 1e-4;
+    g.widthUm = 100; g.lengthUm = 10; g.ci = 10;
     return g;
 }
 
@@ -47,6 +47,7 @@ void transferTests() {
     CHECK(std::abs(vt.value) < 1e-9 && near(vt.r2,1));
     CHECK(near(result(a,"K","Forward").value,1e-7));
     CHECK(near(result(a,"mu_sat","Forward").value,2));
+    CHECK(near(result(a,"r_sat","Forward").value,100 * std::pow((10 - std::sqrt(.1))/10,2)));
     auto noisyDrain = s;
     auto& vd = noisyDrain.columns.emplace_back(Column{Role::VD,"VD",{}});
     vd.values = Vector<double>(s.columns[0].values.size(),-20);
@@ -65,6 +66,10 @@ void transferTests() {
     auto masked = s;
     std::fill(masked.columns[2].values.begin(),masked.columns[2].values.end(),1.);
     CHECK(!has(transfer(masked,geom()),"SS"));
+    // The leakage gate first clears well inside the on state; that is not turn-on.
+    std::ranges::fill(masked.columns[2].values,1e-6);
+    const auto maskedAnalysis = transfer(masked,geom());
+    CHECK(!has(maskedAnalysis,"Von") && result(maskedAnalysis,"Von").reason == "Turn-on is masked by gate leakage.");
     CHECK(!has(transfer(s,geom(),{},1e15),"SS"));
     s.columns.pop_back();
     CHECK(has(transfer(s,geom()),"SS"));
@@ -123,6 +128,27 @@ void transferTests() {
     CHECK(near(result(a,"gm_max").value,2e-6));
     CHECK(near(result(a,"mu_lin").value,200));
     CHECK(!has(a,"mu_sat"));
+    CHECK(!has(a,"Von") && result(a,"Von").reason == "No subthreshold turn-on before VTH.");
+    CHECK(near(result(a,"r_lin").value,100*(2e-6*7.95 - 1e-10)/(10*2e-6)));
+    auto forced = geom();
+    forced.regime = Regime::lin;
+    auto highBias = lin;
+    highBias.meta["VDS"] = "20";
+    const auto high = transfer(highBias,forced);
+    CHECK(has(high,"mu_lin") && !has(high,"mu_sat") && result(high,"r_lin").reason == "[outside linear regime]");
+    highBias.meta.clear();
+    CHECK(!has(transfer(highBias,forced),"mu_lin"));
+    forced.regime = Regime::sat;
+    auto lowBias = saturation(false);
+    lowBias.meta["VDS"] = "0.1";
+    const auto low = transfer(lowBias,forced);
+    CHECK(has(low,"mu_sat") && !has(low,"mu_lin") && result(low,"r_sat").reason == "[overdrive > |VDS|]");
+    // An invalid zero sample is not a license to interpolate across a missing row.
+    lowBias.columns[1].values[12] = missing;
+    CHECK(lowBias.columns[0].values[12] == 0 && !has(transfer(lowBias,forced),"r_sat"));
+    for (double& v : lowBias.columns[0].values) v -= 7;
+    const auto noZero = transfer(lowBias,forced);
+    CHECK(has(noZero,"VT") && !has(noZero,"r_sat") && result(noZero,"r_sat").reason.find("span VGS") != Text::npos);
     for (auto invalidBias : {"0", "unknown"}) {
         s.meta["VDS"] = invalidBias;
         a = transfer(s,geom());
@@ -326,27 +352,25 @@ void transferCounterexamples() {
     CHECK(a.curves[0].points.back().x == 2 && a.curves[5].points.back().x == 1 && a.curves[10].points.back().x == 3);
 }
 
-void dielectricTests() {
+void calculatorTests() {
     auto g = geom();
-    Sweep s;
-    s.columns = {{Role::VG,"VG",{-2,-1,0,1,2,3,4,5}},
-                 {Role::C,"C",{1e-12,1e-12,1e-12,2e-12,3e-12,4e-12,4e-12,4e-12}}};
-    CHECK(near(result(dielectric(s,g),"Ci").value,40));
-    Sweep dual = s;
-    for (auto& col : dual.columns) {
-        auto reverse = col.values;
-        col.values.insert(col.values.end(),reverse.rbegin()+1,reverse.rend());
-    }
-    CHECK(near(result(dielectric(dual,g),"Ci").value,40));
-    s.columns[1].values.back() = 8e-12;
-    CHECK(!has(dielectric(s,g),"Ci"));
-    s.columns = {{Role::F,"Hz",{100,10000}},{Role::C,"C",{3e-12,1e-12}}};
-    CHECK(near(result(dielectric(s,g),"Ci").value,20));
-    CHECK(!has(dielectric(s,g,10),"Ci"));
-    g.areaCm2 = 0;
-    CHECK(!has(dielectric(s,g),"Ci"));
-    g.ciSource = "stack"; g.epsilonR = 3.9; g.thicknessNm = 100;
+    g.ciSource = "stack";
+    CHECK(std::isnan(resolvedCi(g)));
+    g.layers = {{3.9,100}};
     CHECK(near(resolvedCi(g),34.53133246992));
+    for (int n = 2; n <= 4; ++n) {
+        g.layers.push_back({20,20});
+        CHECK(near(resolvedCi(g),885.41878128 / (100 / 3.9 + n - 1)));
+    }
+    g.layers.emplace_back().label = "Draft";
+    CHECK(!g.layers.back().blank());
+    CHECK(near(resolvedCi(g),885.41878128 / (100 / 3.9 + 3)));
+    g.layers.back().thicknessNm = 20;
+    CHECK(std::isnan(resolvedCi(g)));
+    g.layers.back().epsilonR = -1;
+    CHECK(std::isnan(resolvedCi(g)));
+    g.ciSource = "Manual";
+    CHECK(resolvedCi(g) == g.ci);
 }
 
 void outputTests() {
@@ -686,7 +710,7 @@ void test_physics() {
     transferWindowTests();
     transferPolarityTests();
     transferCounterexamples();
-    dielectricTests();
+    calculatorTests();
     outputTests();
     tlmTests();
     statisticsTests();

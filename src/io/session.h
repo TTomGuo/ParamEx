@@ -1,23 +1,14 @@
 #pragma once
 #include "core/json.h"
 #include "core/model.h"
-#include <optional>
 
 namespace px {
-struct CiOwner { Text substrate, device; };
-struct Settings : Geometry {
-    Text extra,ciPath,ciSweep;
-    std::optional<CiOwner> ciOwner;
-    bool acceptsOwner(const Text& sub, const Text& dev) const {
-        return !ciOwner || (ciOwner->substrate == sub && ciOwner->device == dev);
-    }
-};
+struct Settings : Geometry { Text extra; };
 struct Review : Override { Text source, sweep; Text extra; };
 struct Source {
     Text path, sha256, family;
     Text extra;
     double lengthUm = missing;
-    std::optional<bool> expectsCv{}; // Source-level evidence, not a family override for individual sweeps.
 };
 struct Device {
     Text name;
@@ -26,6 +17,7 @@ struct Device {
     Vector<Review> overrides;
     Text extra;
     bool reviewed=false;
+    bool excluded=false;
 };
 struct Substrate {
     Text name;

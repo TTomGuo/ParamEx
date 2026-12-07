@@ -19,7 +19,7 @@ Fixture::Fixture(bool preview) {
     cohort.name = "IGZO · Lot 07";
     cohort.geometry.widthUm = 200;
     cohort.geometry.lengthUm = 20;
-    cohort.geometry.areaCm2 = .0025;
+    cohort.geometry.ci = 36;
     auto& wafer = cohort.substrates.emplace_back();
     wafer.name = "Substrate A";
     auto source = [&](Device& d, const px::Text& name, const char* family, const px::Text& contents) {
@@ -61,15 +61,6 @@ Fixture::Fixture(bool preview) {
             source(d, "A01-output.csv", "Output", csv);
         }
     }
-    px::Text cf = "SetupTitle,MIM C-f\nDataName,Frequency [Hz],C [pF]\n";
-    for (int decade = 10; decade <= 1000000; decade *= 10)
-        for (int multiplier : {1, 2, 3, 5, 7}) {
-            const int hz = decade * multiplier;
-            if (hz < 20 || hz > 1000000) continue;
-            const double pf = 98 - 3 * std::log10(hz / 20.) - 12 * hz / (hz + 80000.);
-            cf += "DataValue," + number(hz) + "," + number(pf) + "\n";
-        }
-    source(wafer.devices.front(), "A01-Cf.csv", "CV", cf);
     auto& sub = cohort.substrates.emplace_back();
     sub.name = "Contact array";
     for (int length : {10, 20, 40, 80}) {
@@ -118,16 +109,16 @@ StudioAction click(Studio& view, Workspace& w, float x, float y) {
     view.up(w, x, y);
     return action;
 }
-StudioRect target(Studio& view, Workspace& w, ui::Act act, size_t index) {
+StudioRect target(Studio& view, Workspace& w, ui::Act act, size_t index, size_t series) {
     const auto& hits = StudioTestAccess::layout(view,w).targets;
     for (const auto& t : hits)
-        if (t.act == act && (index == Text::npos || index == t.index)) return t.r;
+        if (t.act == act && (index == Text::npos || index == t.index) && (series == Text::npos || series == t.series)) return t.r;
     std::fprintf(stderr, "Missing Studio target %d / %zu\n", int(act), index);
     CHECK(false);
     return {};
 }
-StudioAction press(Studio& view, Workspace& w, ui::Act act, size_t index) {
-    auto r = target(view,w,act,index);
+StudioAction press(Studio& view, Workspace& w, ui::Act act, size_t index, size_t series) {
+    auto r = target(view,w,act,index,series);
     return click(view,w,r.x + r.w / 2,r.y + r.h / 2);
 }
 } // namespace px::test

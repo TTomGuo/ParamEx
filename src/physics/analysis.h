@@ -72,11 +72,10 @@ enum class Spread { none, cov, gsd };
 Spread spreadFor(std::string_view key);
 
 // Ci is nF/cm² throughout the public interface. Voltages are V and currents are A.
+double stackCi(std::span<const DielectricLayer> layers);
 double resolvedCi(const Geometry& geometry);
 double fixedDrain(const Sweep& sweep, bool measuredOnly = false);
 bool heldGateSteps(const Sweep& sweep);
-Analysis dielectric(const Sweep& sweep, const Geometry& geometry, double referenceHz = 1000,
-                    std::span<const Override> windows = {});
 Analysis transfer(const Sweep& sweep, const Geometry& geometry, std::span<const Override> windows = {},
                   double leakageFactor = defaultLeakageFactor);
 Analysis output(const Sweep& sweep, std::span<const Override> windows = {});

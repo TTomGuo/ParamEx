@@ -25,8 +25,8 @@ void render_previews(const std::filesystem::path& dir) {
     Frame f;
     auto& view = f.view;
     auto& w = f.work;
-    auto render = [&](Text name, unsigned width, unsigned height, unsigned dpi) {
-        view.hover(-1, -1);
+    auto render = [&](Text name, unsigned width, unsigned height, unsigned dpi, float x = -1, float y = -1) {
+        view.hover(x, y);
         view.invalidate();
         Text error;
         CHECK(writePreviewPng(pathText(dir / ("stellar-" + name + ".png")), width, height, dpi, draw, &f, error));
@@ -35,13 +35,46 @@ void render_previews(const std::filesystem::path& dir) {
         render("compact-" + name, 1024, 680, 96);
         render(name, 1280, 800, 192);
     };
-    pair("welcome");
+    view.recentSessions = {"D:/Measurements/TFT/Lot 07.paramex", "D:/Measurements/TLM/Length series.paramex"};
+    view.message = "Removed missing session from Recent: Archived Lot.paramex";
+    view.resize(1024, 680);
+    const auto slot = target(view, w, removeRecent, 0);
+    render("compact-welcome", 1024, 680, 96, slot.x + slot.w / 2, slot.y + slot.h / 2);
+    render("welcome", 1280, 800, 192);
+    view.message.clear();
+    view.invalidate();
     press(view, w, open);
     pair("open");
     view.cancel();
     w = std::move(data.work);
     view.sessionName = "Lot 07.paramex";
+    view.resize(1024, 680);
+    const auto& items = StudioTestAccess::layout(view, w).items;
+    const auto delta = std::ranges::find(items, "−0.480", &ui::Item::text);
+    const auto sd = std::ranges::find(items, " ± 0.012", &ui::Item::text);
+    CHECK(delta != items.end() && sd != items.end());
+    CHECK(std::abs(delta->r.y - sd->r.y) < 1 && delta->r.x + delta->r.w == sd->r.x);
+    const auto reliability = std::ranges::find(items, "103.1", &ui::Item::text);
+    const auto reliabilitySD = std::ranges::find(items, " ± 1.3", &ui::Item::text);
+    CHECK(reliability != items.end() && reliabilitySD != items.end());
+    CHECK(reliability->r.x + reliability->r.w == reliabilitySD->r.x && std::abs(reliability->r.y - reliabilitySD->r.y) < 1);
     pair("transfer");
+    view.dragHover = true;
+    view.invalidate();
+    view.resize(1024, 680);
+    StudioTestAccess::layout(view, w);
+    for (const auto label : {"n=5", " ×/÷ 1.26"}) {
+        const auto item = std::ranges::find(items, label, &ui::Item::text);
+        CHECK(item != items.end() && item->r.y >= 640 && item->r.y + item->r.h < 671.25f);
+    }
+    render("compact-drag-over", 1024, 680, 96);
+    view.dragHover = false;
+    CHECK(w.dirty()); // The preview fixture has reviewed fit windows that have not been saved.
+    view.sessionName = "* Lot 07.paramex";
+    view.savePrompt = true;
+    render("compact-save-prompt", 1024, 680, 96);
+    view.savePrompt = false;
+    view.sessionName = "Lot 07.paramex";
     render("compact-transfer-hidpi", 1024, 680, 192);
     render("transfer-96dpi", 1280, 800, 96);
     render("wide-transfer", 1920, 1080, 96);
@@ -59,10 +92,10 @@ void render_previews(const std::filesystem::path& dir) {
     pair("warning");
     view.key(w, 'J', false);
     pair("corrupt");
-    view.key(w, '2', false);
-    CHECK(view.mode == 1 && w.results[view.selected].family == "Output");
+    press(view, w, member, 1);
+    CHECK(view.mode == 0 && view.outputView && w.results[view.selected].family == "Output");
     pair("output");
-    view.key(w, '3', false);
+    view.key(w, '2', false);
     CHECK(view.tlm && w.results[view.selected].source.empty());
     pair("tlm");
     press(view, w, sweep, 1);
@@ -84,17 +117,23 @@ void render_previews(const std::filesystem::path& dir) {
     pair("update-ready");
     view.cancel();
     view.updateVersion.clear();
-    press(view, w, member, 2);
-    pair("cf");
+    view.key(w, '1', false);
+    CHECK(w.results[view.selected].family == "Transfer");
     press(view, w, source);
-    pair("cf-stack");
-    // Inspect a bias sweep in the same device layout as the frequency sweep.
-    Sweep bias;
-    bias.columns = {{Role::VG,"VG",{-2,-1,0,1,2}}, {Role::C,"C",{9.9e-11,9.8e-11,9.7e-11,6e-11,4e-11}}};
-    w.results[view.selected].analysis = dielectric(bias, w.cohort(view.selected)->geometry);
-    pair("cv");
+    Text error;
+    auto& geometry = w.device(view.selected)->geometry;
+    for (auto [field, value] : {std::pair{ui::Field::layerLabel, "SiO2"}, {ui::Field::epsilon, "3.9"}, {ui::Field::thickness, "100"}}) {
+        CHECK(press(view, w, edit, size_t(field)) == StudioAction::edit);
+        CHECK(view.commit(w, value, error));
+    }
+    press(view, w, addLayer);
+    for (auto [field, value] : {std::pair{ui::Field::layerLabel, "HfO2"}, {ui::Field::epsilon, "20"}, {ui::Field::thickness, "20"}}) {
+        CHECK(press(view, w, edit, size_t(field), 1) == StudioAction::edit);
+        CHECK(view.commit(w, value, error));
+    }
+    CHECK(geometry.ciSource == "Stack" && geometry.layers.size() == 2);
+    pair("cox-calc");
     press(view, w, source);
-    pair("cv-collapsed");
 
     Session session;
     auto& lot = session.cohorts.emplace_back();
@@ -112,7 +151,6 @@ void render_previews(const std::filesystem::path& dir) {
         const double vg = .25 * i;
         csv += "DataValue," + number(vg) + ',' + number(vg >= 2.25 ? 2e-6 * (vg - 2.05) : 1e-10) + '\n';
     }
-    Text error;
     CHECK(writeBytes(pathText(data.dir) + "/測定.csv", csv, error));
     view.sessionName = "測定 · 実験ロット１２３４５６７８９.paramex";
     const auto path = pathText(data.dir) + '/' + view.sessionName;

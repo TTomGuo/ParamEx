@@ -9,115 +9,111 @@ R ui::insetRect(const R& r, BoxOffset m) {
     return {r.x + m.x, r.y + m.y, r.w - m.x - m.w, r.h - m.y - m.h};
 }
 void Studio::Impl::stage(Workspace& w) {
+    if (s.selected >= w.results.size()) return;
     R r = s.layout.stage;
     line(r.x, r.y + 44, r.x + r.w, r.y + 44, edge);
     R body = insetRect(r, {18, 54, 18, 1});
-    if (s.selected >= w.results.size()) {
-        label(body, "Load files to inspect a measurement.", {13, muted});
-        return;
-    }
     auto& res = w.results[s.selected];
-    if ((!s.tlm && s.mode == 1 && res.family != "Output") || (s.mode == 0 && res.family == "Output")) {
-        label(body, "No sweep for this device in this mode.", {13, muted});
-        return;
-    }
     inspect(res, body);
     float x = body.x, y = r.y + 8;
     bool tr = res.family == "Transfer", out = res.family == "Output";
+    if (!s.tlm && (tr || out)) {
+        const auto device = devices[activeDevice];
+        const Str companion = tr ? "Output" : "Transfer";
+        for (size_t i = device.first; i < device.end; ++i) {
+            if (w.results[i].family != companion) continue;
+            box({x, y, 122, Tokens::controlH}, raised, Tokens::card);
+            segment({x + 2, y + 2, 60, 24}, "Transfer", Act::ivView, tr ? s.selected : i, tr);
+            segment({x + 62, y + 2, 58, 24}, "Output", Act::ivView, out ? s.selected : i, out);
+            x += 130;
+            break;
+        }
+    }
     Str br = branches.empty() ? Str{} : branches[tr ? branchIndex : gate];
     if (tr && branches.empty()) return;
     if (tr || s.tlm) {
-        float step = tr ? 55.f : 84.f;
-        size_t n = tr ? 3 : 2;
-        box({x, y, step * n + 4, 28}, raised, 7);
-        for (size_t i = 0; i < n; ++i) {
-            Str title = tr ? (i == 0   ? "Forward"
-                              : i == 1 ? "Reverse"
-                                       : "Both")
-                           : (i ? "V_{GS} Sweep" : "Selected V_{GS}");
-            size_t index = i;
-            if (tr) {
-                index = i == 2 ? branches.size() : (branchIndex / 2) * 2 + i;
-                if ((i != 2 && index >= branches.size()) || (i == 2 && branches.size() < 2)) continue;
-            }
-            segment({x + 2 + i * step, y + 2, step, 24}, title, tr ? Act::branch : Act::sweep, index,
-                    tr ? (both ? i == 2 : index == branchIndex) : bool(i) == sweep);
+        const float step = tr ? 55.f : 84.f;
+        const size_t forward = branchIndex / 2 * 2;
+        const bool hasReverse = forward + 1 < branches.size(), hasBoth = branches.size() > 1;
+        const int visibleCount = tr ? 1 + hasReverse + hasBoth : 2;
+        box({x, y, step * visibleCount + 4, Tokens::controlH}, raised, Tokens::card);
+        auto choice = [&](Str title, size_t index, bool active) {
+            segment({x + 2, y + 2, step, 24}, title, tr ? Act::branch : Act::sweep, index, active);
+            x += step;
+        };
+        if (tr) {
+            choice("Forward", forward, !both && branchIndex == forward);
+            if (hasReverse) choice("Reverse", forward + 1, !both && branchIndex != forward);
+            if (hasBoth) choice("Both", branches.size(), both);
+        } else {
+            choice("Selected V_{GS}", 0, !sweep);
+            choice("V_{GS} Sweep", 1, sweep);
         }
-        x += step * n + 14;
+        x += 14;
         if (tr && branches.size() > 2) {
-            link({x, y, 62, 28}, "Pair " + std::to_string(branchIndex / 2 + 1) + " ›", Act::branch,
-                 ((branchIndex / 2 + 1) * 2) % branches.size());
-            x += 66;
+            const auto title = "Pair " + std::to_string(branchIndex / 2 + 1);
+            const float pairW = std::max(62.f, measure.advance(title, Tokens::small, true) + 28);
+            compactButton({x, y, pairW, Tokens::controlH}, title, Act::branch,
+                          ((branchIndex / 2 + 1) * 2) % branches.size(), Chevron::right);
+            x += pairW + 6;
         }
         if (s.tlm && !branches.empty()) {
-            label({x, y - 2, 108, 16}, branchName(br), {10.5f, muted});
+            centerText({x, y, 108, 14}, branchName(br), {Tokens::caption, muted});
             scrub = {x, y + 13, 76, 15};
             line(x, y + 19, x + 76, y + 19, edge, 3);
             add(Mark::dot, {x + 76.f * gate / std::max<size_t>(1, branches.size() - 1), y + 19, 0, 0},
                 colors[accent], 4);
             x += 112;
         }
-    } else if (out || res.family == "CV") {
-        if (out) {
-            Text name = branchName(br);
-            R buttonRect{x, y, std::max(100.f, measure.advance(name, 12, true) + 30), 28};
-            button(buttonRect, "", Act::gate);
-            label(insetRect(buttonRect, {6, 5, 20, 1}), name, {12, shade, true, 1});
-            add(Mark::rightChevron, itemRect(buttonRect, {4, 5, 14, 18}, true), colors[shade]);
-            x += buttonRect.w + 12;
-        } else {
-            const bool frequency = isFrequencySweep(res);
-            button({x, y, 115, 28}, frequency ? "Use C–f for lot" : "Use C–V for lot", Act::applyCi);
-            x += 127;
-            if (frequency) {
-                label({x, y + 6, 27, 18}, "f_{ref}", {12, muted});
-                Text value = fmt(w.referenceHz) + " Hz";
-                float fieldW = measure.advance(value, 12, true) + 20;
-                button({x + 29, y, fieldW, 28}, value, s.readOnly ? Act::none : Act::edit, size_t(Field::referenceHz));
-                x += 41 + fieldW;
-            }
-        }
+    } else if (out) {
+        Text name = branchName(br);
+        R buttonRect{x, y, std::max(100.f, measure.advance(name, 12, true) + 30), 28};
+        button(buttonRect, name, Act::gate, {.chevron = Chevron::right});
+        x += buttonRect.w + 12;
     }
     float right = body.x + body.w;
-    const char* const transfer[]{"VT", findMetric(res, "gm_max", br) ? "mu_lin" : "mu_sat", "SS", "Ion/Ioff",
-                                 "DeltaVT"};
+    const bool linear = findMetric(res, "gm_max", br) != nullptr;
+    const char* const transfer[]{"VT", linear ? "mu_lin" : "mu_sat", linear ? "r_lin" : "r_sat", "SS", "Ion/Ioff", "DeltaVT"};
     constexpr const char *output[]{"gds", "ro", "VA", "g_ohmic", "Ron"},
         *contacts[]{"RcW", "Rsh", "2Rc", "LT", "mu0"};
-    constexpr const char* capacitance[]{"Ci"};
-    const auto* keys = s.tlm ? contacts : out ? output : res.family == "CV" ? capacitance : transfer;
+    const std::span<const char* const> keys = s.tlm ? std::span(contacts) : out ? std::span(output) :
+                                                  std::span<const char* const>(transfer);
     const Text pair = pairName(branchIndex);
-    for (int i = 0; i < (res.family == "CV" ? 1 : 5); ++i) {
-        Str key = keys[i];
+    for (Str key : keys) {
         auto* m = findMetric(res, key, key == "DeltaVT" ? Str(pair) : br);
         if (!m) continue;
         Text text = Text(metricName(key)) + "  " + fmt(m->value, 3, true);
         Str unit = std::isfinite(m->value) ? metricUnit(key) : Str{};
-        if (!unit.empty()) text.append(" ").append(unit);
+        if (!unit.empty()) text.append(unit == "%" ? "" : " ").append(unit);
         float space = measure.advance(text, 11, true) + 18;
         if (x + space > right) break;
-        label({x, y + 6, space, 18}, text, {11, primary, true});
+        centerText({x, y, space, Tokens::controlH}, text, {Tokens::small, primary, true});
         x += space;
     }
 }
-void Studio::Impl::dropdown(bool haveDocument) {
+void Studio::Impl::dropdown() {
     if (menu == Act::none) return;
-    constexpr Str openNames[]{"Open files or session…", "Open folder…", "Save As…"};
-    constexpr Str shortcuts[]{"Ctrl+O", "Ctrl+Shift+O", "Ctrl+Shift+S"};
-    constexpr Str exportNames[]{"Export Bundle", "Export Workbook (.xlsx)", "Export Results (.csv)"};
-    bool opening = menu == Act::open;
-    const auto count = opening ? std::size(openNames) - !haveDocument : std::size(exportNames);
+    struct Entry { Str title, shortcut; StudioAction action; };
+    constexpr Entry open[]{{"Open files or session…", "Ctrl+O", StudioAction::loadFiles},
+                           {"Open folder…", "Ctrl+Shift+O", StudioAction::loadFolder}};
+    constexpr Entry save[]{{"Save", "Ctrl+S", StudioAction::save}, {"Save As…", "Ctrl+Shift+S", StudioAction::saveAs}};
+    constexpr Entry exports[]{{"Export Bundle", {}, StudioAction::bundle}, {"Export Workbook (.xlsx)", {}, StudioAction::xlsx},
+                              {"Export Results (.csv)", {}, StudioAction::csv}};
+    const std::span<const Entry> entries = menu == Act::open ? std::span<const Entry>(open) :
+                                           menu == Act::save ? std::span<const Entry>(save) : std::span<const Entry>(exports);
     R r = menuBox;
-    if (!opening) r.x += r.w - 202;
-    r.w = opening ? 242.f : 202.f;
+    r.w = std::min(width, menu == Act::open ? 242.f : 202.f);
+    r.x = std::clamp(menu == Act::open ? r.x : r.x + menuBox.w - r.w, 0.f, width - r.w);
     r.y += r.h + 3;
-    r.h = float(count) * 26 + 6;
-    plate(r, white, edge, 6);
-    for (size_t i = 0; i < count; ++i) {
+    r.h = float(entries.size()) * 26 + 6;
+    plate(r, white, edge, Tokens::control);
+    for (size_t i = 0; i < entries.size(); ++i) {
         R a{r.x + 3, r.y + 3 + i * 26, r.w - 6, 26};
-        if (a.contains(pointerX, pointerY)) box(a, raised, 4);
-        label(insetRect(a, {7, 4, 4, 0}), opening ? openNames[i] : exportNames[i], {12, primary});
-        if (opening) label(insetRect(a, {0, 5, 7, 0}), shortcuts[i], {11, muted, false, 2});
-        hit(a, Act::choice, i);
+        if (a.contains(pointerX, pointerY)) box(a, raised, Tokens::pill);
+        auto baseline = centerText(insetRect(a, {7, 0, 4, 0}), entries[i].title, {Tokens::body, primary});
+        if (!entries[i].shortcut.empty())
+            baselineText(insetRect(a, {0, 0, 7, 0}), baseline, entries[i].shortcut, {Tokens::small, muted, false, 2});
+        hit(a, Act::choice, size_t(entries[i].action));
     }
 }
 } // namespace px

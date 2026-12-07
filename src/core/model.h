@@ -1,11 +1,13 @@
 #pragma once
+#include <cmath>
+#include <cstdint>
 #include <limits>
 #include <map>
 #include "core/types.h"
 
 namespace px {
 inline constexpr double missing = std::numeric_limits<double>::quiet_NaN();
-enum class Role { VG, VD, ID, IG, IS, C, G, F, Unknown };
+enum class Role { VG, VD, ID, IG, IS, Unknown };
 struct Column {
     Role role = Role::Unknown;
     Text label;
@@ -18,16 +20,22 @@ struct Sweep {
     Vector<Column> columns;
     std::map<Text, Text> meta;
     Vector<Text> diagnostics;
-    bool nameVerified = true; // A lost acquisition identity makes later repeat ordinals uncertain.
     const Vector<double>* get(Role role) const {
         for (auto& column : columns) if (column.role == role) return &column.values;
         return nullptr;
     }
 };
-struct Geometry {
-    double widthUm = missing, lengthUm = missing, ci = missing, areaCm2 = missing;
+struct DielectricLayer {
     double epsilonR = missing, thicknessNm = missing;
+    Text label;
+    bool blank() const { return !std::isfinite(epsilonR) && !std::isfinite(thicknessNm) && label.empty(); }
+};
+enum class Regime : uint8_t { auto_, sat, lin };
+struct Geometry {
+    double widthUm = missing, lengthUm = missing, ci = missing;
+    Vector<DielectricLayer> layers;
     Text ciSource;
+    Regime regime = Regime::auto_;
 };
 struct Override {
     Text metric, branch;

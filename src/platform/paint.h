@@ -23,6 +23,8 @@ public:
     // Inline _{...} and ^{...} set scripts. Alignment is left (0), center (1), or right (2).
     void text(float x, float y, float w, float h, std::string_view value, float size, uint32_t color,
               bool bold = false, int align = 0);
+    void verticalText(float x, float y, float w, float h, std::string_view value, float size, uint32_t color,
+                      bool bold = false, bool clockwise = false);
     void clip(float x, float y, float w, float h);
     void unclip();
 

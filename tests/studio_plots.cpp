@@ -2,8 +2,156 @@
 #include "platform/files.h"
 
 namespace px::test {
+namespace {
+void checkPlotGeometry() {
+    using namespace ui;
+    struct Case {
+        Plot kind;
+        const char *curve, *other, *metric, *unit, *rightUnit, *xUnit;
+    };
+    constexpr Case cases[]{
+        {Plot::threshold, "sqrtId", "", "VT", "|I_{D}|^{1/2} (µA^{1/2})", "", "V_{GS} (V)"},
+        {Plot::linear, "Id", "gm", "VT", "|I_{D}| (µA)", "g_{m} (µS)", "V_{GS} (V)"},
+        {Plot::log, "Id", "Ig", "SS", "|I_{D}|, |I_{G}| (A)", "", "V_{GS} (V)"},
+        {Plot::output, "Output", "", "gds", "|I_{D}| (µA)", "", "V_{DS} (V)"},
+        {Plot::length, "RtotW", "", "Rsh", "R_{tot}·W (Ω·cm)", "", "L (µm)"},
+        {Plot::contact, "RcW", "mu0", "", "R_{c}·W (Ω·cm)", "µ_{0} (cm²/V·s)", "V_{GS} (V)"},
+        {Plot::input, "TlmGateId", "", "", "|I_{D}| (µA)", "", "V_{GS} (V)"},
+        {Plot::input, "TlmDrainId", "", "", "|I_{D}| (µA)", "", "V_{DS} (V)"},
+    };
+    for (const auto& spec : cases) for (float width : {217.f, 254.f, 366.f, 640.f}) {
+        const bool log = spec.kind == Plot::log, secondary = *spec.rightUnit != '\0';
+        Result r;
+        r.analysis.curves.push_back({spec.curve, "Forward", log ? Vector<Point>{{0, 1e-14}, {4, 1e-10}, {8, 1e-6}}
+                                                              : Vector<Point>{{0, -1.5e-4}, {8, -1e-4}}});
+        if (*spec.other) r.analysis.curves.push_back({spec.other, "Forward", {{0, 1e-14}, {8, 1e-6}}});
+        if (*spec.metric) {
+            auto& m = r.analysis.metrics.emplace_back();
+            m.key = spec.metric;
+            m.branch = "Forward";
+            m.xMin = 4;
+            m.xMax = 8;
+            m.value = 0;
+            m.slope = 1;
+            m.intercept = 0;
+            m.r2 = .99999;
+            m.manual = true;
+        }
+        Studio view;
+        const R rect{37.25f, 60.75f, width, 262.5f};
+        const auto near = [](double a, double b) { return std::abs(a - b) < .02; };
+        // Interior Von coincides with the lower SS handle; also exercise both frame corners and no match.
+        for (double von : log ? Vector<double>{0, 4, 8, 2, missing} : Vector<double>{missing}) {
+            if (log) {
+                r.analysis.metrics.resize(2);
+                auto& m = r.analysis.metrics.back();
+                m.key = "Von";
+                m.branch = "Forward";
+                m.value = von;
+            }
+            Studio::Impl scene(view);
+            scene.chart(r, rect, spec.kind, "Forward");
+            const auto clip = std::ranges::find(scene.items, Mark::clip, &Item::mark);
+            CHECK(clip != scene.items.end());
+            const auto frame = clip->r;
+            const float bottom = frame.y + frame.h, right = frame.x + frame.w;
+            CHECK(near(frame.x, rect.x + 68) && near(right, rect.x + rect.w - (secondary ? 64 : 10)));
+            CHECK(near(bottom, rect.y + rect.h - 40));
+            auto text = [&](Str value) -> const Item& {
+                const auto it = std::ranges::find(scene.items, value, &Item::text);
+                CHECK(it != scene.items.end());
+                return *it;
+            };
+            const auto& unit = text(spec.unit);
+            CHECK(unit.mark == Mark::verticalText && unit.flags == 0 && unit.r.x == rect.x && unit.r.w == 16);
+            CHECK(unit.r.y == frame.y && unit.r.h == frame.h && scene.measure.advance(unit.text, unit.size) <= unit.r.h);
+            if (spec.kind == Plot::threshold) {
+                const auto& legend = text("|I_{D}|^{1/2}");
+                CHECK(legend.mark == Mark::text && legend.r.y < frame.y);
+                CHECK(scene.measure.advance(legend.text, legend.size) <= legend.r.w);
+            }
+            if (secondary) {
+                const auto& unit2 = text(spec.rightUnit);
+                CHECK(unit2.mark == Mark::verticalText && unit2.flags == 2 && unit2.r.x == right + 48 && unit2.r.w == 16);
+                CHECK(unit2.r.y == frame.y && unit2.r.h == frame.h);
+            }
+            const auto& xUnit = text(spec.xUnit);
+            CHECK(xUnit.r.y == bottom + 22 && xUnit.r.h == 18 && xUnit.r.y + xUnit.r.h <= rect.y + rect.h);
+            size_t yTicks = 0, xTicks = 0;
+            for (const auto& item : scene.items) if (item.mark == Mark::text) {
+                if ((item.flags >> 2) == 2 && item.r.x < frame.x) {
+                    ++yTicks;
+                    CHECK(item.r.x >= rect.x && item.r.x + item.r.w <= frame.x - 4 && separate(unit.r, item.r));
+                    CHECK(scene.measure.advance(item.text, item.size) <= item.r.w);
+                } else if (secondary && item.r.x == right + 3) {
+                    CHECK(item.r.w == 42 && separate(text(spec.rightUnit).r, item.r));
+                    CHECK(scene.measure.advance(item.text, item.size) <= item.r.w);
+                } else if ((item.flags >> 2) == 1 && item.r.y >= bottom && &item != &xUnit) {
+                    ++xTicks;
+                    CHECK(near(item.r.y + item.r.h / 2, bottom + 4 + 18 / 2));
+                    CHECK(item.r.x >= rect.x && item.r.x + item.r.w <= rect.x + rect.w && item.r.y + item.r.h <= xUnit.r.y);
+                    CHECK(scene.measure.advance(item.text, item.size) <= item.r.w);
+                }
+            }
+            CHECK(yTicks >= 2 && xTicks >= 2);
+            const auto quality = std::ranges::find(scene.items, Mark::fitText, &Item::mark);
+            if (width == 217 && (log || spec.kind == Plot::linear || spec.kind == Plot::threshold))
+                CHECK(quality != scene.items.end() && quality->r.y > rect.y + 24);
+            if (quality != scene.items.end() && quality->r.y > rect.y + 24) {
+                const float qRight = quality->r.x + quality->r.w;
+                CHECK(qRight <= right);
+                CHECK(quality->r.y + quality->r.h < frame.y);
+            }
+            if (!log) continue;
+            CHECK(text("10^{−14}").r.x == rect.x + 20 && text("10^{−6}").r.x == rect.x + 20);
+            const auto ring = std::ranges::find(scene.items, Mark::highlight, &Item::mark);
+            if (!std::isfinite(von) || von == 2) {
+                CHECK(ring == scene.items.end());
+                continue;
+            }
+            const auto fit = std::ranges::find(scene.items, Mark::fit, &Item::mark);
+            const auto end = std::ranges::find(scene.items, Mark::endClip, &Item::mark);
+            CHECK(clip < fit && fit < end && end < ring && ring != scene.items.end());
+            const auto& fill = *std::prev(ring);
+            CHECK(fill.mark == Mark::fill && fill.color == 0xffffff && fill.size == 4 &&
+                  fill.r.x == ring->r.x && fill.r.y == ring->r.y && fill.r.w == 8 && fill.r.h == 8);
+            CHECK(ring->color == 0x000f30 && ring->size == 4 && ring->r.w == 8 && ring->r.h == 8);
+            const float cx = ring->r.x + 4, cy = ring->r.y + 4;
+            CHECK(near(cx, von == 0 ? frame.x + 4.75f : von == 8 ? right - 4.75f : scene.bands.front().screenX(4)));
+            CHECK(near(cy, von == 0 ? bottom - 4.75f : von == 8 ? frame.y + 4.75f : frame.y + frame.h / 2));
+        }
+    }
+}
+} // namespace
+
 void checkPlotCases() {
     using namespace ui;
+    checkPlotGeometry();
+    for (bool snap : {false, true}) {
+        Band b{};
+        b.lo = 0;
+        b.hi = 6;
+        if (snap) for (int i = 1; i <= 5; ++i) b.samples.push_back(i);
+        for (int delta = -8; delta <= 8; ++delta) {
+            b.pan(2, 3, delta / 6.);
+            const int left = std::clamp(2 + delta, snap ? 1 : 0, snap ? 4 : 5);
+            const auto near = [](double v, double target) {
+                return std::abs(v - target) <= 1e-12 * std::max(1., std::abs(target));
+            };
+            CHECK(near(b.left, left) && near(b.right, left + 1));
+        }
+    }
+    for (const auto& samples : {Vector<double>{0, 1, 1, 4}, Vector<double>{0, 1, 4, 4, 10}}) {
+        Band b{};
+        b.lo = 0;
+        b.hi = 10;
+        b.samples = samples;
+        for (int delta = -10; delta <= 20; ++delta) {
+            b.pan(0, 1, delta / 20.);
+            CHECK(b.left < b.right && std::ranges::binary_search(samples, b.left) &&
+                  std::ranges::binary_search(samples, b.right));
+        }
+    }
     Studio view;
     Studio::Impl scene(view);
     constexpr StudioRect rect{0, 0, 366, 260};
@@ -13,7 +161,6 @@ void checkPlotCases() {
         });
     };
     Geometry geometry;
-    geometry.areaCm2 = .001;
     geometry.widthUm = 100;
     geometry.lengthUm = 10;
     geometry.ci = 20;
@@ -27,11 +174,63 @@ void checkPlotCases() {
     }
     Result r;
     r.analysis = transfer(linear, geometry);
+    {
+        Workspace w;
+        auto& sample = w.results.emplace_back(r);
+        sample.family = "Transfer";
+        Studio single;
+        single.selected = 0;
+        Studio::Impl layout(single);
+        sample.source = "linear.csv";
+        layout.lists(w);
+        for (float width : {1024.f, 1280.f}) {
+            layout.width = width;
+            layout.height = width == 1024 ? 680.f : 800.f;
+            layout.geometry(w);
+            for (bool manual : {false, true}) {
+                for (auto& m : sample.analysis.metrics) m.manual = manual;
+                layout.items.clear();
+                layout.stage(w);
+                const auto title = std::ranges::find(layout.items, "Threshold & Mobility", &Item::text);
+                CHECK(title != layout.items.end());
+                float end = title->r.x + title->r.w;
+                for (auto name : {"|I_{D}|", "g_{m}", "Fit"}) {
+                    const auto entry = std::ranges::find(layout.items, name, &Item::text);
+                    CHECK(entry != layout.items.end() && std::abs(entry->r.y + entry->r.h / 2 - title->r.y - title->r.h / 2) < .5f && entry->r.x > end);
+                    end = entry->r.x + entry->r.w;
+                }
+                const auto bound = std::ranges::find(layout.items, Mark::boundText, &Item::mark);
+                CHECK(bound != layout.items.end() && bound->r.x > end && bound->r.contains(bound->r.x, title->r.y + title->r.h / 2));
+                const auto forward = std::ranges::find(layout.targets, Act::branch, &Target::act);
+                CHECK(forward != layout.targets.end() && std::ranges::any_of(layout.items, [&](const Item& item) {
+                    return item.mark == Mark::fill && item.r.x == forward->r.x - 2 && item.r.w == forward->r.w + 4;
+                }));
+                layout.targets.clear();
+                layout.bands.clear();
+            }
+        }
+    }
     scene.chart(r, rect, Plot::threshold, "Forward");
     CHECK(hasText("|I_{D}|") && hasText("g_{m}") && hasText("Fit"));
     const auto& vt = scene.bands.front();
     CHECK(std::abs(vt.value - 2.) < 1e-8 && std::abs(-vt.intercept / vt.slope - vt.value) > .049);
     CHECK(vt.yLo == 0 && vt.yHi > 0);
+    const auto dot = std::ranges::find(scene.items, Mark::fitDot, &Item::mark);
+    CHECK(dot != scene.items.end() && dot->size == 3.5f && dot->color == scene.colors[red]);
+    CHECK(std::ranges::find(scene.items, Mark::endClip, &Item::mark) < dot);
+    const auto intercept = scene.thresholdIntercept(dot->flags);
+    CHECK(intercept && intercept->x == vt.screenX(vt.value) && intercept->y == vt.frame.y + vt.frame.h);
+    scene.dragging = dot->flags;
+    scene.dragMoved = true;
+    for (double yMin : {-1., 0., 1.}) for (double x : {vt.lo - 1, vt.lo, vt.value, vt.hi, vt.hi + 1, missing}) {
+        scene.bands.front().yLo = yMin;
+        scene.preview.value = x;
+        const auto live = scene.thresholdIntercept(dot->flags);
+        CHECK(live.has_value() == (yMin <= 0 && x >= vt.lo && x <= vt.hi));
+        if (live) CHECK(live->x == vt.screenX(x) && live->y >= vt.frame.y && live->y <= vt.frame.y + vt.frame.h);
+    }
+    scene.dragging = -1;
+    scene.dragMoved = false;
     scene.items.clear();
     scene.chart(r, rect, Plot::log, "Forward");
     CHECK(hasText("|I_{D}|") && !hasText("|I_{G}|"));
@@ -51,38 +250,9 @@ void checkPlotCases() {
     });
     CHECK(legend != scene.items.end() && std::any_of(scene.items.begin(), scene.items.end(), [&](const auto& item) {
         return item.mark == Mark::line && item.color == trace->color &&
-               std::abs(item.r.w - (legend->r.x - 3)) < .01f && item.r.y == legend->r.y + 8;
+               std::abs(item.r.w - (legend->r.x - 3)) < .01f && item.r.y == legend->r.y + legend->r.h / 2;
     }));
 
-    Sweep cv;
-    cv.columns = {{Role::VD, "VD", {.001234, 1., 2.}}, {Role::C, "C", {1e-10, 1e-10, 1e-10}}};
-    for (bool frequency : {false, true}) {
-        if (frequency) cv.columns[0] = {Role::F, "f", {1000., 1.234e8, 2e8}};
-        Geometry withoutArea = geometry;
-        withoutArea.areaCm2 = missing;
-        r.analysis = dielectric(cv, withoutArea, frequency ? 1e6 : 1000);
-        CHECK(status(r) == State::geometry);
-        r.analysis = dielectric(cv, geometry, frequency ? 1e6 : 1000);
-        scene.items.clear();
-        scene.chart(r, rect, Plot::cv, {}, &geometry);
-        CHECK(hasText(frequency ? "f (Hz)" : "V_{DS} (V)"));
-        int bounds = 0;
-        for (const auto& item : scene.items) {
-            CHECK(item.mark != Mark::fitText);
-            if (item.mark != Mark::boundText) continue;
-            const auto& band = scene.bands.back();
-            auto text = boundValue((item.flags & 1) ? band.right : band.left) + item.text;
-            CHECK(scene.measure.advance(text, item.size) <= item.r.w);
-            ++bounds;
-        }
-        CHECK(bounds == (frequency && scene.bands.back().left == scene.bands.back().right ? 1 : 2));
-    }
-    cv.columns[0].values = {-2., 0., 1e-2};
-    r.analysis = dielectric(cv, geometry, .01);
-    scene.items.clear();
-    scene.chart(r, rect, Plot::cv, {}, &geometry);
-    CHECK(scene.bands.back().samples.size() == 1 && scene.bands.back().samples.front() == .01);
-    CHECK(!r.analysis.diagnostics.empty() && hasText("f (Hz)"));
     CHECK(branchName("VGS=-12.5 V (-VD)") == "V_{GS} = −12.5 V (−V_{D})");
     r.analysis = {};
     for (int i = 0; i < 80; ++i)
@@ -181,226 +351,4 @@ void checkSweepIdentity(const fs::path& directory) {
     CHECK(w.device(0)->overrides.empty());
 }
 
-void checkCapacitance(Workspace w) {
-    using namespace ui;
-    Studio view;
-    view.resize(1024, 680);
-    press(view, w, Act::member, 2);
-    const auto& scene = StudioTestAccess::layout(view, w);
-    auto has = [&](Str label, const StudioRect& area) {
-        return std::any_of(scene.items.begin(), scene.items.end(), [&](const Item& i) {
-            return i.text == label && area.contains(i.r.x, i.r.y);
-        });
-    };
-    CHECK(has("C–f", view.layout.rail) && has("C–f", view.layout.inspector));
-    CHECK(has("Capacitance–frequency", view.layout.stage) && has("Use C–f for lot", view.layout.stage));
-    auto ci = [&]() -> const Metric& {
-        auto* m = findMetric(w.results[view.selected], "Ci", "C-f");
-        CHECK(m);
-        return *m;
-    };
-    Text error;
-    CHECK(std::count_if(scene.items.begin(), scene.items.end(), [](const Item& item) {
-        return item.mark == Mark::boundText;
-    }) == 1);
-    const double initial = ci().value;
-    CHECK(ci().n == 1 && ci().xMin == 1000 && ci().xMax == 1000);
-    // Read screen coordinates from three printed decade ticks independently of the handle transform.
-    auto tickX = [&](Str name) {
-        const auto it = std::find_if(scene.items.begin(), scene.items.end(), [&](const Item& i) { return i.text == name; });
-        CHECK(it != scene.items.end());
-        return it->r.x + it->r.w / 2;
-    };
-    float x2 = tickX("10^{2}"), x3 = tickX("10^{3}"), x4 = tickX("10^{4}");
-    CHECK(x2 < x3 && std::abs((x3 - x2) - (x4 - x3)) < .1f);
-    auto marker = view.handle("Ci", true);
-    CHECK(std::abs(marker.x + marker.w / 2 - x3) < .1f);
-    CHECK(press(view, w, Act::bound, 1) == StudioAction::edit);
-    CHECK(view.commit(w, "500", error));
-    CHECK(ci().xMin == 500 && ci().xMax == 1000);
-    press(view, w, Act::reset);
-    float y = marker.y + marker.h / 2;
-    // Accepting an unchanged bound must simply close the edit, including a one-point C-f marker.
-    for (double reference : {1000., 2500.}) {
-        CHECK(w.setReferenceHz(reference, error));
-        view.invalidate();
-        const double lower = ci().xMin, upper = ci().xMax;
-        for (bool high : {false, true}) {
-            if (!high && lower == upper) continue;
-            CHECK(press(view, w, Act::bound, high ? 1 : 0) == StudioAction::edit);
-            const auto original = view.editValue;
-            CHECK(view.commit(w, original, error));
-            CHECK(ci().xMin == lower && ci().xMax == upper && !ci().manual);
-        }
-    }
-    CHECK(w.setReferenceHz(1000, error));
-    view.invalidate();
-    view.down(w, x3, y);
-    view.move(w, x4, y);
-    CHECK(view.up(w, x4, y) == StudioAction::none);
-    CHECK(ci().manual && ci().status == "Manual" && ci().xMin == 1000 && ci().xMax == 10000);
-    CHECK(press(view, w, Act::bound, 0) == StudioAction::edit && view.editValue == "1000");
-    CHECK(!view.commit(w, "-10", error) && view.commit(w, "2000", error));
-    CHECK(ci().manual && ci().status == "Manual" && ci().xMin == 2000 && ci().xMax == 10000 && ci().reason.empty());
-    press(view, w, Act::reset);
-    CHECK(press(view, w, Act::edit, size_t(Field::referenceHz)) == StudioAction::edit && view.editValue == "1000");
-    CHECK(!view.commit(w, "0", error) && view.commit(w, "2500", error));
-    CHECK(w.referenceHz == 2500 && ci().n == 2 && ci().xMin == 2000 && ci().xMax == 3000 && ci().value < initial);
-    CHECK(w.session.cohorts.front().geometry.ci == ci().value);
-    Text invalidPath = w.base + "/invalid-reference.paramex";
-    CHECK(writeBytes(invalidPath, R"({"version":2,"cohorts":[],"referenceHz":-1,"fallbackVds":0.1})", error));
-    CHECK(!w.load({&invalidPath, 1}, error) && error == "Reference frequency must be finite and positive.");
-    CHECK(w.referenceHz == 2500 && ci().value < initial);
-    error.clear();
-    const Text saved = w.base + "/reference.paramex";
-    Workspace reopened, seeded;
-    CHECK(w.save(saved, error) && reopened.load({&saved, 1}, error));
-    const auto* restoredCi = findMetric(reopened.results[2], "Ci", "C-f");
-    CHECK(reopened.referenceHz == 2500 && restoredCi && restoredCi->value == ci().value);
-    CHECK(seeded.seedFrom(reopened, error) && seeded.referenceHz == 2500);
-    CHECK(w.setReferenceHz(1000, error) && ci().value == initial && w.session.extra.find("referenceHz") == Text::npos);
-
-    // The device average, a mixed lot average and an explicitly linked sweep have different provenance.
-    const Text biasPath = w.base + "/bias.csv";
-    CHECK(writeBytes(biasPath, ",,\nsEtUpTiTlE,C-V,,\nmEtAdAtA,Area,0.001 cm2\ndAtAnAmE,VG [mV],C [pF] (pF)\ndAtAvAlUe,-2000,99\ndAtAvAlUe,-1000,98\ndAtAvAlUe,0,97\ndAtAvAlUe,1000,60\n", error));
-    CHECK(w.load({&biasPath, 1}, error));
-    const auto it = std::find_if(w.results.begin(), w.results.end(), [](const auto& r) { return findMetric(r, "Ci", "C-V"); });
-    CHECK(it != w.results.end() && it->sweep == "C-V");
-    view.selected = size_t(it - w.results.begin());
-    view.invalidate();
-    StudioTestAccess::layout(view, w);
-    CHECK(has("C–V", view.layout.rail) && has("C–V", view.layout.inspector) && has("Use C–V for lot", view.layout.stage));
-    CHECK(has("Capacitance plateau", view.layout.stage) && has("V_{GS} (V)", view.layout.stage));
-    CHECK(std::abs(findMetric(*it, "Ci", "C-V")->value - 98) < 1e-9);
-    CHECK(press(view, w, Act::edit, size_t(Field::area)) == StudioAction::edit && view.editValue == "0.001");
-    CHECK(view.commit(w, "1e-3", error) && !std::isfinite(w.device(view.selected)->geometry.areaCm2));
-    // Free-form reviewed bounds need not coincide with measured sample voltages.
-    // Clicking anywhere inside the handle's hit slop must not snap or start a review.
-    CHECK(w.review(view.selected, {"Ci", "C-V", -1.75, .25, "積算範囲 · plateau"}, error));
-    view.invalidate();
-    for (float width : {1024.f, 1280.f, 1920.f}) {
-        view.resize(width, 680);
-        StudioTestAccess::layout(view, w);
-        for (bool high : {false, true}) {
-            const auto handle = view.handle("Ci", high);
-            CHECK(handle.w > 0);
-            for (float offset : {-4.f, 0.f, 4.f}) {
-                const float x = handle.x + handle.w / 2 + offset, py = handle.y + handle.h / 2;
-                CHECK(view.down(w, x, py) == StudioAction::none);
-                view.move(w, x, py + 5); // Vertical motion alone cannot change a horizontal fit bound.
-                view.hover(-1, -1); // A leave event must not change the drag origin.
-                CHECK(view.up(w, x, py + 5) == StudioAction::none);
-            }
-            const float x = handle.x + handle.w / 2, py = handle.y + handle.h / 2;
-            view.down(w, x, py);
-            view.move(w, x - 20, py);
-            if (high) view.cancel();
-            else view.resize(width, 800);
-            CHECK(view.up(w, x - 20, py) == StudioAction::none);
-            view.resize(width, 680);
-            StudioTestAccess::layout(view, w);
-        }
-    }
-    const auto* reviewedBias = findMetric(w.results[view.selected], "Ci", "C-V");
-    CHECK(reviewedBias && reviewedBias->xMin == -1.75 && reviewedBias->xMax == .25 &&
-          reviewedBias->reason.ends_with("(review: 積算範囲 · plateau)"));
-    w.reset(view.selected, "Ci", "C-V");
-    view.invalidate();
-    CHECK(std::none_of(scene.targets.begin(), scene.targets.end(), [](const Target& t) {
-        return t.act == Act::edit && t.index == size_t(Field::referenceHz);
-    }));
-    const size_t biasRow = view.selected;
-    view.selected = 3; // Transfer-only TFT A02 inherits the lot value.
-    view.invalidate();
-    StudioTestAccess::layout(view, w);
-    CHECK(has("C–f/V", view.layout.inspector));
-    CHECK(w.applyCi(biasRow, error));
-    view.invalidate();
-    StudioTestAccess::layout(view, w);
-    CHECK(has("C–V", view.layout.inspector));
-    CHECK(w.applyCi(2, error));
-    view.invalidate();
-    StudioTestAccess::layout(view, w);
-    CHECK(has("C–f", view.layout.inspector));
-    // Losing the linked source upstream is not removing it in Studio. Exercise two real saves
-    // from an older document with a source role, but neither a device marker nor a digest.
-    auto history = w.session;
-    auto& owner = history.cohorts.front().substrates.front().devices.front();
-    auto& source = owner.files.back();
-    CHECK(source.path == "A01-Cf.csv" && source.expectsCv == true);
-    const Text cfPath = w.base + "/" + source.path;
-    const auto original = readBytes(cfPath, error);
-    const auto digest = source.sha256;
-    source.sha256.clear();
-    source.family.clear();
-    owner.geometry.ciSource.clear();
-    owner.geometry.ci = missing;
-    CHECK(writeBytes(saved, writeSession(history, error), error));
-    CHECK(writeBytes(cfPath, "Not a measurement\n", error));
-    for (int i = 0; i < 2; ++i) {
-        CHECK(reopened.load({&saved, 1}, error));
-        const auto& device = *reopened.device(0);
-        CHECK(device.files.back().expectsCv == true && device.files.back().sha256.empty());
-        CHECK(device.geometry.ciSource == "CV" && !std::isfinite(device.geometry.ci));
-        CHECK(!std::isfinite(findMetric(reopened.results.front(), "mu_sat", "Forward")->value));
-        CHECK(!std::isfinite(reopened.cohort(0)->geometry.ci) && reopened.cohort(0)->geometry.ciPath == source.path);
-        CHECK(reopened.save(saved, error));
-    }
-    CHECK(writeBytes(cfPath, original, error) && reopened.load({&saved, 1}, error));
-    CHECK(reopened.device(0)->files.back().sha256 == digest && reopened.cohort(0)->geometry.ci == initial);
-    w.remove(2, false);
-    const auto& lot = w.session.cohorts.front().geometry;
-    CHECK(lot.ciPath.empty() && lot.ciSweep.empty() && std::isfinite(lot.ci));
-    const auto remaining = std::ranges::find_if(w.results, [](const Result& r) { return r.family == "CV"; });
-    CHECK(remaining != w.results.end() && lot.ci == findMetric(*remaining, "Ci", "C-V")->value);
-    const auto& channel = w.results.front(); // Same device as the deliberately removed C-f source.
-    CHECK(channel.family == "Transfer" && w.device(0)->geometry.ciSource.empty());
-    const auto* mobility = findMetric(channel, "mu_sat", "Forward");
-    CHECK(mobility && std::isfinite(mobility->value) && channel.fitGeometry->ci == lot.ci);
-    CHECK(w.save(saved, error) && reopened.load({&saved, 1}, error));
-    CHECK(reopened.device(0)->geometry.ciSource.empty());
-    CHECK(findMetric(reopened.results.front(), "mu_sat", "Forward")->value == mobility->value);
-
-    // A rejected source was never a Ci dependency, even when it shares a device with the pin.
-    CHECK(writeBytes(w.base + "/junk.csv", "Not a measurement\n", error));
-    CHECK(writeBytes(w.base + "/broken.xlsx", "Not a workbook", error));
-    for (const bool reverse : {false, true}) {
-        auto session = w.session;
-        auto& device = session.cohorts.front().substrates.front().devices.front();
-        for (const auto* bad : {"junk.csv", "broken.xlsx", "absent.dat"})
-            device.files.push_back({bad, {}, {}, {}});
-        device.files.push_back({"A01-Cf.csv", {}, {}, {}});
-        if (reverse) std::ranges::reverse(device.files);
-        // This is fresh assembly, not a legacy document with a saved Ci marker.
-        session.cohorts.front().geometry.ciSource.clear();
-        session.cohorts.front().geometry.ci = missing;
-        auto open = [&] {
-            CHECK(writeBytes(saved, writeSession(session, error), error));
-            CHECK(reopened.load({&saved, 1}, error));
-        };
-        auto row = [&](Str source) {
-            auto it = std::ranges::find(reopened.results, source, &Result::source);
-            CHECK(it != reopened.results.end());
-            return size_t(it - reopened.results.begin());
-        };
-        auto check = [&] {
-            const auto i = row("A01-transfer.csv");
-            CHECK(reopened.device(i)->geometry.ciSource.empty());
-            const auto* m = findMetric(reopened.results[i], "mu_sat", "Forward");
-            CHECK(m && m->value == mobility->value && m->status == "Auto");
-            for (const auto* bad : {"junk.csv", "broken.xlsx", "absent.dat"})
-                CHECK(!reopened.results[row(bad)].analysis.diagnostics.empty());
-        };
-        open();
-        const auto pin = row("A01-Cf.csv");
-        CHECK(reopened.applyCi(pin, error));
-        reopened.remove(pin, false);
-        check();
-        CHECK(reopened.save(saved, error) && reopened.load({&saved, 1}, error));
-        check();
-        std::erase_if(device.files, [](const Source& f) { return f.path == "A01-Cf.csv"; });
-        open();
-        check();
-    }
-}
 } // namespace px::test

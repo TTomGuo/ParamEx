@@ -14,7 +14,6 @@ from pathlib import Path
 from zipfile import ZipFile
 
 from device_processing.contact.numerics import fit_tlm
-from device_processing.dielectric.numerics import specific_capacitance_nf_per_cm2
 from device_processing.fet.numerics import (
     extract_mu_lin, extract_output_curve, extract_ss_mv_dec, extract_vt_mu,
 )
@@ -60,6 +59,8 @@ def fixture(root):
         path = root / f"sat{index}.csv"
         easyexpert(path, (name, {"VDS": -20}, ("VG [V]", "ID [A]", "IG [A]"), pieces))
         devices["Devices"].append({"name": name, "files": [{"path": path.name}]})
+        if index == 2:
+            devices["Devices"][-1]["excluded"] = True
         saturation[name] = branches
 
     # Known thresholds in all four sign/quadrant combinations, plus a low-voltage
@@ -96,16 +97,8 @@ def fixture(root):
         saturation[name] = branches
 
     workbook = Workbook()
-    cap = workbook.active
-    cap.title = "Cap & bias"
-    cap.append(["FixedVGS", 51, "V", "C"])
-    cap.append(["Index", "Time", "VG [V]", "Cp [pF]"])
-    for voltage, value in zip(range(8), (1, 1, 2, 3, 4, 4, 4, 4)):
-        cap.append([voltage, 10 + voltage, voltage, value])
-    cf = workbook.create_sheet("Frequency")
-    for row in (("F [kHz]", "C [pF]"), (10, 3), (.1, 5)):
-        cf.append(row)
-    lin = workbook.create_sheet("List(2)")
+    lin = workbook.active
+    lin.title = "List(2)"
     lin.append(["VG [V]", "ID [A]", "IG [A]"])
     vg = np.arange(0, 10.25, .25)
     current = np.where(vg < 2.25, 1e-7 * 10. ** (vg - 2.25), 2e-6 * (vg - 2.05))
@@ -178,7 +171,7 @@ def fixture(root):
     })
     path = root / "cohort.paramex"
     path.write_text(json.dumps({"version": 2, "cohorts": [{
-        "name": "Oracle", "geometry": {"widthUm": 100, "lengthUm": 10, "areaCm2": .0001},
+        "name": "Oracle", "geometry": {"widthUm": 100, "lengthUm": 10, "ci": 40},
         "substrates": [{"name": name, "devices": rows} for name, rows in devices.items()],
     }]}), encoding="utf-8")
     return path, saturation, vg, current, output, lengths, (kink_gate, kink)
@@ -229,9 +222,7 @@ def audit_physics(results, summary, diagnostics, saturation, vg, current, output
         scale = {"p": 1e-12, "n": 1e-9, "µ": 1e-6, "m": 1e-3}.get(unit[:1], 1)
         return record["Value"] * scale if len(unit) == 2 and unit[-1] in "AS" else record["Value"]
 
-    ci = float(specific_capacitance_nf_per_cm2(np.array([4e-12]), .0001)[0])
-    close(row("Workbook", "C-V", "Ci")["Value"], ci, "C-V plateau")
-    close(row("Workbook", "C-f", "Ci")["Value"], ci, "descending C-f interpolation")
+    ci = 40.
     for device, branches in saturation.items():
         for branch, (voltage, amps, leakage) in branches.items():
             vt = row(device, branch, "VT")
@@ -240,6 +231,13 @@ def audit_physics(results, summary, diagnostics, saturation, vg, current, output
                                                       aspect_ratio=10)
             for key, value in (("VT", vt_ref), ("mu_sat", mobility), ("K", slope ** 2)):
                 close(native(row(device, branch, key)), value, (device, branch, key))
+            order = np.argsort(voltage)
+            id0 = np.interp(0., voltage[order], amps[order])
+            on = np.argmax(amps)
+            reliability = row(device, branch, "r_sat")
+            close(reliability["Value"], 100 * ((np.sqrt(amps[on]) - np.sqrt(id0)) / (voltage[on] * slope))**2,
+                  (device, branch, "r_sat"))
+            assert reliability["Unit"] == "%" and (reliability["Lot status"] == "Excluded") == (device == "Sat 2")
             if device == "Dense":
                 assert vt["Points"] >= 20 and vt["R²"] > .995, vt
             if device in ("N enhancement", "N depletion", "P enhancement", "P depletion", "Low voltage", "Plain"):
@@ -265,6 +263,9 @@ def audit_physics(results, summary, diagnostics, saturation, vg, current, output
     gm, mu, slope, intercept = extract_mu_lin(vg, current, (linear["xMin"], linear["xMax"]),
                                              cox_f_per_cm2=ci * 1e-9, aspect_ratio=10, vds_v=.1)
     close(linear["Value"], mu)
+    reliability = row("Workbook", "Forward", "r_lin")
+    close(reliability["Value"], 100 * (current[-1] - current[0]) / (vg[-1] * abs(slope)))
+    assert reliability["Unit"] == "%"
     close(native(row("Workbook", "Forward", "gm_max")), gm)
     close(row("Workbook", "Forward", "VT")["Value"], -intercept / slope - .05)
     assert not any(r["Metric"] == ("mu_lin" if r["Device"] in saturation else "mu_sat")
@@ -300,7 +301,7 @@ def audit_physics(results, summary, diagnostics, saturation, vg, current, output
     assert kink["Reason"].startswith("Check contact-induced kink")
     for sweep, quality, hi in (("Manual", "Manual", -3.87654321098765),
                                ("Manual Too Narrow", "Err", -6.01234567891234)):
-        for key in ("VT", "mu_sat"):
+        for key in ("VT", "mu_sat", "r_sat"):
             manual = row("Rejected", "Forward", key, sweep=sweep)
             assert (manual["Status"], manual["Fit mode"]) == (quality, "Manual"), manual
             assert (manual["xMin"], manual["xMax"]) == (-6.12345678912345, hi), manual
@@ -310,11 +311,11 @@ def audit_physics(results, summary, diagnostics, saturation, vg, current, output
     close(row("Rejected", "Forward", "mu_sat", sweep="Kink")["Value"], mu, "manual kink mobility")
     assert row("Rejected", "Pair", "DeltaVT", sweep="Flat")["Status"] == "Err"
     assert row("Rejected", "Forward", "SS", sweep="Kink")["Status"] == "Err"
-    assert any(r['Sweep'] == 'Cap & bias' and r['Diagnostic'] == "VGS: Unsupported voltage unit 'C'"
-               for r in diagnostics)
+    masked = row("Rejected", "Forward", "Von", sweep="Kink")
+    assert masked["Value"] is None and masked["Reason"] == "Turn-on is masked by gate leakage."
     for reason in ("Ambiguous", "invalid transfer", "Cannot open"):
         assert any(reason.lower() in r["Diagnostic"].lower() for r in diagnostics), (reason, diagnostics)
-    for key, variant in (("VT", ""), ("Von", ""), ("DeltaVT", ""), ("mu_sat", "CoV (%)"),
+    for key, variant in (("VT", ""), ("Von", ""), ("r_sat", ""), ("DeltaVT", ""), ("mu_sat", "CoV (%)"),
                          ("SS", "CoV (%)"), ("Ioff", "GSD"), ("Ion/Ioff", "GSD")):
         columns = {stat: i for i, (quantity, stat) in enumerate(zip(*summary[:2]))
                    if quantity == key or quantity and quantity.startswith(key + " (")}
@@ -323,7 +324,7 @@ def audit_physics(results, summary, diagnostics, saturation, vg, current, output
         group = next(r for r in summary[2:] if r[:4] == ("Oracle", "Transfer", "VDS=-20 V", branch))
         per_device = defaultdict(list)
         for r in results:
-            if r["Metric"] == key and r["Condition"] == "VDS=-20 V" and r["Branch"] == branch:
+            if r["Device"] != "Sat 2" and r["Metric"] == key and r["Condition"] == "VDS=-20 V" and r["Branch"] == branch:
                 values = per_device[r["Substrate"], r["Device"]]
                 if r["Status"] != "Err" and r["Value"] is not None:
                     values.append(r["Value"])
@@ -347,14 +348,14 @@ def main():
     command = [args.exe.resolve(), "--extract"]
     run = subprocess.run([*command, session, "--out", out], capture_output=True, timeout=90)
     assert run.returncode == 2 and b"Diagnostics.csv" in run.stderr and b"Published " in run.stdout, run
-    cap = root / "capacité 測定.csv"
-    easyexpert(cap, ("C-V", {"Area [mm²]": .01}, ("VG", "C [pF]"), [(i, 4) for i in range(5)]))
+    trace = root / "courant 測定.csv"
+    easyexpert(trace, ("Output", {"VGS": 1}, ("VD", "ID"), [(i / 20, (min(i, 4) + .1*i) * 1e-6) for i in range(21)]))
     healthy = root / "résultats 健全"
-    run = subprocess.run([*command, cap, "--out", healthy], capture_output=True, timeout=90)
+    run = subprocess.run([*command, trace, "--out", healthy], capture_output=True, timeout=90)
     assert run.returncode == 0 and not run.stderr and b"Published 1 " in run.stdout, run
     saved = json.loads((healthy / "session.paramex").read_text(encoding="utf-8"))
     files = saved["cohorts"][0]["substrates"][0]["devices"][0]["files"]
-    assert files[0]["path"] == f"../{cap.name}", files
+    assert files[0]["path"] == f"../{trace.name}", files
     run = subprocess.run([*command, healthy / "session.paramex", "--out", root / "relecture 再開"],
                          capture_output=True, timeout=90)
     assert run.returncode == 0 and not run.stderr and b"Published 1 " in run.stdout, run
@@ -379,7 +380,7 @@ def main():
         close(fit["Value"], mu, "fallback mobility")
         gm_row = metrics["gm_max"]
         close(gm_row["Value"] * {"µS": 1e-6, "nS": 1e-9, "S": 1.}[gm_row["Unit"]], gm, "fallback gm")
-    print("PASS Independent Transfer, Output, TLM, dielectric, statistics and CSV/OpenXML checks")
+    print("PASS Independent Transfer, Output, TLM, statistics and CSV/OpenXML checks")
     print("PASS Unicode --extract input, output and saved-session replay")
 
 

@@ -12,8 +12,8 @@ import sys
 import tempfile
 
 from openpyxl import Workbook, load_workbook
-from fit_desktop import run_private
-from session_lifecycle import (api, B, H, u, click, dpi, find, pick_path, position, post, rect, send,
+from fit_desktop import active_dataset, run_private
+from session_lifecycle import (api, B, H, U, u, click, dpi, pick_path, position, post, rect, send,
                                title, visible, wait, window, window_rect)
 
 
@@ -60,66 +60,67 @@ def exercise(root, binary):
         assert position(h, None, 8, 8, round(1024*scale)+r.right-r.left-c.right,
                         round(800*scale)+r.bottom-r.top-c.bottom, 0x14)
 
-        def dialog(name):
-            dlg = wait(lambda: window(pid, '#32770'), name)
-            assert title(dlg) == name
-            body = []
-            ch = None
-            while ch := find(dlg, ch, 'Static', None):
+        def context(y, header, action=None, excluded=False):
+            if y is None:
+                assert post(h, 0x100, 0x5d, 0) and post(h, 0x101, 0x5d, 0)  # Menu key
+            else:
+                pt = W.POINT(round(400*scale), round(y*scale))
+                assert api(u, 'ClientToScreen', B, H, C.POINTER(W.POINT))(h, C.byref(pt))
+                assert post(h, 0x7b, h, pt.x | (pt.y << 16))
+            popup = wait(lambda: window(pid, '#32768'), 'native context menu')
+            menu = H()
+            assert send(popup, 0x1e1, 0, 0, 2, 1000, C.byref(menu)) and menu.value  # MN_GETHMENU
+            labels = []
+            for i in range(api(u, 'GetMenuItemCount', C.c_int, H)(menu)):
                 buf = C.create_unicode_buffer(1024)
-                assert send(ch, 0xd, len(buf), C.addressof(buf), 2, 1000, None)
-                body.append(buf.value)
-            return dlg, '\n'.join(body)
+                api(u, 'GetMenuStringW', C.c_int, H, U, W.LPWSTR, C.c_int, U)(menu, i, buf, len(buf), 0x400)
+                labels.append(buf.value)
+            assert labels == [header, '', 'Show in File Explorer', 'Copy file path', '',
+                              'Include in Overall' if excluded else 'Exclude from Overall', 'Remove from session'], labels
+            if action:
+                state = api(u, 'GetMenuState', U, H, U, U)
+                for index in range(len(labels) - 1, labels.index(action) - 1, -1):
+                    assert post(h, 0x100, 0x26, 0)  # Up wraps to the final item.
+                    wait(lambda: state(menu, index, 0x400) & 0x80, labels[index] + ' highlighted')
+                assert post(h, 0x100, 13, 0)
+            else:
+                assert post(h, 0x100, 27, 0)
+            wait(lambda: not visible(popup), 'menu dismissed')
 
-        def answer(dlg, button):
-            control = (api(u, 'GetDlgItem', H, H, C.c_int)(dlg, button) if button
-                       else find(dlg, None, 'Button', None))
-            assert control and post(control, 0xf5, 0, 0)  # BM_CLICK
-            wait(lambda: not visible(dlg), 'dialog dismissed')
-
-        def identity(y, expected):
-            pt = W.POINT(round(400*scale), round(y*scale))
-            assert api(u, 'ClientToScreen', B, H, C.POINTER(W.POINT))(h, C.byref(pt))
-            assert post(h, 0x7b, h, pt.x | (pt.y << 16))
-            dlg, body = dialog('Measurement identity')
-            assert body == expected, body
-            answer(dlg, None)  # Identity has one dismiss button.
-
-        identity(551, 'D\npair.xlsx\nSweep: Blue')
-        identity(583, 'D\npair.xlsx\nSweep: Gold')
-        for button in (2, 1):  # Cancel, verify the untouched live model via export, then affirm.
-            x, y = 218, 176  # Rail member: pair.xlsx · Gold.
-            # Synchronous down/up settles selection and enables that row's trailing action.
-            pt = round(75*scale) | (round(y*scale) << 16)
-            assert send(h, 0x201, 1, pt, 2, 1000, None) and send(h, 0x202, 0, pt, 2, 1000, None)
-            click(h, x, y)
-            dlg, body = dialog('Remove from session')
-            assert 'Remove workbook: pair.xlsx · 2 sweeps' in body and 'Source files will not be changed' in body, body
-            answer(dlg, button)
-            if button == 2:
-                print('PASS: Cancel on pair.xlsx · Gold kept the session clean', flush=True)
-                assert '*' not in title(h)
-                for y, name in [(109, 'report.csv'), (82, 'report.xlsx')]:
-                    click(h, 950, 24)
-                    click(h, 850, y)
-                    pick_path(wait(lambda: window(pid, '#32770'), 'export picker'), report / name)
-                    wait((report / name).is_file, 'exported')
-                with (report / 'report.csv').open(encoding='utf-8', newline='') as f:
-                    detail = list(csv.DictReader(f))
-                wb = load_workbook(report / 'report.xlsx', read_only=True)
-                try:
-                    cells = wb['Results'].values
-                    header = next(cells)
-                    excel = [dict(zip(header, row)) for row in cells]
-                finally:
-                    wb.close()
-                for exported in [detail, excel]:
-                    ions = [(r['Sweep'], float(r['Value']), (report / r['Source']).resolve())
-                            for r in exported if r['Metric'] == 'Ion' and r['Unit'] == 'µA']
-                    assert ions == [('anchor.csv', 10, sources[0]), ('Blue', 20, sources[2]),
-                                    ('Gold', 30, sources[2]), ('keep.csv', 70, sources[1])], ions
+        for key, dataset in [('2', 'TLM'), ('1', 'I–V')]:
+            assert post(h, 0x100, ord(key), 1)
+            wait(lambda: active_dataset(h) == dataset, 'source navigation: ' + dataset)
+        context(None, 'D · anchor.csv')
+        context(551, 'D · pair.xlsx · Blue')
+        context(None, 'D · pair.xlsx · Blue')  # The Menu key now targets the right-clicked sheet.
+        assert '*' not in title(h)
+        for y, name in [(109, 'report.csv'), (82, 'report.xlsx')]:
+            click(h, 950, 24)
+            click(h, 850, y)
+            pick_path(wait(lambda: window(pid, '#32770'), 'export picker'), report / name)
+            wait((report / name).is_file, 'exported')
+        with (report / 'report.csv').open(encoding='utf-8', newline='') as f:
+            detail = list(csv.DictReader(f))
+        wb = load_workbook(report / 'report.xlsx', read_only=True)
+        try:
+            cells = wb['Results'].values
+            header = next(cells)
+            excel = [dict(zip(header, row)) for row in cells]
+        finally:
+            wb.close()
+        for exported in [detail, excel]:
+            ions = [(r['Sweep'], float(r['Value']), (report / r['Source']).resolve())
+                    for r in exported if r['Metric'] == 'Ion' and r['Unit'] == 'µA']
+            assert ions == [('anchor.csv', 10, sources[0]), ('Blue', 20, sources[2]),
+                            ('Gold', 30, sources[2]), ('keep.csv', 70, sources[1])], ions
+        context(551, 'D · pair.xlsx · Blue', action='Exclude from Overall')
+        wait(lambda: '*' in title(h), 'exclusion dirtied document')
+        context(583, 'D · pair.xlsx · Gold', action='Include in Overall', excluded=True)
+        wait(lambda: '*' not in title(h), 're-inclusion restored the document')
+        context(583, 'D · pair.xlsx · Gold', action='Remove from session')
         wait(lambda: '*' in title(h), 'removal dirtied document')
         click(h, 876, 24)
+        click(h, 850, 57)
         wait(lambda: '*' not in title(h), 'saved')
         assert post(h, 0x10, 0, 0)
         wait(exited, 'clean exit')
@@ -130,7 +131,7 @@ def exercise(root, binary):
         assert [(r['Device'], r['Source'], float(r['Value'])) for r in csv.DictReader(f) if r['Metric'] == 'Ion'] == [
             ('D', '../anchor.csv', 10), ('Keep', '../keep.csv', 70)]
     assert [digest(p) for p in sources] == hashes
-    print('PASS: sibling identity, scoped Cancel/remove, CSV/Excel sources, source hashes and saved survivors')
+    print('PASS: native sweep menus, immediate workbook removal, CSV/Excel sources, source hashes and saved survivors')
 
 
 if __name__ == '__main__':
