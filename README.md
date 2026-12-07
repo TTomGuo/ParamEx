@@ -35,3 +35,5 @@ powershell -NoProfile -ExecutionPolicy Bypass -File build\build-cpp.ps1
 The build runs the native tests and checks the Explorer icon and Windows inbox DLL imports. Add `-RenderPreviews obj\previews` to render Studio at 96 and 192 DPI. These images do not qualify physical or mixed-DPI input; the 144-DPI fit-handle replay remains unqualified.
 
 For CLI regression tests, run `python tests/import_conditions.py dist/ParamEx.exe obj/import-check` with a fresh output folder. The optional `tests/scientific_oracle.py` checks Transfer, Output and TLM results against `device_processing`, NumPy and openpyxl. See [the architecture](ARCHITECTURE.md) for the data flow and extraction contracts.
+
+ParamEx is licensed under the [MIT License](LICENSE). Display-equation glyph outlines in `src/ui/guide_latex.h` are derived from AMS Computer Modern Type 1 fonts under SIL OFL 1.1; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). To regenerate `src/ui/guide_latex.h`, put `latex` and `dvisvgm` on `PATH` (or set `TEX_BIN`) and run `python build/generate_guide_latex.py`.

@@ -569,6 +569,136 @@ void checkSavePrompt(Workspace w) {
         }
     }
 }
+void checkGuide(Workspace& w) {
+    using namespace ui;
+    Studio view;
+    auto open = [&](size_t page) {
+        press(view, w, Act::guide);
+        CHECK(view.guideOpen && view.guideTab == page);
+    };
+    auto close = [&] {
+        view.key(w, 27, false);
+        CHECK(!view.guideOpen);
+    };
+    view.resize(1024, 680);
+    open(0);
+    close();
+    press(view, w, Act::ivView, 1);
+    CHECK(view.outputView);
+    open(1);
+    close();
+    view.key(w, '2', false);
+    open(2);
+    const size_t selected = view.selected;
+    auto pageIs = [&](size_t page) {
+        CHECK(view.guideOpen && view.guideTab == page && view.mode == 1 && view.selected == selected);
+    };
+    auto choose = [&](size_t page) {
+        press(view, w, Act::guideTab, page == 2 ? 2 : guideIvMode);
+        if (page < 2) press(view, w, Act::guideTab, page);
+        pageIs(page);
+    };
+    auto sameBounds = [](R a, R b) { return a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h; };
+    for (auto [width, height] : {std::pair{1024.f, 680.f}, {1280.f, 800.f}, {1921.f, 1081.f}}) {
+        view.resize(width, height);
+        for (size_t page = 0; page < 3; ++page) {
+            choose(page);
+            auto& scene = StudioTestAccess::layout(view, w);
+            const auto& modal = scene.guideBox;
+            CHECK(modal.w == 880 && modal.h == 576 && scene.guideScrollMax == 0);
+            const auto overlay = std::ranges::find_if(scene.items, [](const Item& item) {
+                return item.mark == Mark::fill && item.color == 0x73000f30;
+            });
+            CHECK(overlay != scene.items.end());
+            const auto clip = std::find_if(overlay, scene.items.end(), [](const Item& item) { return item.mark == Mark::clip; });
+            CHECK(clip != scene.items.end());
+            const auto end = std::find_if(clip, scene.items.end(), [](const Item& item) { return item.mark == Mark::endClip; });
+            CHECK(end != scene.items.end());
+            auto tab = [&](size_t index, Str name, bool active) {
+                const R r = target(view, w, Act::guideTab, index);
+                const auto label = std::find_if(overlay, clip, [&](const Item& item) {
+                    return item.mark == Mark::text && item.text == name && containsRect(r, item.r);
+                });
+                CHECK(label != clip && bool(label->flags & 1) == active);
+                CHECK(std::any_of(overlay, clip, [&](const Item& item) {
+                    return item.mark == Mark::fill && item.color == scene.colors[white] && sameBounds(item.r, r);
+                }) == active);
+                CHECK(r.h == 24 && r.y + r.h < clip->r.y);
+                return r;
+            };
+            const auto iv = tab(guideIvMode, "I–V", page < 2), tlm = tab(2, "TLM", page == 2);
+            CHECK(iv.x + iv.w == tlm.x && iv.y == tlm.y && iv.y + iv.h < modal.y + 54);
+            CHECK(iv.w == tlm.w && iv.x + iv.w == modal.x + modal.w / 2);
+            CHECK(std::ranges::count(scene.targets, Act::guideTab, &Target::act) == (page < 2 ? 4 : 2));
+            if (page < 2) {
+                const auto transfer = tab(0, "Transfer", page == 0), output = tab(1, "Output", page == 1);
+                CHECK(transfer.x == clip->r.x + 2 && transfer.x + transfer.w == output.x);
+                CHECK(transfer.y == output.y && transfer.y > modal.y + 54);
+            } else {
+                CHECK(std::none_of(overlay, clip, [](const Item& item) {
+                    return item.text == "Transfer" || item.text == "Output";
+                }));
+            }
+            constexpr int rowStarts[]{0, 5, 7, 10};
+            R card{};
+            int row = rowStarts[page];
+            for (auto it = clip + 1; it != end; ++it) {
+                if (it->mark == Mark::fill && it->color == 0xf4f8fb) {
+                    CHECK(containsRect(clip->r, it->r) && it->r.y >= card.y + card.h + 8);
+                    card = it->r;
+                } else if (it->mark == Mark::text) {
+                    CHECK(containsRect(clip->r, it->r));
+                } else if (it->mark == Mark::equation) {
+                    CHECK(it->flags == row++ && it->r.h > 0 && containsRect(card, it->r));
+                    CHECK(std::none_of(clip + 1, end, [&](const Item& other) {
+                        return (&other != &*it && (other.mark == Mark::text || other.mark == Mark::equation)) &&
+                               !separate(it->r, other.r);
+                    }));
+                }
+            }
+            CHECK(row == rowStarts[page + 1]);
+        }
+    }
+    press(view, w, Act::guideTab, guideIvMode);
+    pageIs(0); // From TLM, I–V opens Transfer.
+    press(view, w, Act::guideTab, 1);
+    press(view, w, Act::guideTab, guideIvMode);
+    pageIs(1); // The active I–V header preserves Output.
+    press(view, w, Act::guideTab, 0);
+    pageIs(0);
+    for (size_t start = 0; start < 3; ++start) {
+        for (auto [key, page] : {std::pair{unsigned('1'), size_t{0}}, {'2', 2}, {'3', start}, {37, (start + 2) % 3},
+                                {39, (start + 1) % 3}}) {
+            choose(start);
+            view.key(w, key, false);
+            pageIs(page);
+        }
+    }
+    for (float height : {540.f, 610.f, 628.f}) {
+        choose(0);
+        view.resize(1024, height);
+        auto& scene = StudioTestAccess::layout(view, w);
+        CHECK(scene.guideScrollMax > 0 && scene.guideScroll == 0);
+        const auto equationY = [&] {
+            const auto it = std::ranges::find(scene.items, Mark::equation, &Item::mark);
+            CHECK(it != scene.items.end());
+            return it->r.y;
+        };
+        const float before = equationY();
+        constexpr size_t indices[]{guideIvMode, 2, 0, 1};
+        R pinned[std::size(indices)];
+        for (size_t i = 0; i < std::size(indices); ++i) pinned[i] = target(view, w, Act::guideTab, indices[i]);
+        view.wheel(w, scene.guideBox.x + 45, scene.guideBox.y + 110, -100);
+        StudioTestAccess::layout(view, w);
+        CHECK(scene.guideScroll == scene.guideScrollMax && equationY() == before - scene.guideScroll);
+        for (size_t i = 0; i < std::size(indices); ++i)
+            CHECK(sameBounds(pinned[i], target(view, w, Act::guideTab, indices[i])));
+        press(view, w, Act::guideTab, 1);
+        pageIs(1);
+        CHECK(scene.guideScroll == 0);
+    }
+    close();
+}
 double contrastOnWhite(ui::Color color) {
     double alpha = color >> 24 ? double(color >> 24) / 255 : 1;
     auto linear = [&](unsigned shift) {
@@ -722,49 +852,7 @@ void checkControls(const Workspace& fixture) {
     view.message = "Previous diagnostic";
     press(view, w, Act::row, group);
     CHECK(view.selected == group && view.message != "Previous diagnostic");
-    press(view, w, Act::guide);
-    CHECK(view.guideOpen && view.guideTab == 2);
-    for (size_t i = 0; i < 3; ++i) {
-        press(view, w, Act::guideTab, i);
-        CHECK(view.guideTab == i && view.mode == 1 && view.selected == group);
-        const auto& items = StudioTestAccess::layout(view, w).items;
-        const auto overlay = std::find_if(items.begin(), items.end(), [](const auto& item) {
-            return item.mark == ui::Mark::fill && item.color == 0x73000f30;
-        });
-        auto card = StudioRect{};
-        unsigned rows = 0;
-        constexpr ui::Str starts[][5]{{"|I_{D}|^{1/2}", "V_{TH}", "log_{10}", "ΔV_{TH}", "C_{ox}"},
-                                     {"g_{ohmic}", "|I_{D}|"}, {"R_{tot}", "R_{sh}", "μ_{0}"}};
-        for (auto it = overlay; it != items.end(); ++it) {
-            const auto& item = *it;
-            if (item.mark == ui::Mark::fill && item.color == 0xf4f8fb) card = item.r;
-            if (item.mark != ui::Mark::text || rows >= std::size(starts[i]) || starts[i][rows].empty() ||
-                !item.text.starts_with(starts[i][rows])) continue;
-            CHECK(textWidth(ui.measure, item) <= item.r.w && item.size >= 15);
-            CHECK(card.contains(item.r.x, item.r.y) && card.contains(item.r.x + item.r.w, item.r.y + item.r.h));
-            CHECK(std::none_of(overlay, items.end(), [&](const auto& other) {
-                return &other != &item && other.mark == ui::Mark::text && card.contains(other.r.x, other.r.y) &&
-                       !separate(item.r, other.r);
-            }));
-            ++rows;
-        }
-        CHECK(rows == (i == 0 ? 5u : i == 1 ? 2u : 3u));
-        view.key(w, unsigned('1' + (i + 1) % 3), false);
-        CHECK(view.guideTab == (i + 1) % 3 && view.mode == 1 && view.selected == group);
-    }
-    view.key(w, 39, false);
-    CHECK(view.guideTab == 1);
-    view.key(w, 37, false);
-    CHECK(view.guideTab == 0 && view.mode == 1);
-    view.resize(1024,540);
-    StudioTestAccess::layout(view,w);
-    CHECK(ui.guideScrollMax > 0);
-    auto tab = target(view,w,Act::guideTab,0);
-    view.wheel(w,ui.guideBox.x + 45,ui.guideBox.y + 110,-1);
-    auto scrolledTab = target(view,w,Act::guideTab,0);
-    CHECK(ui.guideScroll > 0 && scrolledTab.y == tab.y && view.selected == group);
-    view.key(w, 27, false);
-    CHECK(!view.guideOpen);
+    checkGuide(w);
 }
 
 static void checkSummaryPopulations() {

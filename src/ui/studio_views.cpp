@@ -171,7 +171,7 @@ StudioAction Studio::Impl::activate(Workspace& w, const Target& t) {
         s.guideOpen = true;
         break;
     case Act::guideTab:
-        s.guideTab = t.index;
+        s.guideTab = t.index == guideIvMode ? (s.guideTab == 1 ? 1 : 0) : t.index;
         guideScroll = 0;
         break;
     case Act::ivView:

@@ -29,7 +29,7 @@ flowchart TD
     IO --> Core
 ```
 
-`src/core`, `src/io`, and `src/physics` reject Windows headers at compile time. DirectWrite text layout lives in `src/platform`. Guide equations use the same text and script layout as plot labels.
+`src/core`, `src/io`, and `src/physics` reject Windows headers at compile time. DirectWrite text layout lives in `src/platform`. The guide generator supplies equation geometry because DirectWrite lacks a TeX layout engine.
 
 ## Layer Responsibilities
 
@@ -103,7 +103,8 @@ flowchart TD
      - **I–V · Output:** Select a gate bias to review drain sweeps and ohmic/saturation fits.
      - **TLM:** Inspect width-normalized resistance against length or compare contact parameters across gate biases.
   3. **Bottom Summary Drawer:** Scrollable device/sweep metric table with a pinned House Standard v2 summary for the active lot, condition and branch/gate, with per-metric populations. Plots and summary columns follow the selected result. Axis titles rotate the same scripted DirectWrite runs as horizontal labels; table order and display units do not change stored or exported metrics.
-- **Keyboard-First Controls:** `J`/`K` or `Up`/`Down` step devices, `1`/`2` switch datasets (`1`/`2`/`3` select the independent Technical Guide pages), `F`/`B` switch sweep branch, `Ctrl+O` open files/session, `Ctrl+Shift+O` open folder, `Ctrl+S` save `.paramex`, `Ctrl+E` export bundle.
+- **Keyboard-First Controls:** `J`/`K` or `Up`/`Down` step devices, `1`/`2` switch datasets, `F`/`B` switch sweep branch, `Ctrl+O` open files/session, `Ctrl+Shift+O` open folder, `Ctrl+S` save `.paramex`, `Ctrl+E` export bundle.
+- **Technical Guide:** `?` opens the active analysis view. The pinned header switches between **I–V** and **TLM**; the pinned **Transfer | Output** switch appears only on I–V. Guide navigation is independent of the workspace: `1` selects I–V Transfer, `2` selects TLM, and Left / Right cycle Transfer, Output, and TLM.
 - **Headless CLI & Test/Preview Modes:**
   - `ParamEx.exe --extract <input...> --out <dir>` writes the same numeric workbook, CSV tables and session as Studio's Export Bundle.
-  - `ParamExTests.exe --render-previews <dir>` renders deterministic 96 and 192 DPI Studio snapshots covering Transfer, Output, TLM, compact layouts, and all Technical Guide pages.
+  - `ParamExTests.exe --render-previews <dir>` renders deterministic 96 and 192 DPI Studio snapshots covering Transfer, Output, TLM, compact layouts, and all Technical Guide LaTeX pages.

@@ -109,6 +109,50 @@ void Painter::path(std::span<const Point> points, uint32_t color, float width, b
     if (!checkGraphics(sink->Close(), "Close path", data->error)) return;
     target->DrawGeometry(geometry.Get(), brush, width, pen);
 }
+void Painter::glyphs(float x, float y, float scale, uint32_t color, std::span<const uint8_t> paths,
+                     std::span<const uint16_t> offsets, std::span<const GlyphPlacement> placements) {
+    ComPtr<ID2D1PathGeometry> geometry;
+    ComPtr<ID2D1GeometrySink> sink;
+    if (!checkGraphics(data->factory->CreatePathGeometry(&geometry), "Create glyphs", data->error) ||
+        !checkGraphics(geometry->Open(&sink), "Open glyphs", data->error)) return;
+    sink->SetFillMode(D2D1_FILL_MODE_WINDING);
+    for (auto placement : placements) {
+        const auto* cursor = paths.data() + offsets[placement.glyph];
+        const auto* end = paths.data() + offsets[placement.glyph + 1];
+        int u = placement.x, v = placement.y;
+        auto delta = [&]() -> int {
+            const uint8_t byte = *cursor++;
+            if (byte != 128) return static_cast<int8_t>(byte);
+            const int value = cursor[0] | (cursor[1] << 8);
+            cursor += 2;
+            return static_cast<int16_t>(value);
+        };
+        auto point = [&] {
+            u += delta();
+            v += delta();
+            return D2D1::Point2F(x + scale * u, y + scale * v);
+        };
+        bool open = false;
+        while (cursor < end) {
+            const auto header = *cursor++;
+            for (int i = 0; i < (header & 63); ++i) {
+                switch (header >> 6) {
+                case 0:
+                    if (open) sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+                    sink->BeginFigure(point(), D2D1_FIGURE_BEGIN_FILLED);
+                    open = true;
+                    break;
+                case 1: sink->AddLine(point()); break;
+                case 2: sink->AddQuadraticBezier(D2D1_QUADRATIC_BEZIER_SEGMENT{point(), point()}); break;
+                case 3: sink->AddBezier(D2D1_BEZIER_SEGMENT{point(), point(), point()}); break;
+                }
+            }
+        }
+        if (open) sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+    }
+    if (checkGraphics(sink->Close(), "Close glyphs", data->error))
+        data->target->FillGeometry(geometry.Get(), data->ink(color));
+}
 void Painter::dot(float x, float y, float r, uint32_t c) {
     data->target->FillEllipse(D2D1::Ellipse({x, y}, r, r), data->ink(c));
 }

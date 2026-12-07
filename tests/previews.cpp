@@ -103,12 +103,15 @@ void render_previews(const std::filesystem::path& dir) {
     pair("tlm-sweep");
     view.key(w, '1', false);
     press(view, w, guide);
+    CHECK(view.guideOpen && view.guideTab == 0);
     view.updateState = UpdateView::checking;
     pair("guide");
-    view.key(w, '2', false);
+    press(view, w, guideTab, 1);
+    CHECK(view.guideTab == 1);
     view.updateState = UpdateView::current;
     pair("guide-output");
-    view.key(w, '3', false);
+    press(view, w, guideTab, 2);
+    CHECK(view.guideTab == 2);
     view.updateState = UpdateView::notWritable;
     pair("guide-tlm");
     view.updateState = UpdateView::failed;

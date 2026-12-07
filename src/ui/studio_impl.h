@@ -94,6 +94,7 @@ enum class Act {
     remove,
     bound
 };
+inline constexpr size_t guideIvMode = 3; // Act::guideTab indices 0–2 select specific pages.
 enum class Field { none, width, length, ci, layerLabel, epsilon, thickness, lower, upper, gateValue, fallback };
 enum class Chevron { none, right, down };
 struct ButtonStyle {
@@ -118,6 +119,7 @@ enum class Mark {
     fitDot,
     fitText,
     boundText,
+    equation,
     tft,
     folder,
     downChevron,
@@ -232,6 +234,7 @@ struct Studio::Impl {
     void dropOverlay();
     void guide();
     void savePrompt();
+    void drawEquation(Painter&, const ui::Item&);
     R guideClose() const { return ui::itemRect(guideBox, {12, 12, 28, 28}, true); }
     void selectDevice(Workspace&, size_t);
     void selectTarget(Workspace&, ui::Act, size_t row, size_t series);

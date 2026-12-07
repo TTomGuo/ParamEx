@@ -495,6 +495,9 @@ void Studio::Impl::present(Painter& p) {
             p.path(points, i.color, 1.5f, false);
             break;
         }
+        case Mark::equation:
+            drawEquation(p, i);
+            break;
         case Mark::downChevron:
         case Mark::rightChevron: {
             const double x = r.x + r.w / 2, y = r.y + r.h / 2;
@@ -769,7 +772,8 @@ StudioAction Studio::key(Workspace& w, unsigned vk, bool ctrl, bool shift) {
     u.build(w);
     if (guideOpen) {
         if (vk == 27) cancel();
-        if (vk >= '1' && vk <= '3') guideTab = vk - '1';
+        if (vk == '1') guideTab = 0;
+        else if (vk == '2') guideTab = 2;
         else if (vk == 37) guideTab = (guideTab + 2) % 3;
         else if (vk == 39) guideTab = (guideTab + 1) % 3;
         else return StudioAction::none;

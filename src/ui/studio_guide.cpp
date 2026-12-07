@@ -1,6 +1,6 @@
 #include "studio_impl.h"
+#include "guide_latex.h"
 #include "core/version.h"
-#include <initializer_list>
 
 namespace px {
 using namespace ui;
@@ -40,6 +40,19 @@ Text wrap(DirectWriteMeasurer& measure, Str words, float width, float& height, f
 }
 } // namespace
 
+void Studio::Impl::drawEquation(Painter& painter, const Item& item) {
+    const auto& row = latex::rows[item.flags];
+    const R box = item.r;
+    const float scale = std::min({1.65f / latex::units, box.w / row.w, box.h / row.h});
+    if (scale <= 0) return;
+    const float x = box.x + (box.w - row.w * scale) / 2;
+    const float y = box.y + (box.h - row.h * scale) / 2;
+    painter.glyphs(x, y, scale, item.color, latex::paths, latex::offsets,
+                   std::span(latex::placements).subspan(row.firstGlyph, row.glyphCount));
+    for (auto rule : std::span(latex::rules).subspan(row.firstRule, row.ruleCount))
+        painter.fill(x + rule.x * scale, y + rule.y * scale, rule.w * scale, rule.h * scale, item.color);
+}
+
 void Studio::Impl::guide() {
     targets.clear(); // Only controls on the modal guide can receive input.
     add(Mark::fill, {0, 0, width, height}, 0x73000f30);
@@ -51,11 +64,13 @@ void Studio::Impl::guide() {
     const float titleWidth = measure.advance("Technical Guide", Tokens::brand, true);
     const auto baseline = centerText({left, r.y, titleWidth, 54}, "Technical Guide", {Tokens::brand, primary, true});
     baselineText({left + titleWidth + 10, r.y, 95, 54}, baseline, Text("v").append(appVersion), {Tokens::body, muted});
-    constexpr Str pages[]{"Transfer", "Output", "TLM"};
-    R tabs{r.x + (w - 222) / 2, r.y + 12, 222, 30};
+    const size_t page = s.guideTab;
+    const bool iv = page < 2;
+    constexpr float tabW = 71;
+    const R tabs{r.x + (w - 2 * tabW - 6) / 2, r.y + 12, 2 * tabW + 6, 30};
     plate(tabs, mat, edge, Tokens::card);
-    for (unsigned i = 0; i < std::size(pages); ++i)
-        segment({tabs.x + 3 + i * 72, tabs.y + 3, 72, 24}, pages[i], Act::guideTab, i, s.guideTab == i);
+    segment({tabs.x + 3, tabs.y + 3, tabW, 24}, "I–V", Act::guideTab, guideIvMode, iv);
+    segment({tabs.x + 3 + tabW, tabs.y + 3, tabW, 24}, "TLM", Act::guideTab, 2, !iv);
     const R close = guideClose();
     constexpr const char* statuses[]{"Check for updates", "Checking…", "Up to date", "Check failed · Retry",
                                      "Folder is read-only · Retry"};
@@ -72,8 +87,14 @@ void Studio::Impl::guide() {
     add(Mark::close, close, colors[muted]);
     line(left, r.y + 54, right, r.y + 54, edge);
 
+    if (iv) {
+        const float y = r.y + 62;
+        box({left, y, 122, Tokens::controlH}, raised, Tokens::card);
+        segment({left + 2, y + 2, 60, 24}, "Transfer", Act::guideTab, 0, page == 0);
+        segment({left + 62, y + 2, 58, 24}, "Output", Act::guideTab, 1, page == 1);
+    }
+
     constexpr float keyWidth = 93, leftWidth = 264, gutter = 20;
-    const size_t page = s.guideTab;
     const float col = left + leftWidth + gutter, valueWidth = leftWidth - keyWidth;
     Text paragraphs[std::size(topics)];
     float rowHeights[std::size(topics)]{};
@@ -82,8 +103,11 @@ void Studio::Impl::guide() {
         paragraphs[i] = wrap(measure, details[page][i], valueWidth, rowHeights[i]);
         leftHeight += rowHeights[i] + 12;
     }
-    const R body{left, r.y + 65, right - left, h - 122};
-    const float cardHeight = page == 0 ? 442.f : page == 1 ? 290.f : 315.f;
+    constexpr float firstCardY = 30, cardGap = 8, thresholdH = 144, swingH = 128, capacitanceH = 100;
+    constexpr float swingY = firstCardY + thresholdH + cardGap, capacitanceY = swingY + swingH + cardGap;
+    const float bodyY = iv ? 98.f : 65.f;
+    const R body{left, r.y + bodyY, right - left, h - bodyY - 57};
+    const float cardHeight = page == 0 ? capacitanceY + capacitanceH : page == 1 ? 290.f : 315.f;
     guideScrollMax = std::max(0.f, std::max(cardHeight, leftHeight) - body.h);
     guideScroll = std::clamp(guideScroll, 0.f, guideScrollMax);
     add(Mark::clip, body);
@@ -99,7 +123,7 @@ void Studio::Impl::guide() {
     }
 
     const float x = col + 14;
-    auto card = [&](float offset, float cardH, Str title, Str note, std::initializer_list<Str> equations) {
+    auto card = [&](float offset, float cardH, Str title, Str note, int firstRow, int rows) {
         const R frame{col, top + offset, right - col, cardH};
         const float inner = frame.w - 28;
         add(Mark::fill, frame, 0xf4f8fb, Tokens::card);
@@ -110,40 +134,28 @@ void Studio::Impl::guide() {
         const float captionY = frame.y + cardH - captionHeight - 4;
         label({x, captionY, inner, captionHeight}, caption, {Tokens::small, muted});
         const float equationsY = frame.y + 26;
-        const float rowHeight = (captionY - 3 - equationsY) / static_cast<float>(equations.size());
-        float rowY = equationsY + (rowHeight - 24) / 2;
-        for (Str equation : equations) {
-            label({x, rowY, inner, 24}, equation, {16, primary, false, 1});
-            rowY += rowHeight;
-        }
+        const float rowHeight = (captionY - 3 - equationsY) / rows;
+        for (int i = 0; i < rows; ++i)
+            add(Mark::equation, {x, equationsY + i * rowHeight + 2, inner, rowHeight - 4},
+                colors[primary], 0, firstRow + i);
     };
     if (page == 0) {
-        card(30, 152, "Threshold & Mobility (Sat / Lin)",
-             "Linear V_{TH}: subtract the bias term for n-channel, add it for p-channel. Choi et al.: r_{lin} compares the zero-to-on-state slope with the fit; r_{sat} squares this ratio in |I_{D}|^{1/2}. Both are percentages.",
-             {"|I_{D}|^{1/2} = m V_{GS} + b     V_{TH} = −b/m     μ_{sat} = 2m²/[C_{ox}(W/L)]",
-              "V_{TH} = −b/m ∓ |V_{DS}|/2     μ_{lin} = g_{m}/[C_{ox}(W/L)|V_{DS}|]"});
-        card(190, 137, "Subthreshold Swing & Hysteresis",
-             "Compare reverse and forward gate voltages at matched log currents in their shared range.",
-             {"log_{10}|I_{D}| = s V_{GS} + c     SS = 1000/|s| mV/dec     |I_{D}| ≥ 3|I_{G}|",
-              "ΔV_{TH} = median_{log I}[V_{GS}^{rev} − V_{GS}^{fwd}]"});
-        card(335, 107, "Gate Capacitance",
-             "Enter areal capacitance directly, or calculate it for a single- or multi-layer dielectric stack.",
-             {"C_{ox}^{-1} = Σ t_{i}/(ε_{0} ε_{r,i})"});
+        card(firstCardY, thresholdH, "Threshold & Mobility (Sat / Lin)",
+             "Linear V_{TH}: subtract the bias term for n-channel, add it for p-channel. Choi et al.: r_{lin} compares the zero-to-on-state slope with the fit; r_{sat} squares this ratio in |I_{D}|^{1/2}. Both are percentages.", 0, 2);
+        card(swingY, swingH, "Subthreshold Swing & Hysteresis",
+             "Compare reverse and forward gate voltages at matched log currents in their shared range.", 2, 2);
+        card(capacitanceY, capacitanceH, "Gate Capacitance",
+             "Enter areal capacitance directly, or calculate it for a single- or multi-layer dielectric stack.", 4, 1);
     } else if (page == 1) {
         card(30, 112, "Low-Field Ohmic Conductance",
-             "Use the first 30% of the drain-bias magnitude range, up to 0.2 V.",
-             {"g_{ohmic} = d|I_{D}|/d|V_{DS}|     |V_{DS}| ≤ 0.2 V     R_{on} = 1/g_{ohmic}"});
+             "Use the first 30% of the drain-bias magnitude range, up to 0.2 V.", 5, 1);
         card(152, 126, "High-Field Saturation & Early Voltage",
-             "The high-field slope sets output resistance. At zero slope the Early voltage is unresolved.",
-             {"|I_{D}| = g_{ds}|V_{DS}| + I_{0}     r_{o} = 1/|g_{ds}|     V_{A} = I_{0}/g_{ds}     λ = g_{ds}/I_{0}"});
+             "The high-field slope sets output resistance. At zero slope the Early voltage is unresolved.", 6, 1);
     } else {
         card(30, 151, "Width-Normalized Length Fit",
-             "L is in µm and R_{tot}·W is in Ω·cm. The intercept b includes both contacts.",
-             {"R_{tot}·W = (10^{−4} R_{sh}) L + 2 R_{c}·W",
-              "R_{sh} = 10^{4} m     R_{c}·W = b/2     L_{T} [μm] = 10^{4} R_{c}·W/R_{sh}"});
+             "L is in µm and R_{tot}·W is in Ω·cm. The intercept b includes both contacts.", 7, 2);
         card(191, 114, "Contact-Free Intrinsic Mobility",
-             "Adjacent gate steps need a common positive C_{ox} and valid sheet resistance.",
-             {"μ_{0} = (1/C_{ox}) |d(1/R_{sh})/dV_{GS}|"});
+             "Adjacent gate steps need a common positive C_{ox} and valid sheet resistance.", 9, 1);
     }
     add(Mark::endClip, {});
     if (guideScrollMax > 0) {
