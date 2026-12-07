@@ -1,0 +1,665 @@
+#include "test.h"
+#include "core/zip.h"
+#include "core/numeric.h"
+#include "io/measurement.h"
+#include "io/workbook.h"
+#include <algorithm>
+#include <cmath>
+
+namespace {
+px::Text hexBytes(std::string_view hex) {
+    auto digit = [](char c) { return c <= '9' ? c-'0' : c-'A'+10; };
+    px::Text bytes;
+    for (size_t i = 0; i < hex.size(); i += 2) bytes += char(digit(hex[i])*16+digit(hex[i+1]));
+    return bytes;
+}
+}
+
+void test_io() {
+    using namespace px;
+    px::Text error;
+    // Independent DEFLATE encodings produced by System.IO.Compression for synthetic sequences.
+    auto packed = hexBytes(
+        "504B03041400000008000000212A342A6E5A070000000C0000000500000066697865644B4C4A4E842100"
+        "504B03041400000008000000212A1B0C6DCBDC000000B10300000700000064796E616D696365D34B1283300C03D0B341"
+        "294D532867D0FD2FD1114E6C69BA8164C3933F600156000F00D8F8C0F37E628F175EE38D360F78E709BD8EF8C819875E"
+        "70E20B5C0016DE080E72A2C9162CB4E2C67B00463888815C80839C68B2050BADB8F11E80117AD47B97497090134DB660"
+        "A11537DE0330428B7A7B35787436D0640B165A71E33D0023EC516FAB06779F6A0E74C2422B6EBC0760842DEADDABC1CDA"
+        "7DAFFD74976E9948F09EF0118618D7AEF32A3C1A3B373AA39D05A27D925DD655B650DC00857D47B97190D1E9D9D53CD"
+        "81D63AC92EE92EDB2ADBCF84832EEBBD7E504B010214001400000008000000212A342A6E5A070000000C00000005000000"
+        "00000000000000000000000000006669786564504B010214001400000008000000212A1B0C6DCBDC000000B10300000700"
+        "0000000000000000000000002A00000064796E616D6963504B05060000000002000200680000002B0100000000");
+    auto files = readZip(packed,error);
+    CHECK(files.at("fixed") == "abcabcabcabc");
+    px::Text sequence;
+    for (int i = 0; i < 120; ++i) {
+        sequence += Text(i%13+1,'a');
+        sequence += char('A'+i%15);
+    }
+    CHECK(files.at("dynamic") == sequence);
+    auto invalidBlock = packed;
+    invalidBlock[35] = char(7); // Reserved DEFLATE block kind in the first entry.
+    CHECK(readZip(invalidBlock,error).empty() && error == "Invalid or unsupported ZIP/DEFLATE data");
+    CHECK(readZip(std::string_view(packed).substr(0,40),error).empty() && !error.empty());
+    packed = writeZip(files,error);
+    CHECK(readZip(packed,error) == files);
+    auto payload = packed.find(sequence);
+    CHECK(payload != packed.npos);
+    packed[payload] ^= 1;
+    CHECK(readZip(packed,error).empty() && error.find("CRC")!=error.npos);
+
+    const auto quotedTitle = readMeasurement("sweep.txt",
+        "SetupTitle\t\"sample,,,,,,,,,,,,,,,,,,,\"\nDataName\tVG\tID\nDataValue\t0\t1e-9\n",error);
+    CHECK(error.empty() && quotedTitle.size() == 1 && quotedTitle[0].get(Role::ID)->front() == 1e-9);
+
+    const auto blocks = readMeasurement("cohort/L50/dev.csv",
+        "\xef\xbb\xbfSetupTitle,\"run, \"\"one\"\"\"\r\n"
+        "SetupParameters,Measurement.Bias.Source,0.25,0,0\n"
+        "SetupParameters,Channel.VName,Vd,Vs,Vg\nSetupParameters,VGS_step,2\n"
+        "SetupParameters,Frequency,1e6\nSetupParameters,IntegrationTime,20ms\nTimestamp,2026-01-01\n"
+        "DataName,V_G [V],DrainI (µA),Is [A],IG [nA]\n"
+        "DataValue,1,2,3,4\nDataValue,2,NaN,4,5\n"
+        "SetupTitle,second\nMeasurement.Bias,VDS,-2\nDataName,F [kHz],Cp [pF],G [S]\nDataValue,2,3,4\n",error);
+    CHECK(blocks.size() == 2 && blocks[0].name == "run, \"one\"");
+    CHECK(blocks[0].meta.at("VDS") == "0.25" && blocks[0].meta.at("VGS_step") == "2");
+    CHECK(blocks[0].meta.at("integration_time") == "20ms" && blocks[0].meta.at("timestamp") == "2026-01-01");
+    CHECK(blocks[0].meta.at("frequency_Hz") == "1000000" && blocks[0].meta.at("L_um") == "50");
+    CHECK(blocks[0].get(Role::VG)->at(1) == 2 && blocks[0].get(Role::ID)->at(0) == 2e-6);
+    CHECK(std::isnan(blocks[0].get(Role::ID)->at(1)) && blocks[0].diagnostics.size() == 2);
+    CHECK(blocks[0].diagnostics.back() == "L inferred from path");
+    CHECK(blocks[1].meta.at("VDS") == "-2" && !blocks[1].meta.contains("frequency_Hz"));
+    CHECK(blocks[1].get(Role::F)->at(0) == 2000 && blocks[1].get(Role::C)->at(0) == 3e-12);
+    const auto currents = readMeasurement("曲線.csv",
+        "Vg,ID [kA],IG\n0,NaN,1e-12\n1,+inf,1e-12\n2,-inf,1e-12\n3,1e308,1e-12\n4,0,1e-12\n5,-1e-9,1e-12\n",error);
+    CHECK(error.empty() && currents.size() == 1);
+    const auto& amps = *currents.front().get(Role::ID);
+    CHECK(amps.size() == 6 && amps[4] == 0 && amps[5] == -1e-6);
+    for (size_t i = 0; i < 4; ++i) CHECK(std::isnan(amps[i]));
+    CHECK(currents.front().diagnostics.size() == 1 &&
+          currents.front().diagnostics.front() == "ID [kA]: 4 missing or non-finite value(s), first at row 2");
+    // Every recognized role shifts the decimal before the one binary64 rounding.
+    const auto scaled = readMeasurement("units.csv",
+        "VG [mV],VD {mV},ID [mA],IG [µA] (μA),IS [nA],Cp [pF],G [fS],F [MHz]\n"
+        "51,51.000000000000004,5.1e1,5.1e4,+51E6,51e9,51e12,51e-9\n"
+        "1e310,0,-1e-320,NaN,1x,0,1e-500,1e308\n",error);
+    CHECK(error.empty() && scaled.size()==1 && scaled[0].columns.size()==8);
+    for (const auto& col : scaled[0].columns)
+        CHECK(col.values.front() == (col.role == Role::VD ? std::nextafter(.051,1.) : .051));
+    CHECK(scaled[0].get(Role::VG)->back() == 1e307 && scaled[0].get(Role::ID)->back() == -1e-323 &&
+          std::isnan(scaled[0].get(Role::G)->back()) && std::isnan(scaled[0].get(Role::F)->back()));
+    Text extreme = "Timestamp,VG [mV],ID [mA]\n";
+    for (int i = 0; i < 205; ++i) extreme += "10:00,1e310,-1e310\n";
+    const auto inferred = readMeasurement("extreme.csv",extreme,error);
+    CHECK(error.empty() && inferred.size()==1 && inferred[0].diagnostics.empty() &&
+          *inferred[0].get(Role::ID) == Vector<double>(205,-1e307));
+    for (auto label : {"Cp [pF] (nF)","Cp {nF} [pF]","Cp [pF] [V]","Cp (pF]"}) {
+        auto sweeps = readMeasurement("bad.csv",Text("V,")+label+"\n1,4",error);
+        CHECK(error.empty() && sweeps.size()==1 && sweeps[0].diagnostics.size()==1 &&
+              sweeps[0].diagnostics[0].find(label)!=Text::npos && std::isnan(sweeps[0].get(Role::C)->front()));
+    }
+    const auto truncated = readMeasurement("pad.csv",", ,\n SETUPTITLE , My Trace,,\nV,ID\n1,2\n",error);
+    CHECK(error.empty() && truncated.size()==1 && truncated[0].columns.empty() &&
+          truncated[0].diagnostics == Vector<Text>{"Expected DataName before measurement columns"});
+    // Only a bound tagged header owns samples. Keep a rejected block's name occupied
+    // so a later repeat cannot impersonate it when a saved pin is replayed.
+    const Text head = "DataName,V,Cp [pF]\n", point = "DataValue,-5.1e1,+4E0\n";
+    for (auto middle : {"Area,.01,cm2\n", "DataNam,V,Cp\n", "V,Cp\n", "DataName\n", "DataName,V,VG,Cp\n"}) {
+        auto runs = readMeasurement("packed.csv","SetupTitle,First\nArea,.01,mm2\n"+head+point+middle+
+            "DataValue,1,400\nSetupTitle,First\nArea,.01,cm2\n"+head+"DataValue,1,400\n",error);
+        CHECK(error.empty() && runs.size()==3 && runs[0].name=="First" && runs[1].name=="First [2]" && runs[2].name=="First [3]");
+        CHECK(*runs[0].get(Role::C)==Vector<double>{4e-12} && runs[0].meta.at("area_cm2")=="0.0001" &&
+              !runs[1].diagnostics.empty() && runs[1].columns.empty() && runs[2].get(Role::C)->front()==4e-10);
+    }
+    for (auto record : {"SetupTitl,Lost\n", "SetupTitle,\n"}) {
+        auto runs = readMeasurement("scopes.csv","SetupTitle,First\n"+head+point+record+head+point+
+            "SetupTitle,Next\n"+head+point,error);
+        CHECK(error.empty() && runs.size()==3 && runs[0].name=="First" && runs[0].get(Role::C)->size()==1 &&
+              runs[1].columns.empty() && !runs[1].diagnostics.empty() && runs[2].name=="Next" && runs[2].get(Role::C));
+    }
+    for (auto record : {"DataVal,1,2\n", "1,2\n", "DataValue\n", "DataValue,1\n", "DataValue,,\n", "DataValue,1,2,3\n", "DataValue,DataValue,1,2\n"}) {
+        auto runs = readMeasurement("samples.csv","SetupTitle,Lost\n"+head+point+record+point,error);
+        CHECK(error.empty() && runs.size()==1 && runs[0].columns.empty() && !runs[0].diagnostics.empty());
+    }
+    for (auto prefix : {"SetupTitl,First\n", "SetupTitle,\n", "MetaData,SetupTitle,First\n"}) {
+        const auto runs = readMeasurement("initial.csv",prefix+head+point,error);
+        CHECK(error.empty() && runs.size()==1 && runs[0].columns.empty() && !runs[0].diagnostics.empty());
+    }
+    for (auto prefix : {"SetupTitle,First\n", "SetupTitle,First\nDataName,V,C\n"}) {
+        const auto runs = readMeasurement("empty.csv",Text(prefix)+"SetupTitle,First\n"+head+point,error);
+        CHECK(error.empty() && runs.size()==2 && !runs[0].diagnostics.empty() && runs[1].name=="First [2]" &&
+              runs[1].get(Role::C)->front()==4e-12);
+    }
+    const auto namedMeta = readMeasurement("tagged.csv","Instrument,B1500A\nSetupTitle,Run\nOperator,Lab\n"+head+point,error);
+    CHECK(error.empty() && namedMeta.size()==1 && namedMeta[0].name=="Run" && namedMeta[0].nameVerified &&
+          namedMeta[0].meta.at("Operator")=="Lab" && namedMeta[0].diagnostics.empty());
+    const auto flatMeta = readMeasurement("time.csv","MetaData,Area,.01,mm2\nOperator,Lab\nTime,V,Cp [pF]\n09:00,-51,4",error);
+    CHECK(error.empty() && flatMeta.size()==1 && flatMeta[0].diagnostics.empty() && flatMeta[0].meta.at("area_cm2")=="0.0001");
+    // Workbook Setup/List is one flat measurement per pair. Never borrow from a
+    // tagged record or second preamble; the next named pair remains independent.
+    for (bool inSetup : {false,true}) {
+        Grid config = {{"Area",.01,"mm2"}}, list = {{"Timestamp","V","Cp"},{"08:00",-1.,4.}};
+        (inSetup ? config : list).push_back({"DataValue",1.,400.});
+        const auto runs = readMeasurement("scope.xlsx",writeWorkbook({{"Setup",config},{"List",list},
+            {"Setup(2)",{{"Area",.01,"cm2"}}},{"List(2)",{{"Time","V","Cp [pF]"},{"08:00",-1.,400.}}}},error),error);
+        CHECK(error.empty() && runs.size()==2 && runs[0].columns.empty() && !runs[0].diagnostics.empty() &&
+              runs[1].name=="List(2)" && runs[1].get(Role::C)->front()==4e-10 && runs[1].meta.at("area_cm2")=="0.01");
+    }
+    px::Text realistic = "SetupTitle,IdVg\nPrimitiveTest,Classic\n"
+        "TestParameter, Channel.VName, VG, VD, VS\nTestParameter, Measurement.Bias.Source, 0, -20, 0\n"
+        "MetaData,Timestamp,2026-01-01\nMetaData,Width,5furlongs\nAnalysisSetup,Default\n"
+        "Dimension1,501\nDimension2,1\nDataName,VG,ID,IG\n";
+    for (int i = 0; i < 501; ++i) realistic += "DataValue,1,1e-6,\n";
+    auto instrument = readMeasurement("waferA/3/IdVg.csv",realistic,error);
+    CHECK(instrument.size() == 1 && error.empty());
+    const auto& run = instrument.front();
+    CHECK(run.meta.at("VDS") == "-20" && run.meta.at("VGS") == "0");
+    CHECK(run.meta.at("timestamp") == "2026-01-01" && run.meta.at("W_um") == "Unsupported length unit 'furlongs'");
+    CHECK(!run.meta.contains("L_um") && !run.meta.contains("PrimitiveTest") && !run.meta.contains("Dimension1"));
+    CHECK(run.get(Role::IG)->size() == 501 && std::isnan(run.get(Role::IG)->back()));
+    CHECK(run.diagnostics.size() == 2 && run.diagnostics.front().starts_with("W_um:") && run.diagnostics.back() == "IG: 501 missing or non-finite value(s), first at row 11");
+    px::Text preamble;
+    for (size_t i = 0; i < 199; ++i) preamble += "comment\n";
+    const auto text = preamble + "Vd\tID [A]\n0.2\t1e-7\n";
+    auto scanned = readMeasurement("scan_20um.tsv",text,error);
+    CHECK(scanned.size() == 1 && scanned[0].meta.at("L_um") == "20");
+    CHECK(readMeasurement("late.tsv","comment\n"+text,error).empty() && error.find("200")!=error.npos);
+    CHECK(readMeasurement("amb.csv","Vg,V_G [V],Id\n0,1,2",error).empty() && error.find("V_G [V]")!=error.npos);
+    for (const auto sep : {',','\t'}) {
+        auto parse = [&](Text text) {
+            std::ranges::replace(text,',',sep);
+            return readMeasurement(sep == ',' ? "partial.csv" : "partial.tsv",text,error);
+        };
+        const Text title = "SetupTitle,\"Café\r\nrun\"\r\n";
+        const Text good = title + head + point;
+        for (const auto& boundary : {title, Text("Area,2,cm2\r\n"), head}) {
+            for (const auto& torn : {Text("DataName,V,\"Cp"), Text("DataValue,0,\"4\"junk"),
+                                     Text("Comment,caf\xe9"), Text("DataValue,0,\xf0\x9f")}) {
+                const auto runs = parse(good + boundary + torn);
+                CHECK(runs.size()==1 && runs[0].name=="Café\r\nrun" && *runs[0].get(Role::C)==Vector<double>{4e-12});
+                const auto why = torn.ends_with("Cp") ? "Unterminated quoted cell" :
+                    torn.ends_with("junk") ? "Unexpected text after quoted cell" : "invalid Unicode sequence";
+                CHECK(error.starts_with(Text(boundary==title ? "Line 7: " : "Line 6: ")+why));
+            }
+        }
+        for (auto single : {good, Text("V,Cp [pF]\r\n0,4\r\n"), Text{}})
+            CHECK(parse(single+"SetupTitle,\"torn").empty() && error.find("Unterminated quoted cell")!=Text::npos);
+        CHECK(parse(good + "Comment,still same block\r\nDataValue,1,\"4").empty() && !error.empty());
+        const auto runs = parse(good + title + head + "DataValue,1,400\r\nDataValue,2,\"400");
+        CHECK(runs.size()==1 && error.find("[2]")!=Text::npos && runs[0].get(Role::C)->size()==1);
+        CHECK(parse(good + title + head + "DataValue,1,\"400\"").size()==2 && error.empty());
+    }
+    // Explicit formats and auto text use the same record grammar. Neither an
+    // operator's notebook nor a damaged later header can change a closed sweep.
+    for (char sep : {',','\t'}) for (auto ext : {sep == ',' ? "csv" : "tsv", "txt", "dat"}) {
+        const Text path = Text("trace.")+ext;
+        auto record = [&](Text row) { std::ranges::replace(row,'|',sep); return row+"\r\n"; };
+        const auto first = record("SetupTitle|First")+record("DataName|V|Cp [pF]")+record("DataValue|1|4");
+        for (size_t n : {3,35,65540}) {
+            const Text note = Text("Comment")+sep+"\"start\"\""+Text(n,sep == ',' ? '\t' : ',')+"\r\nend\"\r\n";
+            for (bool before : {false,true}) {
+                const Text prefix = (before ? note : "")+first+record("SetupTitle|Later");
+                const Text suffix = record("DataValue|2|8")+(before ? "" : note);
+                auto runs = readMeasurement(path,prefix+record("DataName|V|\"Cp [pF]\"")+suffix,error);
+                CHECK(error.empty() && runs.size()==2 && runs[0].name=="First" && runs[1].name=="Later" &&
+                      *runs[0].get(Role::C)==Vector<double>{4e-12} && *runs[1].get(Role::C)==Vector<double>{8e-12});
+                for (auto bad : {"DataName|V|\"Cp [pF]", "DataName|V|Cp\xff"}) {
+                    runs = readMeasurement(path,prefix+record(bad)+suffix,error);
+                    CHECK(runs.size()==1 && runs[0].name=="First" && *runs[0].get(Role::C)==Vector<double>{4e-12});
+                    CHECK(error.starts_with(before ? "Line 7: " : "Line 5: ") && error.ends_with("(block: Later)"));
+                }
+            }
+        }
+        // An incompatible lexer may mistake punctuation in an ordinary cell for
+        // a quoted field. Its error must not erase either adjacent acquisition.
+        const char other = sep == ',' ? '\t' : ',';
+        for (const auto& words : {Text("align")+other+" \"left\" of mark", Text("4\" carrier"),
+                                  Text("align")+other+" \"left", Text("use ")+other+" \"near\"\"side\" then stop"}) {
+            const Text comment = Text("Comment")+sep+words+"\r\n";
+            const auto runs = readMeasurement(path,first+comment+record("SetupTitle|Repeat")+
+                record("DataName|V|Cp [pF]")+record("DataValue|2|6"),error);
+            if ((Text(ext)=="txt" || Text(ext)=="dat") && words.ends_with("\"left"))
+                CHECK(runs.empty() && error.starts_with("Ambiguous delimiter")); // Rival can be a torn pasted table.
+            else CHECK(error.empty() && runs.size()==2 && *runs[0].get(Role::C)==Vector<double>{4e-12} &&
+                       *runs[1].get(Role::C)==Vector<double>{6e-12});
+        }
+        // A closing quote following punctuation in a validated note is not a
+        // fresh opener. Exercise both a rival torn at EOF and one that finds a
+        // later closing quote. The latter can enclose the repeat in a complete
+        // rival field when both interpretations require a bare quote in prose.
+        for (Text nl : {"\n","\r\n"}) for (Text tail : {Text{},Text(1,other)}) {
+            const auto repeat = record("SetupTitle|Repeat")+record("DataName|V|Cp [pF]")+record("DataValue|2|6");
+            const Text quotedKey = "\"\"\"station\"\""+nl+"left"+tail+"\""+sep+"checked"+nl;
+            const auto after = readMeasurement(path,quotedKey+first,error);
+            CHECK(error.empty() && after.size()==1 && after[0].name=="First" && *after[0].get(Role::C)==Vector<double>{4e-12});
+            for (Text body : {Text("align:")+nl+"left", Text("old \"\"run\"\"")+nl+"V"+other+"Cp"+nl+"0"+other+"80",
+                                 Text("previous")+nl+"DataName"+other+"V"+other+"Cp"+nl+"DataValue"+other+"0"+other+"80"}) {
+                for (bool wide : {false,true}) {
+                    Text note = Text("Comment")+sep+(wide ? Text("rack")+other+"7"+sep : "")+"  \""+body+tail+"\"  "+
+                        (wide ? Text(1,sep)+"checked" : "")+nl;
+                    for (Text end : {Text{},record("Comment|done\"")}) {
+                        const auto runs = readMeasurement(path,first+note+repeat+end,error);
+                        if ((Text(ext)=="txt" || Text(ext)=="dat") && !end.empty() && !tail.empty()) {
+                            CHECK(runs.empty() && error.starts_with("Ambiguous delimiter"));
+                            continue;
+                        }
+                        CHECK(error.empty() && runs.size()==2 && runs[0].name=="First" && runs[1].name=="Repeat" &&
+                              *runs[0].get(Role::C)==Vector<double>{4e-12} && *runs[1].get(Role::C)==Vector<double>{6e-12});
+                    }
+                }
+            }
+        }
+        // The very same bytes can serialize a complete rival metadata cell
+        // containing Repeat. An independent First cannot vouch for Repeat.
+        const Text shadow = Text("Comment")+sep+"align"+other+" \"left\r\n"+
+            record("SetupTitle|Repeat")+record("DataName|V|Cp [pF]")+record("DataValue|2|6")+
+            record("Comment|end\"");
+        const auto intact = readMeasurement(path,first+shadow,error);
+        if (Text(ext)=="txt" || Text(ext)=="dat") CHECK(intact.empty() && error.starts_with("Ambiguous delimiter"));
+        else CHECK(error.empty() && intact.size()==2 && *intact[1].get(Role::C)==Vector<double>{6e-12});
+        const auto rebound = readMeasurement(path,record("  DataName |V|VG|Cp||")+record("DataValue|1|2|80||")+
+            record("DataName|index|V|Cp [pF]||")+record("DataValue|a|1|4||"),error);
+        CHECK(error.empty() && rebound.size()==2 && rebound[0].columns.empty() && !rebound[0].diagnostics.empty() &&
+              *rebound[1].get(Role::C)==Vector<double>{4e-12});
+        for (const auto& [records,diagnostic] : std::initializer_list<std::pair<Text,Text>>{
+                 {"DataName|V|Cp\nDataValue|0", "DataValue does not match its DataName header"},
+                 {"DataName|V|Cp", "Header has no data rows"},
+                 {"DataName|V|V", "Ambiguous columns 'V' and 'V'"},
+                 {"DataName|V [kg]|Cp [kg]\nDataValue|0|4", "Unsupported unit in column V [kg]"}}) {
+            const auto rejected = readMeasurement(path,record(records),error);
+            CHECK(error.empty() && rejected.size()==1 && !rejected[0].diagnostics.empty() &&
+                  rejected[0].diagnostics.front()==diagnostic);
+        }
+        // An incidental separator in unquoted prose isn't a dialect declaration.
+        const Text prose = "instrument log, rev.2\tstage 3\r\n";
+        const auto flat = readMeasurement(path,prose+record("Time|V|Cp [pF]")+record("now|1|4"),error);
+        CHECK(error.empty() && flat.size()==1 && *flat[0].get(Role::C)==Vector<double>{4e-12});
+        CHECK(readMeasurement(path,prose+record("Time|V|VG|Cp"),error).empty() && error.starts_with("Ambiguous columns"));
+        const auto header = record("\"V\"|\"Cp [pF]\"");
+        CHECK(readMeasurement(path,header+record("1|8"),error).size()==1 && error.empty());
+        for (const auto& invalid : {header+record("1|8")+record("2|\""), record("Operator|oops\xff")+first,
+                          record("x|z")+record("0|1"), record("DataName|V|\"open")+first})
+            CHECK(readMeasurement(path,invalid,error).empty() && !error.empty());
+    }
+    // A pasted acquisition is still one operator cell, even when the opposite
+    // decoder would accept it as a complete measurement in its own right.
+    for (char sep : {',','\t'}) for (auto ext : {sep == ',' ? "csv" : "tsv", "txt", "dat"}) {
+        const char other = sep == ',' ? '\t' : ',';
+        auto records = [](Text s,char delimiter) { std::ranges::replace(s,'|',delimiter); return s; };
+        const Text path = Text("capture.")+ext;
+        const auto prose = records("Comment| previous calibration\n",other);
+        const auto paste8 = records("SetupTitle|Old\nDataName|V|Cp [pF]\nDataValue|0|8\n",other);
+        const auto first4 = records("SetupTitle|First\nDataName|V|Cp [pF]\nDataValue|0|4\n",sep);
+        if (Text(ext)=="txt" || Text(ext)=="dat") {
+            // Two disjoint quoted fields on the same line in different grammars.
+            // Neither opener grants a license to split the other field later.
+            const Text overlap = Text("Comment")+other+"\"x"+sep+"y\""+other+"misc"+sep+"\"memo\n"+
+                                 paste8+"Comment"+other+"end\"\n";
+            CHECK(readMeasurement(path,overlap,error).empty() && !error.empty());
+            // A plausible but mixed-prefix field encloses the only apparent data.
+            // Those rows are not independent corroboration of their own delimiter.
+            const Text only = Text("Comment")+other+" prior"+sep+"\"memo\n"+paste8+"Comment"+other+"end\"\n";
+            CHECK(readMeasurement(path,only,error).empty() && error.starts_with("Ambiguous delimiter"));
+            const Text sharedQuote = Text("Comment")+other+"\"operator"+sep+"\"\n"+paste8+"Comment"+other+"end\"\n";
+            CHECK(readMeasurement(path,sharedQuote,error).empty() && error.starts_with("Ambiguous delimiter"));
+            // A second metadata column with punctuation does not disown the
+            // quoted payload, even when the rival has real samples elsewhere.
+            for (bool torn : {true,false}) {
+                const Text multi = Text("Comment")+sep+"bench"+other+" aligned"+sep+"\"memo\n"+
+                                   paste8+(torn ? "" : Text("Comment")+other+"end\"\n");
+                const auto outside = records("SetupTitle|First\nDataName|V|Cp [pF]\nDataValue|0|4\n",other);
+                const auto parsed = readMeasurement(path,outside+records("DataName|V|Cp\nDataValue|0\n",sep)+multi,error);
+                CHECK(std::ranges::none_of(parsed,[](const auto& s){ return s.name=="Old" && s.get(Role::C); }));
+                CHECK(!error.empty() || (!parsed.empty() && !parsed.front().diagnostics.empty()));
+            }
+            // Crossed record chains: a speculative opener in unquoted prose
+            // closes on the opening quote of the next, real note. Its next
+            // apparent record starts *inside* that note, not at a trusted title.
+            const Text crossed = Text("Comment")+sep+"align"+other+" \"left\nComment"+sep+"\"\n"+
+                                 paste8+"Comment"+other+"end\"\n";
+            CHECK(readMeasurement(path,crossed,error).empty() && !error.empty());
+            const auto recovered = readMeasurement(path,crossed+first4,error);
+            CHECK(error.empty() && recovered.size()==1 && recovered[0].name=="First" &&
+                  *recovered[0].get(Role::C)==Vector<double>{4e-12});
+            // Even without one usable sample, a bound header before the fault
+            // is better evidence than a table that first appears after it.
+            const auto brokenFirst = records("SetupTitle|First\nDataName|V|Cp\nDataValue|0|\"4\"junk\n",sep);
+            CHECK(readMeasurement(path,brokenFirst+paste8,error).empty() &&
+                  error.starts_with("Line 3: Unexpected text after quoted cell (block: First)"));
+            // Apparent records *after* a lexical failure cannot contest a
+            // closed acquisition that was independently proven before it.
+            for (const auto& broken : {records("Comment|\"bad\"junk\n",sep), records("\"tag\"|foreign\n",other)}) {
+                const auto cut = readMeasurement(path,first4+records("SetupTitle|Later\n",sep)+broken+paste8,error);
+                CHECK(!error.empty() && cut.size()==1 && cut[0].name=="First" && *cut[0].get(Role::C)==Vector<double>{4e-12});
+                CHECK(readMeasurement(path,first4+broken+paste8,error).empty() && !error.empty());
+            }
+        }
+        for (bool tagged : {false,true}) for (bool pastedTags : {false,true}) {
+            const auto real = tagged ? first4 : records("V|Cp [pF]\n0|4\n",sep);
+            const auto paste = pastedTags ? paste8 : records("V|Cp [pF]\n0|8\n",other);
+            const Text note = Text("Comment")+sep+"\"copied \"\"old\"\"\n"+paste+"Comment"+other+"end\"\n";
+            for (bool before : {true,false}) {
+                if (!tagged && !before) continue; // Flat data runs to EOF.
+                const auto runs = readMeasurement(path,prose+(before ? note+real : real+note),error);
+                CHECK(error.empty() && runs.size()==1 && *runs[0].get(Role::C)==Vector<double>{4e-12});
+            }
+            for (const auto& invalid : {note, Text("Comment")+sep+"\"open\n"+paste})
+                CHECK(readMeasurement(path,prose+invalid,error).empty() && !error.empty());
+        }
+    }
+    // Both interpretations have two real measurement labels. Don't break the
+    // tie with sample counts (or a malformed suffix); the explicit format wins.
+    const Text ambiguous = "V,Cp,aux\tV\tCp\r\n1,4,aux\t2\t8\r\n";
+    CHECK(readMeasurement("mixed.dat",ambiguous,error).empty() && error.starts_with("Ambiguous delimiter"));
+    for (auto suffix : {"2,\"bad\"junk\t2\t8\n","2,4,aux\t2\t\"bad\"junk\n"})
+        CHECK(readMeasurement("mixed.dat",ambiguous+suffix,error).empty() && !error.empty());
+    // Same competing headers, but only one interpretation has measured values.
+    const auto single = readMeasurement("one.txt","V,Cp,aux\tV\tCp\n1,4,aux\tn/a\tn/a\n",error);
+    CHECK(error.empty() && single.size()==1 && *single[0].get(Role::C)==Vector<double>{4});
+    for (auto ext : {"csv","tsv"}) {
+        const auto runs = readMeasurement(Text("mixed.")+ext,ambiguous,error);
+        CHECK(error.empty() && runs.size()==1 && runs[0].get(Role::C)->front()==(Text(ext)=="csv" ? 4 : 8));
+    }
+    auto mixedHeaders = readMeasurement("headers.csv",
+        "SetupTitle,Run\nDataName,VG,ID [kg]\nDataValue,1,2\nDataName,VG,ID\nDataValue,2,3",error);
+    CHECK(error.empty() && mixedHeaders.size()==2 && std::isnan(mixedHeaders[0].get(Role::ID)->at(0)));
+    CHECK(mixedHeaders[0].diagnostics.size()==1 && mixedHeaders[0].diagnostics[0]=="Unsupported unit in column ID [kg]");
+    CHECK(mixedHeaders[1].get(Role::ID)->at(0)==3);
+    const auto repeated = readMeasurement("multi.csv",
+        "SetupTitle,Run\nSetupParameters,L [nm],5000\nSetupParameters,Frequency,4,kHz\n"
+        "SetupParameters,Area [mm²],2\nSetupParameters,C_i [pF/mm²],123\n"
+        "Measurement.Bias,VDS,250mV\nDataName,VD,ID\nDataValue,2,1\nDataName,VD,ID\nDataValue,3,1",error);
+    CHECK(repeated[0].meta.at("L_um") == "5" && repeated[0].meta.at("frequency_Hz") == "4000");
+    CHECK(repeated[0].meta.at("area_cm2") == "0.02");
+    double ci;
+    CHECK(parseNumber(repeated[0].meta.at("Ci"),ci) && std::abs(ci-12.3) < 1e-12);
+    CHECK(repeated[1].meta.at("VDS") == "0.25" && repeated[0].name != repeated[1].name);
+    // Parsing the magnitudes first would put these two endpoints two ULPs apart.
+    const auto setup = readMeasurement("units.csv",
+        "Measurement.Primary.Start [mV],-10.0088\nMeasurement.Primary.Stop,-10008.8,µV\n"
+        "Measurement.Bias,VDS,-1.00088E-2 V\nDataName,VG,ID\nDataValue,1,2",error);
+    CHECK(error.empty() && setup.size() == 1);
+    for (auto field : {"primary_start","primary_stop","VDS"})
+        CHECK(setup[0].meta.at(field) == "-0.0100088");
+    // Exercise both scalar layouts in ordinary preambles and Setup/List sheets.
+    for (auto ext : {"csv","tsv","txt","xlsx-text","xlsx-number","xlsx-flat"}) {
+        const bool bookFormat = std::string_view(ext).starts_with("xlsx");
+        auto bias = [&](Vector<Text> row, size_t magnitude, const Text& field, const Text& expected,
+                        std::string_view problem = {}, bool recovered = false) {
+            Vector<Sweep> parsed;
+            if (bookFormat) {
+                Vector<Cell> cells(row.begin(),row.end());
+                double x;
+                if (std::string_view(ext) == "xlsx-number" && magnitude < row.size() && parseNumber(row[magnitude],x))
+                    cells[magnitude] = x;
+                const Vector<Sheet> sheets = std::string_view(ext) == "xlsx-flat"
+                    ? Vector<Sheet>{{"Trace",{cells,{"VG","ID"},{1.,2.}}}}
+                    : Vector<Sheet>{{"Setup",{cells}},{"List",{{"VG","ID"},{1.,2.}}}};
+                parsed = readMeasurement("test.xlsx",writeWorkbook(sheets,error),error);
+            } else {
+                const char sep = std::string_view(ext) == "csv" ? ',' : '\t';
+                Text data = row[0];
+                for (size_t i = 1; i < row.size(); ++i) data += sep + row[i];
+                parsed = readMeasurement(Text("test.")+ext,data+"\nVG"+sep+"ID\n1"+sep+"2",error);
+            }
+            CHECK(error.empty() && parsed.size() == 1);
+            const auto& s = parsed.at(0);
+            CHECK(s.get(Role::ID) && s.get(Role::ID)->at(0) == 2.);
+            if (problem.empty()) CHECK(s.diagnostics.empty() && s.meta.at(field) == expected);
+            else if (recovered) {
+                CHECK(!s.meta.contains(field) && s.diagnostics.size() == 1 &&
+                      s.diagnostics[0] == field+": Invalid voltage magnitude ''; using measured column only.");
+            } else {
+                double x;
+                CHECK(s.meta.contains(field) && !parseNumber(s.meta.at(field),x) && s.diagnostics.size() == 1 &&
+                      s.diagnostics[0].find(problem) != Text::npos);
+            }
+        };
+        bias({"Measurement.Bias","VDS","51","mV",""},2,"VDS","0.051");
+        bias({"Measurement.Bias [µV]","VGS [μV]","-51000 µV","uV"},2,"VGS","-0.051");
+        bias({"Measurement.Bias","VGS (mV)","-51",""},2,"VGS","-0.051");
+        bias({"Measurement.Bias","VD","-0.051","V"},2,"VDS","-0.051");
+        bias({"VDS","0.051","V"},1,"VDS","0.051");
+        bias({"Measurement.Bias","VG","3",""},2,"VGS","3");
+        bias({"FixedVDS","2","17"},1,"VDS","2"); // Numeric columns aren't units.
+        bias({"TestParameter","Measurement.Bias.VD","-51","mV"},2,"VDS","-0.051");
+        bias({"Measurement.Bias","VDS"},2,"VDS","","magnitude");
+        bias({"Measurement.Bias","VD",""},2,"VDS","","magnitude");
+        bias({"TestParameter","FixedVDS"},2,"VDS","","magnitude");
+        bias({"VDS","   "},1,"VDS","","magnitude");
+        bias({"Measurement.Bias","VD","","51","V"},2,"VDS","","magnitude");
+        bias({"Measurement.Bias","VD","V"},2,"VDS","","magnitude");
+        for (Text token : {"", "   ", "V", "mV", "μV"}) {
+            bias({"Measurement.Bias","VGS",token},2,"VGS","","magnitude",true);
+            bias({"Measurement.Bias","VDS",token},2,"VDS","","no measured column");
+        }
+        bias({"VDS","V"},1,"VDS","","no measured column");
+        bias({"V_GS","V",""},1,"VGS","","magnitude",true);
+        bias({"VD [µV]"," ","","μV",""},1,"VDS","","no measured column");
+        bias({"VGS","-51","","mV",""},1,"VGS","-0.051");
+        bias({"Measurement.Bias.VG","V","V"},1,"VGS","","magnitude",true);
+        bias({"Measurement.Bias","VGS"},2,"VGS","","magnitude",true);
+        bias({"FixedVGS","","mV"},1,"VGS","","magnitude",true);
+        bias({"FixedVGS [V]","mV"},1,"VGS","","Conflicting voltage units");
+        bias({"FixedVGS [A]"},1,"VGS","","Unsupported voltage unit");
+        bias({"FixedVGS","","mA"},1,"VGS","","Unsupported voltage unit");
+        bias({"FixedVGS","missing"},1,"VGS","","Invalid voltage magnitude");
+        // The magnitude slot establishes a declaration before trailing cells are read.
+        for (Text alias : {"VG", "V_GS", "FixedVGS", "Measurement.Bias.VG",
+                           "VD", "V_DS", "FixedVDS", "Measurement.Bias.VDS"}) {
+            const Text field = alias.find('G') != Text::npos ? "VGS" : "VDS";
+            for (Text token : {"ID", "VG", "VD", "IG", "IS", "C", "G", "F"}) {
+                bias({alias,"51","V",token},1,field,"","Unsupported voltage unit '"+token+"'");
+                bias({alias,"-5.1e1 mV",token,"mV"},1,field,"","Unsupported voltage unit '"+token+"'");
+            }
+        }
+        for (Text unit : {"μm²", "µm^2", "um2"})
+            bias({"GateArea", "10000", "", unit, ""},1,"area_cm2","0.0001");
+        bias({"Area", "0.0001", "", ""},1,"area_cm2","0.0001");
+        bias({"Area [mm²]", ".01 mm2", "mm^2", ""},1,"area_cm2","0.0001");
+        bias({"Area", "1e-8", "m²", ""},1,"area_cm2","0.0001");
+        bias({"Area", ".01", "mm²", "C"},1,"area_cm2","","Unsupported area unit 'C'");
+        bias({"Area [mm²]", ".01cm2"},1,"area_cm2","","Conflicting area units");
+        bias({"Area_cm2", ".01", "mm²"},1,"area_cm2","","Conflicting area units");
+        bias({"Area [mm²", ".01"},1,"area_cm2","","Unclosed area unit");
+        bias({"FixedVDS","51","mA"},1,"VDS","","mA");
+        bias({"Measurement.Bias","VD [mA]","51","mV"},2,"VDS","","mA");
+        bias({"Measurement.Bias [V]","VD","51 mV"},2,"VDS","","Conflicting");
+        bias({"Measurement.Bias","VG","51mV","V"},2,"VGS","","Conflicting");
+        bias({"Measurement.Bias [mV","VD","51"},2,"VDS","","Unclosed");
+    }
+    // Other scalar setup fields share header discovery, not the bias validator.
+    for (auto tag : {"Measurement.Primary.Start", "VGS_step", "F", "Width", "Area", "Ci"}) {
+        for (Text slot : {"+5.1e1", "NA", ""}) {
+            const auto runs = readMeasurement("cap.csv",Text(tag)+","+slot+",V,C\nIndex,Time,V,Cp [pF]\n0,10,1,4",error);
+            CHECK(error.empty() && runs.size() == 1 && runs[0].get(Role::C) &&
+                  *runs[0].get(Role::C) == Vector<double>{4e-12});
+        }
+    }
+    // Ancillary columns may also name setup metadata. Samples need not start with a number.
+    for (Text prefix : {"Timestamp", "Date/Time", "Measurement Time [s]", "Integration Time",
+                        "Date,Time", "Sample Index", "Elapsed Time [s]"}) {
+        const Text header = prefix+",V,Cp [pF]";
+        const Text sample = prefix == "Date,Time" ? "2026-01-01,10:00,1,4" : "10:00,1,4";
+        for (bool named : {false,true}) {
+            Text data = named ? "SetupTitle,Cap\n" : "";
+            data += "Date/Time,2026-01-01 09:00\nMeasurement.Primary.Start,NA,V,C\n";
+            data += named ? "DataName,"+header+"\nDataValue,"+sample : header+"\n"+sample;
+            const auto runs = readMeasurement("cap.csv",data,error);
+            CHECK(error.empty() && runs.size() == 1 && runs[0].meta.at("timestamp") == "2026-01-01 09:00");
+            CHECK(runs[0].get(Role::C) && *runs[0].get(Role::C) == Vector<double>{4e-12} &&
+                  runs[0].diagnostics.size() == 1 && runs[0].diagnostics.front().find("voltage unit") != Text::npos);
+        }
+    }
+    // Same-sweep area uses canonical cm². Even a one-ULP difference isn't an alias.
+    for (const Cell other : {Cell(.0001),Cell(std::nextafter(.0001,1.)),Cell(Text("NA"))}) {
+        for (bool reverse : {false,true}) {
+            Vector<Cell> a = {"Area [mm²]",.01}, b = {"area_cm2",other,{},"cm^2"};
+            if (reverse) std::swap(a,b);
+            const auto runs = readMeasurement("pair.xlsx",writeWorkbook({{"Setup",{a}},
+                {"List",{b,{"GateArea","10000 µm²"},{"V","Cp"},{1.,2.}}}},error),error);
+            CHECK(error.empty() && runs.size() == 1);
+            if (other == Cell(.0001)) CHECK(runs[0].meta.at("area_cm2") == "0.0001" && runs[0].diagnostics.empty());
+            else CHECK(runs[0].meta.at("area_cm2") == "Conflicting area declarations" && runs[0].diagnostics.size() == 1);
+        }
+    }
+    const auto areas = readMeasurement("packed.csv","SetupTitle,Cap\nArea,NaN\nArea,1\nDataName,V,C\nDataValue,1,2\n"
+        "DataName,V,C\nDataValue,1,2\narea_cm2,2\nDataName,V,C\nDataValue,1,2\nSetupTitle,Next\nDataName,V,C\nDataValue,1,2",error);
+    CHECK(error.empty() && areas.size() == 4 && areas[0].diagnostics.size() == 1 && areas[1].diagnostics == areas[0].diagnostics);
+    CHECK(areas[2].diagnostics.empty() && areas[2].meta.at("area_cm2") == "2" && !areas[3].meta.contains("area_cm2"));
+    // Aliases within one Setup/List pair describe the same hold. A fresh pair is independent.
+    for (double repeat : {.051, std::nextafter(.051,1.)}) for (bool reverse : {false,true}) {
+        Vector<Cell> a = {"Measurement.Bias","VD",51.,"mV"}, b = {"VDS",repeat,"V"};
+        if (reverse) std::swap(a,b);
+        auto runs = readMeasurement("pair.xlsx",writeWorkbook({{"Setup",{a,b}},
+            {"List",{a,{"VG","ID"},{1.,2.}}},{"Setup(2)",{{"VDS",3.}}},
+            {"List(2)",{{"VG","ID"},{1.,2.}}}},error),error);
+        double volts;
+        CHECK(error.empty() && runs.size() == 2 && runs[1].diagnostics.empty() && runs[1].meta.at("VDS") == "3");
+        if (repeat == .051) CHECK(runs[0].meta.at("VDS") == "0.051" && runs[0].diagnostics.empty());
+        else CHECK(!parseNumber(runs[0].meta.at("VDS"),volts) && runs[0].diagnostics.size() == 1);
+    }
+    const auto mapped = readMeasurement("pairs.xlsx",writeWorkbook({{" sEtUp (A) ",{{"Channel.VName","VD [mV]"},
+        {"Measurement.Bias.Source",51.}}},{"liST(a)",{{"VG","ID"},{1.,2.}}}},error),error);
+    CHECK(error.empty() && mapped.size()==1 && mapped[0].name=="liST(a)" && mapped[0].meta.at("VDS")=="0.051");
+    // The malformed hold can appear anywhere among equivalent values. Only that role is poisoned.
+    for (size_t pos : {0,1,2}) {
+        Grid declarations = {{"VG",51.,"mV"},{"FixedVGS",.051}};
+        declarations.insert(declarations.begin()+pos,Vector<Cell>{"Measurement.Bias","GateVoltage"});
+        declarations.push_back({"VD",2.});
+        auto runs = readMeasurement("order.xlsx",writeWorkbook({{"Setup",declarations},
+            {"List",{{"VD","ID"},{1.,2.}}}},error),error);
+        CHECK(error.empty() && runs.size() == 1 && runs[0].diagnostics.size() == 1 &&
+              runs[0].meta.at("VGS") == Sweep::conflictingBias && runs[0].meta.at("VDS") == "2");
+    }
+    const auto ancillary = readMeasurement("notes.csv","SetupTitle,Test\nMeasurement.Bias,Temperature\n"
+        "Comment,VDS\nMeasurement.Bias\nDataName,VG,ID\nDataValue,1,2",error);
+    CHECK(error.empty() && ancillary.size() == 1 && ancillary[0].diagnostics.empty() &&
+          !ancillary[0].meta.contains("VDS") && !ancillary[0].meta.contains("VGS"));
+    const auto scoped = readMeasurement("packed.csv",
+        "SetupTitle,Packed\nVGS,3\nVDS,.051\nFixedVDS,51\nVDS,.051\nDataName,VG,ID\nDataValue,1,2\n"
+        "DataName,VD,ID\nDataValue,.1,2\nVD,7\nDataName,VG,ID\nDataValue,1,2\n"
+        "SetupTitle,Next\nDataName,VG,ID\nDataValue,1,2",error);
+    CHECK(error.empty() && scoped.size() == 4);
+    CHECK(scoped[0].diagnostics.size() == 1 && scoped[0].meta.at("VDS") == Sweep::conflictingBias);
+    CHECK(scoped[1].diagnostics.size() == 1 && !scoped[1].meta.contains("VDS"));
+    CHECK(scoped[2].diagnostics.empty() && scoped[2].meta.at("VDS") == "7" && scoped[2].meta.at("VGS") == "3");
+    CHECK(scoped[3].diagnostics.empty() && !scoped[3].meta.contains("VGS") && !scoped[3].meta.contains("VDS"));
+    // List nominals are positional, not another source of last-row wins.
+    for (bool reverse : {false,true}) {
+        Text lists = reverse ? "Measurement.Bias.Source,200,50 mV\nMeasurement.Bias.Source,200,0.051\n" :
+                               "Measurement.Bias.Source,200,0.051\nMeasurement.Bias.Source,200,50 mV\n";
+        const auto maps = readMeasurement("mapped.csv","SetupTitle,Run\nChannel.VName,VG,VD\n"+lists+
+            "DataName,VG,ID\nDataValue,1,2\nDataName,VG,VD,ID\nDataValue,1,.051,2\n"
+            "Measurement.Bias.Source,200,3\nDataName,VG,ID\nDataValue,1,2",error);
+        CHECK(error.empty() && maps.size() == 3 && maps[0].meta.at("VGS") == "200" &&
+              maps[0].meta.at("VDS") == Sweep::conflictingBias && maps[0].diagnostics.size() == 1);
+        CHECK(!maps[1].meta.contains("VDS") && maps[1].diagnostics.size() == 1 &&
+              maps[2].meta.at("VDS") == "3" && maps[2].meta.contains("VDS_from_channels") && maps[2].diagnostics.empty());
+    }
+    const auto invalidGate = readMeasurement("gate.csv",
+        "SetupTitle,Test\nChannel.VName,VG\nMeasurement.Bias.Source,9\nMeasurement.Bias,VGS,51,mA\n"
+        "DataName,VD,ID\nDataValue,1,2",error);
+    double gate;
+    CHECK(!parseNumber(invalidGate.at(0).meta.at("VGS"),gate) && !invalidGate[0].diagnostics.empty());
+    // A bare voltage unit is also a column name. Keep it when another column
+    // identifies a header, or DataName explicitly requests one.
+    for (auto header : {"V,C", "F,C", "VG,ID", "VD,ID", "VDS,V,ID", "VDS,V [V]", "VD,Info,ID"}) {
+        const auto parsed = readMeasurement("columns.csv",Text(header)+"\n1,2,3",error);
+        CHECK(error.empty() && parsed.size() == 1 && parsed[0].columns.size() >= 2 &&
+              parsed[0].columns[1].values == Vector<double>{std::string_view(header) == "VD,Info,ID" ? 3. : 2.});
+    }
+    CHECK(readMeasurement("dup.csv","VG,V,ID\n1,2,3",error).empty() && error.find("Ambiguous") != Text::npos);
+    const auto explicitPair = readMeasurement("named.csv","SetupTitle,A\nDataName,VDS,V\nDataValue,1,2",error);
+    CHECK(error.empty() && explicitPair.size() == 1 && explicitPair[0].get(Role::VG)->at(0) == 2.);
+    // Without DataName this is also a scalar VD=17 with malformed units.
+    CHECK(readMeasurement("columns.csv","VD,17,ID,V\n3,0,5,2",error).empty() && error.find("No measurement header") != error.npos);
+    const auto numericHeader = readMeasurement("named.csv","SetupTitle,A\nDataName,VD,17,ID,V\nDataValue,3,0,5,2",error);
+    CHECK(error.empty() && numericHeader[0].get(Role::VD)->at(0) == 3. &&
+          numericHeader[0].get(Role::VG)->at(0) == 2. && numericHeader[0].get(Role::ID)->at(0) == 5.);
+    CHECK(channelLengthFromPath("data/2025/run/sample.csv") != 2025);
+    CHECK(channelLengthFromPath("waferA/3/IdVg.csv",true) == 3);
+    CHECK(channelLengthFromPath("waferA/L50/3/IdVg.csv",true) == 50);
+    CHECK(channelLengthFromPath("L_2.5") == 2.5 && channelLengthFromPath("sample-L=1.5.csv") == 1.5);
+
+    const auto precise = std::nextafter(1.0,2.0);
+    px::Vector<Sheet> book = {
+        {"List(2)",{{"vg","abs_id","abs_is"},{1.,precise,-2.},{2.,{},-3.}}},
+        {"Setup(2)",{{"Measurement.Bias.Source",0.5,0.,"0"},{"Channel.VName","vd","vs","vg"}}},
+        {"Another & run",{{"freq_hz","c_f"},{1000.,2e-10}}},
+        {"Broken",{{"Vg","gatev","Id"},{1.,2.,3.}}},
+        {"Notes",{{"Operator notes"},{"Repeated after settling."}}}
+    };
+    CHECK(writeWorkbook({{"X",{{missing}}}},error).empty() && error == "non-finite number");
+    CHECK(writeWorkbook({{"Cell text",{{Text("caf\xe9")}}}},error).empty() && error == "invalid Unicode sequence");
+    CHECK(readMeasurement("latin.csv","SetupTitle,caf\xe9\nDataName,VG,ID\nDataValue,1,2\n",error).empty() &&
+          error == "Line 1: invalid Unicode sequence");
+    auto xlsx = writeWorkbook(book,error);
+    auto roundTrip = readWorkbook(xlsx,error);
+    CHECK(roundTrip.at(0).rows == book[0].rows && roundTrip.at(2).name == "Another & run");
+    const Grid mixed={{Cell{},px::Text{},px::Text("0003.5000"),3.5,Cell{}},{Cell{}},{}};
+    CHECK(readWorkbook(writeWorkbook({{"Cell types",mixed}},error),error).at(0).rows == mixed);
+    auto sheets = readMeasurement("group/10/file.XLSX",xlsx,error);
+    CHECK(sheets.size() == 3 && sheets[0].meta.at("VDS") == "0.5" && !sheets[0].meta.contains("L_um"));
+    CHECK(sheets[0].get(Role::ID)->at(0) == precise && sheets[0].diagnostics.size() == 1);
+    CHECK(sheets[1].get(Role::F)->at(0) == 1000 && sheets[2].diagnostics.at(0).find("Ambiguous") != px::Text::npos);
+
+    // Supply numeric <v> lexemes directly: a workbook writer can round the test inputs.
+    auto decimals = readZip(writeWorkbook({{"List",{}},{"Setup",{}}},error),error);
+    decimals.at("xl/worksheets/sheet1.xml") = "<worksheet><sheetData>"
+        "<row><c t='str'><v>VGS_step</v></c><c><v>-5.100000000000001E+4</v></c><c t='str'><v>μV</v></c></row>"
+        "<row><c t='str'><v>VG [mV]</v></c><c t='str'><v>ID</v></c></row>"
+        "<row><c><v>51.00000000000001</v></c><c><f>1+1</f><v>2</v></c></row></sheetData></worksheet>";
+    decimals.at("xl/worksheets/sheet2.xml") = "<worksheet><sheetData>"
+        "<row><c t='str'><v>Measurement.Primary.Start [V]</v></c><c t='n'><v>0.05100000000000001</v></c></row>"
+        "<row><c t='str'><v>Measurement.Primary.Stop</v></c><c><v>51.00000000000001</v></c><c t='str'><v>mV</v></c></row>"
+        "<row><c t='str'><v>Measurement.Bias</v></c><c t='str'><v>VDS</v></c><c><v>+51.00000000000001</v></c><c t='str'><v>mV</v></c></row>"
+        "<row><c t='str'><v>FixedVGS [mV]</v></c><c><v>51.000000000000004</v></c></row></sheetData></worksheet>";
+    // Omitted C: a numeric value stored in D is not the missing magnitude.
+    auto sparse = decimals;
+    sparse.at("xl/worksheets/sheet2.xml") = "<worksheet><sheetData>"
+        "<row><c t='str'><v>Measurement.Bias</v></c><c t='str'><v>VD</v></c><c r='D1'><v>51</v></c></row>"
+        "</sheetData></worksheet>";
+    auto sparseSweep = readMeasurement("sparse.xlsx",writeZip(sparse,error),error);
+    CHECK(error.empty() && sparseSweep.size() == 1 && sparseSweep[0].diagnostics.size() == 1 &&
+          sparseSweep[0].meta.at("VDS").find("Invalid voltage magnitude") != Text::npos);
+    auto decimalBook = writeZip(decimals,error);
+    auto decimalSweep = readMeasurement("endpoints.xlsx",decimalBook,error);
+    CHECK(error.empty() && decimalSweep.size() == 1);
+    const auto& meta = decimalSweep.at(0).meta;
+    const double held = 0.05100000000000001;
+    for (auto field : {"primary_start","primary_stop","VDS"}) CHECK(meta.at(field) == number(held));
+    CHECK(meta.at("VGS_step") == number(-held));
+    CHECK(meta.at("VGS") == number(std::nextafter(held,0.)));
+    CHECK(decimalSweep[0].get(Role::VG)->at(0) == held && decimalSweep[0].get(Role::ID)->at(0) == 2.);
+    CHECK(std::get<double>(readWorkbook(decimalBook,error).at(1).rows.at(1).at(1)) == 51.00000000000001);
+
+    for (auto header : {"ID [A/µm]", "VG", "DrainI_1mV"}) {
+        auto bytes = writeWorkbook({{"Notes",{{"VG",header},{1.,2.}}}},error);
+        auto rejected = readMeasurement("run.xlsx",bytes,error);
+        CHECK(error.empty() && rejected.size() == 1 && !rejected[0].diagnostics.empty());
+        if (std::string_view(header) == "ID [A/µm]") CHECK(std::isnan(rejected[0].get(Role::ID)->front()));
+        else CHECK(rejected[0].columns.empty());
+    }
+
+    // Workbook relationship IDs and physical sheet names need not follow each other.
+    files = readZip(xlsx,error);
+    auto& rel = files.at("xl/_rels/workbook.xml.rels");
+    std::string relationships(rel.data(),rel.size());
+    auto sheetTarget = relationships.find("worksheets/sheet1.xml");
+    auto closing = relationships.find("</Relationships>");
+    CHECK(sheetTarget < closing && closing != relationships.npos);
+    relationships.insert(closing,"<Relationship Id='labels' Type='http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings' Target='sharedStrings.xml'/>");
+    relationships.replace(sheetTarget,21,"/xl/worksheets/nonsequential.xml");
+    rel = relationships;
+    files.emplace("xl/sharedStrings.xml","<sst><si><r><t>V</t></r><r><t>&#x67;</t></r></si><si><t>ID</t></si></sst>");
+    files.emplace("xl/worksheets/nonsequential.xml",
+        "<worksheet><sheetData><row r='2'><c r='C2' t='s'><v>0</v></c><c r='D2' t='s'><v>1</v></c></row>"
+        "<row r='3'><c r='C3'><v>8</v></c><c r='D3'><v>1e-9</v></c></row></sheetData></worksheet>");
+    sheets = readMeasurement("test.xlsx",writeZip(files,error),error);
+    CHECK(sheets[0].get(Role::VG)->at(0) == 8 && sheets[0].get(Role::ID)->at(0) == 1e-9);
+    for (auto bad : {"<row><c><row/></c></row>", "<row r='bad'/>", "<row><c r='A1' t='s'><v>2</v></c></row>"}) {
+        files.at("xl/worksheets/nonsequential.xml") = bad;
+        const auto malformed = writeZip(files,error);
+        CHECK(readWorkbook(malformed,error).empty() && error == "Malformed workbook XML");
+    }
+}

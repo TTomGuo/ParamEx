@@ -1,0 +1,222 @@
+"""Windows desktop regression. Run with Python 3 and the path to ParamEx.exe."""
+import ctypes as C
+from ctypes import wintypes as W
+import json
+import os
+from pathlib import Path
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+
+u = C.WinDLL('user32', use_last_error=True)
+k = C.WinDLL('kernel32', use_last_error=True)
+
+
+def api(dll, name, result, *args):
+    fn = getattr(dll, name)
+    fn.restype, fn.argtypes = result, args
+    return fn
+
+
+H, U, B = W.HWND, W.UINT, W.BOOL
+post = api(u, 'PostMessageW', B, H, U, W.WPARAM, W.LPARAM)
+send = api(u, 'SendMessageTimeoutW', W.LPARAM, H, U, W.WPARAM, W.LPARAM, U, U, C.c_void_p)
+find = api(u, 'FindWindowExW', H, H, H, W.LPCWSTR, W.LPCWSTR)
+owner = api(u, 'GetWindowThreadProcessId', U, H, C.POINTER(U))
+text = api(u, 'GetWindowTextW', C.c_int, H, W.LPWSTR, C.c_int)
+visible = api(u, 'IsWindowVisible', B, H)
+dpi = api(u, 'GetDpiForWindow', U, H)
+rect = api(u, 'GetClientRect', B, H, C.POINTER(W.RECT))
+window_rect = api(u, 'GetWindowRect', B, H, C.POINTER(W.RECT))
+position = api(u, 'SetWindowPos', B, H, H, C.c_int, C.c_int, C.c_int, C.c_int, U)
+api(u, 'SetProcessDpiAwarenessContext', B, C.c_void_p)(-4)
+
+
+def wait(check, label):
+    until = time.monotonic() + 8
+    while time.monotonic() < until:
+        if value := check():
+            return value
+        time.sleep(.025)
+    raise AssertionError(label)
+
+
+def window(pid, cls):
+    h = None
+    while h := find(None, h, cls, None):
+        p = U()
+        owner(h, C.byref(p))
+        if p.value == pid and visible(h):
+            return h
+
+
+def title(h):
+    buf = C.create_unicode_buffer(1024)
+    text(h, buf, len(buf))
+    return buf.value
+
+
+def click(h, x, y):
+    scale = dpi(h) / 96
+    pt = round(x * scale) | (round(y * scale) << 16)
+    assert post(h, 0x201, 1, pt) and post(h, 0x202, 0, pt)
+
+
+def pick_path(dialog, path):
+    descendants = C.WINFUNCTYPE(B, H, W.LPARAM)
+    fields = []
+
+    @descendants
+    def collect(widget, _):
+        name = C.create_unicode_buffer(64)
+        u.GetClassNameW(H(widget), name, len(name))
+        if name.value == 'Edit' and visible(widget) and u.GetDlgCtrlID(H(widget)) in (1001, 1148, 1152):
+            fields.append(widget)
+        return True
+
+    api(u, 'EnumChildWindows', B, H, descendants, W.LPARAM)(dialog, collect, 0)
+    filename = C.create_unicode_buffer(str(path))
+    assert fields and send(fields[0], 0xC, 0, C.addressof(filename), 2, 1000, None)
+    assert post(dialog, 0x111, 1, 0)
+    wait(lambda: not visible(dialog), 'picker did not accept filename')
+
+
+def drop(h, path):
+    payload = struct.pack('<IiiII', 20, 0, 0, 0, 1) + (str(path) + '\0\0').encode('utf-16-le')
+    block = api(k, 'GlobalAlloc', H, U, C.c_size_t)(0x42, len(payload))
+    ptr = api(k, 'GlobalLock', C.c_void_p, H)(block)
+    assert ptr
+    C.memmove(ptr, payload, len(payload))
+    api(k, 'GlobalUnlock', B, H)(block)
+    assert post(h, 0x233, block, 0)
+
+
+def exercise(root, binary):
+    exe = root / 'ParamEx.exe'
+    shutil.copyfile(binary, exe)
+    csv = root / 'Transfer.csv'
+    csv.write_text('VG,ID\n0,1e-10\n1,2e-9\n2,4e-8\n3,8e-7\n')
+    device = {'name': 'D', 'geometry': {'widthUm': 200}, 'files': [{'path': csv.name}]}
+    first = root / 'first.paramex'
+    first.write_text(json.dumps({'version': 2, 'cohorts': [{'name': 'C', 'substrates': [
+        {'name': 'S', 'devices': [device]}]}]}))
+    second = root / 'second.paramex'
+    shutil.copyfile(first, second)
+    bad = root / 'invalid.paramex'
+    bad.write_text('{incomplete')
+    env = dict(os.environ, LOCALAPPDATA=str(root / 'local'), APPDATA=str(root / 'profile'))
+    child = subprocess.Popen([exe, '--portable', first], cwd=root, env=env)
+    try:
+        h = wait(lambda: window(child.pid, 'ParamEx.Studio'), 'private Studio')
+        def named(path, dirty=False):
+            wait(lambda: path.name in title(h) and ('*' in title(h)) == dirty, f'title: {path.name}, dirty={dirty}')
+        named(first)
+        r, c = W.RECT(), W.RECT()
+        assert window_rect(h, C.byref(r)) and rect(h, C.byref(c))
+        scale = dpi(h) / 96
+        assert position(h, None, 0, 0, round(1024*scale)+r.right-r.left-c.right,
+                        round(680*scale)+r.bottom-r.top-c.bottom, 0x16)
+
+        def width(value=None):
+            def open_editor():
+                e = find(h, None, 'Edit', None)
+                if not e:
+                    click(h, 63, 579)  # The worker may still have the workspace read-only.
+                return e
+            e = wait(open_editor, 'geometry editor')
+            buf = C.create_unicode_buffer(256)
+            assert send(e, 0xD, len(buf), C.addressof(buf), 2, 1000, None)
+            if value is not None:
+                new = C.create_unicode_buffer(str(value))
+                assert send(e, 0xC, 0, C.addressof(new), 2, 1000, None)
+            assert post(e, 0x100, 13 if value is not None else 27, 1)
+            wait(lambda: not find(h, None, 'Edit', None), 'editor dismissed')
+            return float(buf.value)
+
+        def answer(button, close_while_saving=False):
+            dlg = wait(lambda: window(child.pid, '#32770'), 'decision dialog')
+            assert post(dlg, 0x111, button, 0)
+            if close_while_saving:
+                assert post(h, 0x10, 0, 0)
+            wait(lambda: not visible(dlg), 'dialog dismissed')
+
+        # Opening even a noncanonical saved document is clean. No prompt.
+        drop(h, second)
+        named(second)
+        assert width(321.5) == 200
+        named(second, True)
+        assert width(200) == 321.5
+        named(second)
+        assert width(321.5) == 200
+        named(second, True)
+        print('PASS: edited width marks the saved session; restoring the original width clears the mark')
+        drop(h, bad)
+        assert width() == 321.5
+        named(second, True)
+        # The actual Open picker uses the same replacement gate as drop.
+        unsupported = root / 'future.paramex'
+        unsupported.write_text('{"version":99,"cohorts":[]}')
+        click(h, 812, 23)
+        click(h, 825, 57)
+        dlg = wait(lambda: window(child.pid, '#32770'), 'Open picker')
+        pick_path(dlg, unsupported)
+        assert width() == 321.5
+        named(second, True)
+        print('PASS: malformed drop and unsupported Open preserve second.paramex and W=321.5')
+        # Cancel each destructive command, including validated replacement.
+        for request in (lambda: click(h, 211, 67), lambda: post(h, 0x10, 0, 0), lambda: drop(h, first)):
+            request()
+            answer(2)
+            named(second, True)
+            assert width() == 321.5
+        print('PASS: Cancel vetoes Clear, Close and validated replacement')
+        # The existing document is locked against replacement: a failed save must veto Clear.
+        with second.open('rb'):
+            click(h, 211, 67)
+            answer(6, close_while_saving=True)
+            assert width() == 321.5
+        named(second, True)
+        print('PASS: failed locked-file Save vetoes Clear and a concurrent Close')
+        drop(h, first)
+        answer(6)
+        named(first)
+        assert json.loads(second.read_text())['cohorts'][0]['substrates'][0]['devices'][0]['geometry']['widthUm'] == 321.5
+        print('PASS: save-then-replace writes W=321.5 to second.paramex before opening first.paramex')
+        # Start an append and request Close before the worker completes.
+        more = root / 'extra.csv'
+        shutil.copyfile(csv, more)
+        drop(h, more)
+        assert post(h, 0x10, 0, 0)
+        named(first, True)
+        if window(child.pid, '#32770'):
+            answer(2)
+        click(h, 211, 67)
+        answer(7)
+        wait(lambda: title(h) == 'ParamEx · Studio', 'discard applied Clear')
+        print('PASS: Close during append does not lose the import; Discard then clears it')
+        # A new import has no save destination. Cancelling its Save picker vetoes Close.
+        drop(h, csv)
+        wait(lambda: '*' in title(h), 'new import is unsaved')
+        assert post(h, 0x10, 0, 0)
+        answer(6)
+        answer(2)
+        assert '*' in title(h) and child.poll() is None
+        drop(h, second)
+        answer(7)
+        named(second)
+        assert width() == 321.5
+        assert post(h, 0x10, 0, 0) and child.wait(timeout=5) == 0
+        print('PASS: cancelled Save picker keeps unsaved import; Discard replaces; clean Close exits 0')
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait(timeout=5)
+
+
+if __name__ == '__main__':
+    with tempfile.TemporaryDirectory(prefix='ParamEx lifecycle ') as directory:
+        exercise(Path(directory), Path(sys.argv[1]).resolve())
+    print('PASS: native session lifecycle')

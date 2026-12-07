@@ -1,0 +1,33 @@
+#pragma once
+#include "physics/analysis.h"
+#include "io/workbook.h"
+#include <optional>
+
+namespace px {
+struct Result {
+    Text cohort, substrate, device, family, source, sweep, condition;
+    Analysis analysis;
+    double lengthUm = missing; // Effective channel length of this raw TLM input.
+    std::optional<Geometry> fitGeometry{}; // Resolved inputs of this sweep, shared by the solver and Studio.
+    bool sweepNameVerified = true;
+    bool contributesLotCi = false; // Accepted by this extraction's automatic or pinned lot selection.
+    bool inTlmGroup(std::string_view lot, std::string_view sub) const {
+        return family == "TLM" && !source.empty() && cohort == lot && substrate == sub;
+    }
+    const Text& conditionFor(std::string_view branch) const;
+    const Text& conditionFor(const Metric& m) const {
+        return m.tlmGate == Text::npos ? condition : analysis.tlmGates[m.tlmGate].condition;
+    }
+};
+struct DeviceAverage {
+    const Result* result;
+    const Metric* metric;
+    double value;
+    std::string_view condition;
+};
+// Sorted by family, condition, branch, metric, cohort, substrate, device.
+Vector<DeviceAverage> deviceAverages(std::span<const Result> results);
+// The Results and Diagnostics sheets retain source identity. Summary counts physical devices.
+Vector<Sheet> resultTables(std::span<const Result> results);
+Text writeCsv(const Grid& rows, Text& error);
+}
