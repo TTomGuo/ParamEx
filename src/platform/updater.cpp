@@ -10,9 +10,11 @@
 
 namespace px {
 namespace {
-constexpr Str latest = "https://api.github.com/repos/TTomGuo/ParamEx/releases/latest";
+constexpr Str webLatest = "https://github.com/TTomGuo/ParamEx/releases/latest";
+constexpr Str apiLatest = "https://api.github.com/repos/TTomGuo/ParamEx/releases/latest";
 constexpr Str downloads = "https://github.com/TTomGuo/ParamEx/releases/download/";
-constexpr size_t metadataCap = 256 * 1024, binaryCap = 16 * 1024 * 1024;
+constexpr Str sumsName = "SHA256SUMS.txt", fallback = "ParamEx-windows-x64.exe";
+constexpr size_t metadataCap = 256 * 1024, checksumCap = 65536, binaryCap = 16 * 1024 * 1024;
 
 struct InternetHandle {
     HINTERNET h;
@@ -37,27 +39,28 @@ void CALLBACK notify(HINTERNET, DWORD_PTR context, DWORD status, void*, DWORD le
     }
 }
 
-bool httpsGet(Str url, size_t cap, HANDLE cancel, Text& bytes) {
-    const bool metadata = url == latest;
-    if (!metadata && !url.starts_with(downloads)) return false;
+UpdateFetchResult httpsGet(Str url, size_t cap, HANDLE cancel, Text& bytes) {
+    using enum UpdateFetchResult;
+    const bool api = url == apiLatest, web = url == webLatest;
+    if (!api && !web && !url.starts_with(downloads)) return Invalid;
     const auto deadline = GetTickCount64() + 60000;
     Text error;
     auto userAgent = wideText(Text("ParamEx/").append(appVersion), error);
     auto path = wideText(url.substr(url.find('/', 8)), error);
-    if (!error.empty()) return false;
+    if (!error.empty()) return Invalid;
     InternetHandle session{WinHttpOpen(userAgent.data(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, nullptr,
                                        nullptr, WINHTTP_FLAG_ASYNC)};
-    if (!session.h || !WinHttpSetTimeouts(session.h, 10000, 10000, 10000, 10000)) return false;
-    InternetHandle connection{WinHttpConnect(session.h, metadata ? L"api.github.com" : L"github.com",
+    if (!session.h || !WinHttpSetTimeouts(session.h, 10000, 10000, 10000, 10000)) return Unavailable;
+    InternetHandle connection{WinHttpConnect(session.h, api ? L"api.github.com" : L"github.com",
                                              INTERNET_DEFAULT_HTTPS_PORT, 0)};
-    if (!connection.h) return false;
+    if (!connection.h) return Unavailable;
     InternetHandle request{WinHttpOpenRequest(connection.h, L"GET", path.data(), nullptr, nullptr,
                                               nullptr, WINHTTP_FLAG_SECURE)};
     auto h = request.h;
     DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
     DWORD off = WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_AUTHENTICATION;
     if (!h || !WinHttpSetOption(h, WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof(policy)) ||
-        !WinHttpSetOption(h, WINHTTP_OPTION_DISABLE_FEATURE, &off, sizeof(off))) return false;
+        !WinHttpSetOption(h, WINHTTP_OPTION_DISABLE_FEATURE, &off, sizeof(off))) return Unavailable;
     auto r = new Response;
     DWORD_PTR context = reinterpret_cast<DWORD_PTR>(r);
     constexpr DWORD signals = WINHTTP_CALLBACK_FLAG_HANDLES | WINHTTP_CALLBACK_FLAG_SENDREQUEST_COMPLETE |
@@ -65,7 +68,7 @@ bool httpsGet(Str url, size_t cap, HANDLE cancel, Text& bytes) {
     if (!r->ready || !WinHttpSetOption(h, WINHTTP_OPTION_CONTEXT_VALUE, &context, sizeof(context)) ||
         WinHttpSetStatusCallback(h, notify, signals, 0) == WINHTTP_INVALID_STATUS_CALLBACK) {
         delete r;
-        return false;
+        return Unavailable;
     }
     auto completed = [&](BOOL started, DWORD status) {
         if (!started && GetLastError() != ERROR_IO_PENDING) return false;
@@ -76,23 +79,34 @@ bool httpsGet(Str url, size_t cap, HANDLE cancel, Text& bytes) {
         return WaitForMultipleObjects(cancel ? 2 : 1, cancel ? events : events + 1, FALSE, timeout) ==
                    WAIT_OBJECT_0 + (cancel ? 1u : 0u) && r->status == status;
     };
-    auto headers = metadata ? L"Accept: application/vnd.github+json" : L"";
+    auto headers = api ? L"Accept: application/vnd.github+json" : web ? L"Accept: application/json" : L"";
     if (!completed(WinHttpSendRequest(h, headers, DWORD(-1), nullptr, 0, 0, context), WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE) ||
-        !completed(WinHttpReceiveResponse(h, nullptr), WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE)) return false;
+        !completed(WinHttpReceiveResponse(h, nullptr), WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE)) return Unavailable;
     DWORD status{}, n = sizeof(status);
     if (!WinHttpQueryHeaders(h, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, nullptr, &status,
-                             &n, nullptr) || status != 200) return false;
+                             &n, nullptr) || status != 200) return Unavailable;
     do {
         if (!completed(WinHttpReadData(h, r->buffer, sizeof(r->buffer), nullptr), WINHTTP_CALLBACK_STATUS_READ_COMPLETE) ||
-            r->count > cap - bytes.size()) return false;
+            r->count > cap - bytes.size()) return Invalid;
         bytes.append(Str(r->buffer, r->count));
     } while (r->count);
-    return true;
+    return Ok;
 }
 
 Str field(const Json& object, Str key) {
     auto p = object.find(key);
     return p && p->kind == Json::String ? Str(p->text) : Str();
+}
+
+bool releaseFlags(const Json& release, bool required, bool& stable) {
+    stable = true;
+    for (auto key : {"draft", "prerelease"}) {
+        const auto flag = release.find(key);
+        if (!flag && !required) continue;
+        if (!flag || (flag->kind != Json::False && flag->kind != Json::True)) return false;
+        if (flag->kind == Json::True) stable = false;
+    }
+    return true;
 }
 
 // Distinguish a missing preferred asset from an ambiguous or untrusted asset.
@@ -105,19 +119,41 @@ bool findAsset(const Json& assets, Str name, const Text& prefix, const Json*& fo
     return true;
 }
 
-Str checksum(Str lines, Str name) {
-    Str digest;
+const Json* selectApiAsset(const Json* assets, const Text& prefix, Str& name) {
+    const Json* asset = nullptr;
+    if (!assets || assets->kind != Json::Array || !findAsset(*assets, name, prefix, asset)) return nullptr;
+    if (!asset) {
+        name = fallback;
+        if (!findAsset(*assets, name, prefix, asset)) return nullptr;
+    }
+    return asset;
+}
+
+bool validDigest(Str digest) {
+    return digest.size() == 64 && digest.find_first_not_of("0123456789abcdefABCDEF") == Str::npos;
+}
+
+// A missing entry leaves digest empty; a malformed or repeated entry fails.
+bool checksum(Str lines, Str name, Str& digest) {
+    digest = {};
     while (!lines.empty()) {
         auto end = lines.find('\n');
         auto line = lines.substr(0, end);
         lines.remove_prefix(end == Str::npos ? lines.size() : end + 1);
         if (line.ends_with('\r')) line.remove_suffix(1);
-        if (line.size() < 66 || line[64] != ' ' || (line[65] != ' ' && line[65] != '*') ||
-            line.substr(66) != name) continue;
-        if (!digest.empty()) return {};
+        // Find the filename even if the digest length or separator is wrong.
+        auto sep = line.find_first_of(" \t");
+        auto file = sep == Str::npos ? 0 : line.find_first_not_of(" \t", sep);
+        if (file == Str::npos) continue;
+        auto filename = line.substr(file);
+        if (filename.starts_with('*')) filename.remove_prefix(1);
+        if (filename != name) continue;
+        if (!digest.empty() || line.size() < 66 || line[64] != ' ' ||
+            (line[65] != ' ' && line[65] != '*') || line.substr(66) != name ||
+            !validDigest(line.substr(0, 64))) return false;
         digest = line.substr(0, 64);
     }
-    return digest;
+    return true;
 }
 
 struct InstallLock {
@@ -286,51 +322,76 @@ void cleanupUpdate(const Text& target) {
 
 UpdateResult checkUpdate(const Text& target, HANDLE cancel, Text& version, Str current, UpdateFetch fetch) {
     using enum UpdateResult;
+    using enum UpdateFetchResult;
     version.clear();
     if (!fetch) fetch = httpsGet;
     auto get = [&](Str url, size_t cap, Text& out) {
-        return !cancelled(cancel) && fetch(url, cap, cancel, out) && out.size() <= cap && !cancelled(cancel);
+        if (cancelled(cancel)) return Invalid;
+        out.clear();
+        auto result = fetch(url, cap, cancel, out);
+        return out.size() > cap || cancelled(cancel) ? Invalid : result;
     };
     Text bytes, error;
-    if (!get(latest, metadataCap, bytes)) return Failed;
+    auto web = get(webLatest, metadataCap, bytes);
+    if (web == Invalid || (web == Unavailable && get(apiLatest, metadataCap, bytes) != Ok)) return Failed;
     auto release = parseJson(bytes, error);
-    auto draft = release.find("draft"), pre = release.find("prerelease");
-    if (!error.empty() || !draft || !pre) return Failed;
-    if (draft->kind == Json::True || pre->kind == Json::True) return Current;
-    if (draft->kind != Json::False || pre->kind != Json::False) return Failed;
+    bool stable;
+    if (!error.empty() || !releaseFlags(release, web != Ok, stable)) return Failed;
+    if (!stable) return Current;
     auto tag = field(release, "tag_name"), remote = tag;
     if (remote.starts_with('v') || remote.starts_with('V')) remote.remove_prefix(1);
     if (!validSemVer(remote)) return Failed;
     if (compareSemVer(remote, current) <= 0) return Current;
-    auto assets = release.find("assets");
-    if (!assets || assets->kind != Json::Array) return Failed;
-    auto prefix = Text(downloads).append(tag) + "/";
-    Text name = Text("ParamEx-").append(tag) + "-windows-x64.exe";
+
+    const auto prefix = Text(downloads).append(tag) + "/";
+    const auto primary = Text("ParamEx-").append(tag) + "-windows-x64.exe";
+    Str name = primary, expected;
+    const Json* assets = nullptr;
     const Json* asset = nullptr;
-    if (!findAsset(*assets, name, prefix, asset)) return Failed;
-    if (!asset) {
-        name = "ParamEx-windows-x64.exe";
-        if (!findAsset(*assets, name, prefix, asset) || !asset) return Failed;
+    if (web != Ok) {
+        assets = release.find("assets");
+        if (!(asset = selectApiAsset(assets, prefix, name))) return Failed;
     }
     InstallLock lock(target);
     if (lock.h == INVALID_HANDLE_VALUE) return NotWritable;
     Stage stage(lock.staged.data());
     if (stage.h == INVALID_HANDLE_VALUE) return NotWritable;
-    Str expected;
+    const auto manifestUrl = Text(prefix).append(sumsName);
     Text manifest;
-    if (asset->find("digest")) {
-        expected = field(*asset, "digest");
-        if (!expected.starts_with("sha256:")) return Failed;
-        expected.remove_prefix(7);
-    } else {
-        const Json* sums = nullptr;
-        if (!findAsset(*assets, "SHA256SUMS.txt", prefix, sums) || !sums ||
-            !get(field(*sums, "browser_download_url"), 65536, manifest)) return Failed;
-        expected = checksum(manifest, name);
+    Json legacy;
+    if (web == Ok) {
+        auto sums = get(manifestUrl, checksumCap, manifest);
+        if (sums == Ok) {
+            Str generic;
+            if (!checksum(manifest, primary, expected) || !checksum(manifest, fallback, generic)) return Failed;
+            if (expected.empty()) {
+                name = fallback;
+                expected = generic;
+            }
+        } else if (sums == Unavailable) {
+            // The web feed and REST may disagree during publication of a release.
+            if (get(apiLatest, metadataCap, bytes) != Ok) return Failed;
+            legacy = parseJson(bytes, error);
+            if (!error.empty() || !releaseFlags(legacy, true, stable) || !stable || field(legacy, "tag_name") != tag)
+                return Failed;
+            assets = legacy.find("assets");
+            if (!(asset = selectApiAsset(assets, prefix, name))) return Failed;
+        } else return Failed; // Never downgrade a broken HTTP 200 manifest to REST.
     }
-    if (expected.size() != 64 || expected.find_first_not_of("0123456789abcdefABCDEF") != Str::npos) return Failed;
-    bytes.clear();
-    if (!get(field(*asset, "browser_download_url"), binaryCap, bytes) || bytes.size() < 65536 ||
+
+    if (asset) {
+        if (asset->find("digest")) {
+            expected = field(*asset, "digest");
+            if (!expected.starts_with("sha256:")) return Failed;
+            expected.remove_prefix(7);
+        } else {
+            const Json* sums = nullptr;
+            if (!findAsset(*assets, sumsName, prefix, sums) || !sums ||
+                get(manifestUrl, checksumCap, manifest) != Ok || !checksum(manifest, name, expected)) return Failed;
+        }
+    }
+    if (!validDigest(expected)) return Failed;
+    if (get(Text(prefix).append(name), binaryCap, bytes) != Ok || bytes.size() < 65536 ||
         !bytes.starts_with("MZ")) return Failed;
     auto actual = sha256(bytes, error);
     if (!error.empty() || _strnicmp(actual.c_str(), expected.data(), 64) ||

@@ -45,6 +45,7 @@ jobs:
           $size = (Get-Item -LiteralPath $env:ASSET).Length
           $kib = ([decimal]$size / 1024).ToString([Globalization.CultureInfo]::InvariantCulture)
           $sha = (Get-FileHash -LiteralPath $env:ASSET -Algorithm SHA256).Hash.ToLowerInvariant()
+          [IO.File]::WriteAllText((Join-Path $PWD 'SHA256SUMS.txt'), "$sha  $env:ASSET`n", [Text.Encoding]::ASCII)
           "size=$size", "kib=$kib", "sha=$sha" >> $env:GITHUB_OUTPUT
       - uses: actions/attest-build-provenance@v2
         with:
@@ -93,10 +94,10 @@ jobs:
           $title = "ParamEx $env:VERSION"
           gh release view $env:TAG --json tagName 2>$null | Out-Null
           if ($LASTEXITCODE -eq 0) {
-            gh release upload $env:TAG $env:ASSET --clobber
-            if ($LASTEXITCODE) { throw "Cannot upload asset for $env:TAG" }
+            gh release upload $env:TAG $env:ASSET SHA256SUMS.txt --clobber
+            if ($LASTEXITCODE) { throw "Cannot upload assets for $env:TAG" }
             gh release edit $env:TAG --title $title --notes-file $notesPath --draft=false --prerelease=false
           } else {
-            gh release create $env:TAG $env:ASSET --title $title --notes-file $notesPath @createRef
+            gh release create $env:TAG $env:ASSET SHA256SUMS.txt --title $title --notes-file $notesPath @createRef
           }
           if ($LASTEXITCODE) { throw "Cannot publish release $env:TAG" }
