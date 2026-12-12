@@ -1,4 +1,5 @@
 #include "studio_impl.h"
+#include "core/utf.h"
 #include "platform/files.h"
 
 namespace px {
@@ -21,8 +22,9 @@ Text diagnostic(const Result& r, Str branch) {
         auto text = diagnosticText(raw);
         return r.sweep.empty() ? text : r.sweep + " · " + text;
     };
-    if (r.family == "TLM" && r.conditionFor(branch) == "Mixed VDS") {
-        if (const auto* fit = findMetric(r,"Rsh",branch)) return describe(fit->reason);
+    if (r.family == "TLM") {
+        if (const auto* fit = findMetric(r, "Rsh", branch); fit && fit->status == "Err")
+            return describe(fit->reason);
     }
     if (!r.analysis.diagnostics.empty()) return describe(r.analysis.diagnostics.front());
     for (const auto& m : r.analysis.metrics)
@@ -39,8 +41,7 @@ size_t fitLine(DirectWriteMeasurer& measure, Str text, float width, float size) 
     if (fits(hi)) return hi;
     while (lo < hi) {
         const auto mid = lo + (hi - lo + 1) / 2;
-        auto end = mid;
-        while (end < text.size() && (static_cast<unsigned char>(text[end]) & 0xc0) == 0x80) ++end;
+        const auto end = utf8Ceil(text, mid);
         if (fits(end))
             lo = end;
         else
@@ -60,7 +61,8 @@ Geometry geometryAt(const Workspace& w, size_t row) {
     for (size_t k = 0; k < w.results.size(); ++k) {
         auto* d = memberDevice(w, k, w.results[row]);
         if (!d) continue;
-        auto member = w.results[k].fitGeometry.value_or(inheritGeometry(c->geometry, d->geometry));
+        const auto& fit = w.results[k].fitGeometry;
+        auto member = fit ? *fit : inheritGeometry(c->geometry, d->geometry);
         if (first)
             g = member;
         else {
@@ -122,13 +124,12 @@ double fieldValue(const Geometry& g, const Parameter& p, double gate, double fal
 }
 } // namespace
 Text ui::middle(DirectWriteMeasurer& measure, Str name, float width, float size, bool bold) {
-    auto fits = [&](Str text) { return measure.layout(text, size, bold).advance <= width; };
+    auto fits = [&](Str text) { return measure.advance(text, size, bold) <= width; };
     if (fits(name)) return Text(name);
     if (!fits("…")) return {};
     auto shorten = [&](size_t keep) {
-        size_t left = (keep + 1) / 2, right = name.size() - keep / 2;
-        while (left && (static_cast<unsigned char>(name[left]) & 0xc0) == 0x80) --left;
-        while (right < name.size() && (static_cast<unsigned char>(name[right]) & 0xc0) == 0x80) ++right;
+        const auto left = utf8Floor(name, (keep + 1) / 2);
+        const auto right = utf8Ceil(name, name.size() - keep / 2);
         return Text(name.substr(0, left)).append("…").append(name.substr(right));
     };
     size_t low = 0, high = name.size() - 1;
@@ -218,7 +219,7 @@ void Studio::Impl::lists(Workspace& w) {
         for (const auto& step : r.analysis.tlmGates) branches.push_back(step.branch);
     } else {
         Str key = r.family == "Transfer" ? "Id" : "Output";
-        for (const auto& c : r.analysis.curves) if (c.key == key) branches.push_back(c.branch);
+        for (const auto& c : curvesFor(r, key)) branches.push_back(c.branch);
     }
     if (gate >= branches.size()) gate = 0;
     if (branchIndex >= branches.size()) branchIndex = 0;
@@ -227,23 +228,37 @@ void Studio::Impl::lists(Workspace& w) {
 void Studio::Impl::rail(Workspace& w) {
     const auto r = s.layout.rail;
     if (!r.w) return;
-    box(r, bg);
-    const float x = 8, ww = r.w - 16;
-    // The rail includes rejected entries; the import notice alone counts loaded files.
-    const R open = itemRect(r, {60, 6, 60, 26}, true);
-    centerText({14, open.y, open.x - 20, open.h}, (s.tlm ? "TLM · " : "I–V · ") +
-          std::to_string(s.tlm ? tlmCount : ivCount), {12, muted, true});
+    constexpr float railPad = 10, actionsY = 94, actionH = 26, listGap = 10;
+    constexpr float actionInset = 2, actionGap = 6, clearW = 68;
+    const float x = railPad, ww = r.w - 2 * railPad;
+    const R clear{x + ww - actionInset - clearW, actionsY, clearW, actionH};
+    const R open{x + actionInset, actionsY, clear.x - actionGap - (x + actionInset), actionH};
     compactButton(open, "Open", Act::open, 0, Chevron::down);
     if (menu == Act::open) menuBox = open;
-    compactButton(itemRect(r, {8, 6, 46, 26}, true), "Clear", w.hasDocument() ? Act::clear : Act::none);
-    const float top = r.y + 44, rowH = 34;
-    Text notice = s.message;
-    if (notice.empty() && s.selected < w.results.size()) {
+    compactButton(clear, "Clear", w.hasDocument() ? Act::clear : Act::none);
+    const float top = actionsY + actionH + listGap, rowH = s.tlm ? 40.f : 44.f;
+    float bottom = r.y + r.h - Tokens::gap;
+    railNotice.box = {};
+    if (s.selected < w.results.size()) {
         const auto& data = w.results[s.selected];
-        if (!data.analysis.curves.empty()) notice = diagnostic(data, branches.empty() ? Str{} : branches[data.family == "Transfer" ? branchIndex : gate]);
+        const Str br = branches.empty() ? Str{} : branches[data.family == "Transfer" ? branchIndex : gate];
+        Text problem = diagnostic(data, br);
+        if (data.family == "TLM" && data.source.empty() && problem.empty()) {
+            for (const auto& member : w.results)
+                if (sameGroup(member, data) && failed(member) && !member.excluded) {
+                    problem = member.device + " · " + diagnostic(member, {});
+                    break;
+                }
+        }
+        if (!s.message.empty() || !problem.empty()) {
+            const bool error = !problem.empty() && status(data, br) == State::error;
+            if (!problem.empty() && !s.message.empty()) problem.append("\n").append(s.message);
+            notice({x, top + rowH, ww, bottom - top - rowH},
+                   problem.empty() ? Str(s.message) : Str(problem), problem.empty() ? raised : error ? errorFill : warnFill,
+                   problem.empty() ? primary : error ? errorInk : warnInk, &railNotice);
+            bottom = railNotice.box.y - Tokens::gap;
+        }
     }
-    const float noticeLine = measure.layout("M", Tokens::small, false).height;
-    const float bottom = r.y + r.h - (notice.empty() ? Tokens::gap : 3 * noticeLine + 2 * Tokens::gap);
     const int previousCapacity = railCapacity;
     railCapacity = std::max(0, static_cast<int>((bottom - top) / rowH));
     if ((lastSelected != s.selected || railCapacity < previousCapacity) && !devices.empty()) scrollSelection();
@@ -251,7 +266,7 @@ void Studio::Impl::rail(Workspace& w) {
     int visible = std::min(railCapacity, static_cast<int>(tree.size()));
     if (visible && tree.size() > size_t(visible)) {
         float scale = rowH * visible / tree.size();
-        box({r.w - 4, top + railScroll * scale, 2.5f, visible * scale}, edge, 1);
+        box({r.w - 4, top + railScroll * scale, 2.5f, visible * scale}, gray, 1);
     }
     for (int j = 0; j < railCapacity && railScroll + j < static_cast<int>(tree.size()); ++j) {
         const auto entry = tree[static_cast<size_t>(railScroll + j)];
@@ -263,12 +278,14 @@ void Studio::Impl::rail(Workspace& w) {
             s.selected < w.results.size() &&
             (entry.row == s.selected || (entry.act == Act::device && sameDevice(data, w.results[s.selected])));
         if (active) {
-            plate(item, white, edge, Tokens::card);
-            box({x, centered(20), 3, 20}, accent, 1.5f);
+            plate(item, railPanel, railEdge, Tokens::card);
+            box({x, centered(26), 3, 26}, accent, 1.5f);
         } else if (item.contains(pointerX, pointerY))
             box(item, raised, Tokens::card);
         hit(item, entry.act, entry.row);
-        auto state = status(data);
+        const bool companion = s.selected == entry.output;
+        const auto& row = companion ? w.results[s.selected] : data;
+        auto state = status(row);
         Text name = entry.act == Act::member ? fileName(data.source) : data.device;
         if (entry.act == Act::member && !data.sweep.empty() && data.sweep != name)
             name.append(" · ").append(data.sweep);
@@ -280,63 +297,86 @@ void Studio::Impl::rail(Workspace& w) {
             add(Mark::close, remove, colors[hover ? red : muted]);
             hit(remove, Act::remove, static_cast<size_t>(railScroll + j));
         }
-        auto dot = [&](State st) {
-            const Color ink = data.excluded ? colors[gray] : st == State::error ? 0xa51e56
-                            : st == State::warn || st == State::geometry ? 0xf6c663 : 0x3c7c71;
-            add(Mark::dot, {x + 13, centered(0), 0, 0}, ink, 3.5f);
-        };
-        if (entry.act == Act::group) {
-            size_t lengths = 0;
-            for (auto& c : data.analysis.curves)
-                if (c.key == "RtotW") lengths = std::max(lengths, c.points.size());
-            bool expanded = std::find(folded.begin(), folded.end(), entry.row) == folded.end();
+        const bool group = entry.act == Act::group;
+        if (group) {
+            bool expanded = std::ranges::find(folded, entry.row) == folded.end();
             name = fileName(data.substrate);
             if (name.empty() || name == ".") name = "Length series";
-            R chevron = itemRect(item, {18, 0, 16, 31});
+            R chevron = itemRect(item, {18, 0, 16, 22});
             add(expanded ? Mark::downChevron : Mark::rightChevron, chevron, colors[muted]);
             hit(chevron, Act::fold, entry.row);
             if (state == State::ok && std::any_of(w.results.begin(), w.results.end(), [&](const Result& member) {
                     return sameGroup(member, data) && failed(member);
                 })) state = State::warn;
-            dot(state);
-            right -= state == State::ok ? 32 : state == State::warn ? 36 : 56;
-            badge({right, centered(18), 56, 18}, state);
-            R title{x + 35, item.y, right - (x + 35) - 4, item.h};
-            name.append(" · ").append(std::to_string(lengths)).append(" lengths");
-            centerText(title, middle(measure, name, title.w, 12, true), {12, primary, true});
-            continue;
         }
-        dot(state);
+        const Ink dot = data.excluded ? gray : state == State::error ? errorInk :
+                        state == State::ok ? okInk : warnInk;
+        add(Mark::dot, {x + 13, y + 12}, colors[dot], 3.5f);
         if (data.excluded || state != State::ok) {
-            right -= 57;
-            badge({right, centered(18), 56, 18}, data.excluded ? State::excluded : state);
+            right -= 55;
+            badge({right, y + 3, 55, 17}, data.excluded ? State::excluded : state);
         }
-        const float nameX = x + (entry.act == Act::member ? 32 : 23);
+        const float nameX = x + (group || entry.act == Act::member ? 34 : 23);
         const float nameW = right - nameX - (entry.output == Str::npos ? 2 : 35);
         name = middle(measure, name, nameW, Tokens::body, active);
-        centerText({nameX, item.y, nameW, item.h}, name, {Tokens::body, data.excluded ? muted : primary, active});
+        centerText({nameX, item.y + 2, nameW, 18}, name, {Tokens::body, data.excluded ? muted : primary, active});
         if (const auto k = entry.output; k != Str::npos) {
-            R tag{nameX + measure.advance(name, Tokens::body, active) + 4, centered(18), 28, 18};
-            bool current = s.selected == k;
-            plate(tag, current ? selectedFill : raised, current ? accent : edge, Tokens::pill);
-            centerText(tag, "Out",
-                  {10, current ? primary : muted, true, 1});
+            R tag{nameX + measure.advance(name, Tokens::body, active) + 4, y + 3, 28, 17};
+            plate(tag, companion ? selectedFill : raised, companion ? accent : edge, Tokens::pill);
+            centerText(tag, "Out", {10, companion ? primary : muted, true, 1});
             hit(tag, Act::member, k);
         }
+        const bool tr = row.family == "Transfer";
+        const Str br = (companion || entry.row == s.selected) && !branches.empty() ? branches[tr ? branchIndex : gate] : Str{};
+        auto value = [&](Str key, double scale = 1.) {
+            auto* m = findMetric(row, key, br);
+            return fmt(m ? m->value * scale : missing, 3);
+        };
+        Text summary;
+        if (row.excluded) summary = "Excluded";
+        else if (row.analysis.curves.empty()) summary = "No valid data";
+        else if (group) {
+            size_t lengths = 0;
+            for (const auto& c : curvesFor(row, "RtotW"))
+                if (br.empty() || c.branch == br) lengths = std::max(lengths, c.points.size());
+            summary = "R_{c}·W " + value("RcW") + " Ω·cm · " + std::to_string(lengths) + " lengths";
+        } else if (row.family == "TLM") summary = "L " + fmt(row.lengthUm) + " µm";
+        else if (tr) summary = "µ " + value(findMetric(row, "mu_lin", br) ? "mu_lin" : "mu_sat") +
+                               " · V_{TH} " + value("VT") + " V";
+        else summary = "g_{ds} " + value("gds", 1e6) + " µS · V_{A} " + value("VA") + " V";
+        const float space = x + ww - nameX - 24;
+        centerText({nameX, y + 20, space, 16}, middle(measure, summary, space, 10.5f, false), {10.5f, muted});
     }
-    if (notice.empty()) return;
-    line(x, bottom, x + ww, bottom, edge);
-    Str remaining = notice;
-    for (int k = 0; k < 3 && !remaining.empty(); ++k) {
-        const auto start = remaining.find_first_not_of(" \r\n");
+}
+R Studio::Impl::notice(R area, Str text, Ink fill, Ink ink, NoticeScroll* scroll) {
+    const float step = measure.layout("M", Tokens::small, false).height + 1;
+    const float lineWidth = area.w - 22;
+    Vector<Str> lines;
+    while (!text.empty()) {
+        const auto start = text.find_first_not_of(" \r\n");
         if (start == Str::npos) break;
-        remaining.remove_prefix(start);
-        const auto cut = fitLine(measure, remaining, ww, Tokens::small);
+        text.remove_prefix(start);
+        const auto cut = fitLine(measure, text, lineWidth, Tokens::small);
         if (!cut) break;
-        centerText({x, bottom + Tokens::gap + k * noticeLine, ww, noticeLine}, remaining.substr(0, cut),
-                   {Tokens::small, primary});
-        remaining.remove_prefix(cut);
+        lines.push_back(text.substr(0, cut));
+        text.remove_prefix(cut);
     }
+    const int shown = std::clamp(int((area.h - 14) / step), 0, int(lines.size()));
+    const float h = step * shown + 14;
+    const R rect{area.x, area.y + area.h - h, area.w, h};
+    box(rect, fill, Tokens::control);
+    if (scroll) border(rect, fill == raised ? divider : ink, Tokens::control);
+    const int max = int(lines.size()) - shown;
+    const int offset = scroll ? std::clamp(scroll->offset, 0, max) : 0;
+    if (scroll) *scroll = {rect, offset, max};
+    for (int i = 0; i < shown; ++i)
+        centerText({area.x + 9, rect.y + 7 + i * step, lineWidth, step}, lines[offset + i],
+                   {Tokens::small, ink});
+    if (scroll && max) {
+        const float unit = (h - 12) / float(lines.size());
+        box({area.x + area.w - 7, rect.y + 6 + offset * unit, 3, shown * unit}, ink, 1.5f);
+    }
+    return rect;
 }
 float Studio::Impl::inspectorHeight(const Workspace& w) const {
     if (w.results.empty()) return 0;
@@ -347,7 +387,6 @@ float Studio::Impl::inspectorHeight(const Workspace& w) const {
 void Studio::Impl::inspector(Workspace& w) {
     if (!s.layout.inspector.h) return;
     auto r = s.layout.inspector;
-    box(r, mat);
     line(0, r.y, r.w, r.y, edge);
     const float x = r.x + Tokens::pad, ww = r.w - 2 * Tokens::pad, half = ww / 2;
     float y = r.y + Tokens::headerH;
@@ -367,9 +406,9 @@ void Studio::Impl::inspector(Workspace& w) {
         compactButton(applyCi, "C_{ox} → All", Act::applyLotCi);
     }
     centerText({x, r.y, labelEnd - x, Tokens::headerH}, "Parameters", {Tokens::small, muted, true});
-    plate({x, y, ww, 2 * Tokens::rowH}, white, edge, Tokens::control);
-    line(x, y + Tokens::rowH, x + ww, y + Tokens::rowH, grid);
-    line(x + half, y, x + half, y + (s.tlm ? 2 : 1) * Tokens::rowH, grid);
+    plate({x, y, ww, 2 * Tokens::rowH}, railPanel, divider, Tokens::control);
+    line(x, y + Tokens::rowH, x + ww, y + Tokens::rowH, divider);
+    line(x + half, y, x + half, y + (s.tlm ? 2 : 1) * Tokens::rowH, divider);
     const double voltage = gate < branches.size() ? gateVoltage(branches[gate]) : missing;
     bool rawLength = s.tlm && available && w.results[s.selected].family == "TLM" && !w.results[s.selected].source.empty();
     auto fieldBox = [&](float xx, float wwCell, Field id, Str name, Str unit, float h = Tokens::rowH, size_t layer = 0) {
@@ -415,7 +454,7 @@ void Studio::Impl::inspector(Workspace& w) {
     if (available && w.results[s.selected].family == "Transfer" &&
                !w.results[s.selected].analysis.curves.empty() &&
                (w.results[s.selected].condition.empty() || w.results[s.selected].condition.starts_with("Fallback"))) {
-        plate({x, y, half - 3, Tokens::controlH}, white, edge, Tokens::control);
+        plate({x, y, half - 3, Tokens::controlH}, surface, divider, Tokens::control);
         fieldBox(x, half - 3, Field::fallback, "V_{DS}", " V", Tokens::controlH);
     } else if (available) {
         auto condition = branchName(w.results[s.selected].condition);
@@ -428,7 +467,7 @@ void Studio::Impl::inspector(Workspace& w) {
         const size_t rows = layerRows(g, inheritedRows);
         constexpr float labelW = 48;
         const float h = float(rows) * Tokens::rowH, cell = (ww - labelW - (rows > 1 ? 28 : 0)) / 2;
-        plate({x, y, ww, h}, white, edge, Tokens::control);
+        plate({x, y, ww, h}, surface, divider, Tokens::control);
         const float numericX = x + labelW;
         line(numericX, y, numericX, y + h, divider);
         line(numericX + cell, y, numericX + cell, y + h, divider);

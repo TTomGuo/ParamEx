@@ -1,9 +1,9 @@
 #include "platform/updater.h"
 #include "core/json.h"
+#include "core/utf.h"
 #include "platform/dialogs.h"
 #include "platform/files.h"
-#include "platform/fingerprint.h"
-#include "platform/registration.h"
+#include "platform/win32.h"
 #include <algorithm>
 #include <shlobj.h>
 #include <winhttp.h>
@@ -22,10 +22,9 @@ struct InternetHandle {
 };
 
 struct Response {
-    HANDLE ready = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    UniqueHandle ready{CreateEventW(nullptr, FALSE, FALSE, nullptr)};
     DWORD status{}, count{};
     char buffer[8192];
-    ~Response() { if (ready) CloseHandle(ready); }
 };
 
 void CALLBACK notify(HINTERNET, DWORD_PTR context, DWORD status, void*, DWORD length) {
@@ -35,12 +34,14 @@ void CALLBACK notify(HINTERNET, DWORD_PTR context, DWORD status, void*, DWORD le
     } else if (r && status != WINHTTP_CALLBACK_STATUS_HANDLE_CREATED) {
         r->status = status;
         r->count = length;
-        SetEvent(r->ready);
+        SetEvent(r->ready.get());
     }
 }
 
 UpdateFetchResult httpsGet(Str url, size_t cap, HANDLE cancel, Text& bytes) {
     using enum UpdateFetchResult;
+    // Only the two fixed HTTPS feeds and this repository's download prefix may
+    // start requests. GitHub redirects assets to a CDN, so forbid scheme downgrades.
     const bool api = url == apiLatest, web = url == webLatest;
     if (!api && !web && !url.starts_with(downloads)) return Invalid;
     const auto deadline = GetTickCount64() + 60000;
@@ -74,7 +75,7 @@ UpdateFetchResult httpsGet(Str url, size_t cap, HANDLE cancel, Text& bytes) {
         if (!started && GetLastError() != ERROR_IO_PENDING) return false;
         auto now = GetTickCount64();
         if (now >= deadline) return false;
-        HANDLE events[]{cancel, r->ready};
+        HANDLE events[]{cancel, r->ready.get()};
         auto timeout = static_cast<DWORD>(deadline - now);
         return WaitForMultipleObjects(cancel ? 2 : 1, cancel ? events : events + 1, FALSE, timeout) ==
                    WAIT_OBJECT_0 + (cancel ? 1u : 0u) && r->status == status;
@@ -156,8 +157,10 @@ bool checksum(Str lines, Str name, Str& digest) {
     return true;
 }
 
+// Installation, background checks and startup cleanup share an exclusive
+// delete-on-close lock. No other instance may reuse .new or .old during the swap.
 struct InstallLock {
-    HANDLE h = INVALID_HANDLE_VALUE;
+    UniqueHandle h;
     Vector<wchar_t> target, old, staged;
     explicit InstallLock(const Text& exe) {
         if (exe.empty()) return;
@@ -166,10 +169,9 @@ struct InstallLock {
         old = widePath(exe + ".old", error);
         staged = widePath(exe + ".new", error);
         auto lock = widePath(exe + ".update-lock", error);
-        if (error.empty()) h = CreateFileW(lock.data(), DELETE, 0, nullptr,
-            CREATE_NEW, FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
+        if (error.empty()) h = fileHandle(CreateFileW(lock.data(), DELETE, 0, nullptr,
+            CREATE_NEW, FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr));
     }
-    ~InstallLock() { if (h != INVALID_HANDLE_VALUE) CloseHandle(h); }
 };
 
 bool cancelled(HANDLE cancel) { return cancel && WaitForSingleObject(cancel, 0) == WAIT_OBJECT_0; }
@@ -186,23 +188,24 @@ bool moveAside(const wchar_t* from, const wchar_t* to, HANDLE cancel) {
 
 struct Stage {
     const wchar_t* path;
-    HANDLE h;
+    UniqueHandle h;
     explicit Stage(const wchar_t* staged) : path(staged) {
         DeleteFileW(path);
-        h = CreateFileW(path, GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
-        if (h == INVALID_HANDLE_VALUE) path = nullptr;
+        h = fileHandle(CreateFileW(path, GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr));
+        if (!h) path = nullptr;
     }
     ~Stage() {
-        if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
+        h.reset();
         if (path) DeleteFileW(path);
     }
     bool replace(const InstallLock& install, Str bytes, HANDLE cancel, bool allowFirstInstall = false) {
         DWORD written{};
-        if (!WriteFile(h, bytes.data(), static_cast<DWORD>(bytes.size()), &written, nullptr) ||
-            written != bytes.size() || !FlushFileBuffers(h)) return false;
-        CloseHandle(h);
-        h = INVALID_HANDLE_VALUE;
+        if (!WriteFile(h.get(), bytes.data(), static_cast<DWORD>(bytes.size()), &written, nullptr) ||
+            written != bytes.size() || !FlushFileBuffers(h.get())) return false;
+        h.reset();
         const auto target = install.target.data(), old = install.old.data();
+        // Flush and close .new before moving the running image to .old. Each rename
+        // is atomic on this volume, but the pair can fail between moves.
         const bool hadTarget = moveAside(target, old, cancel);
         if (!hadTarget && !(allowFirstInstall && GetLastError() == ERROR_FILE_NOT_FOUND)) return false;
         if (!MoveFileExW(path, target, 0)) {
@@ -287,11 +290,11 @@ Text installStudio(const Text& sourceExe, const Text& localAppData) {
     if (samePath(sourceExe, target, error)) return target;
     if (!makeDirectories(dir, error)) return {};
     InstallLock lock(target);
-    if (lock.h == INVALID_HANDLE_VALUE) return {};
+    if (!lock.h) return {};
     auto bytes = readBytes(sourceExe, error);
     if (!error.empty() || bytes.empty()) return {};
     Stage stage(lock.staged.data());
-    if (stage.h == INVALID_HANDLE_VALUE || !stage.replace(lock, bytes, nullptr, true)) return {};
+    if (!stage.h || !stage.replace(lock, bytes, nullptr, true)) return {};
     return target;
 }
 
@@ -313,9 +316,11 @@ bool handoffStudio(const Text& exe, const Vector<Text>& arguments) {
     return !samePath(exe, target, error) && launchStudio(target, arguments);
 }
 
+// A running process can keep .old mapped until exit. Retry cleanup on startup
+// only with a live target, since .old could be the sole copy after interruption.
 void cleanupUpdate(const Text& target) {
     InstallLock lock(target);
-    if (lock.h == INVALID_HANDLE_VALUE || GetFileAttributesW(lock.target.data()) == INVALID_FILE_ATTRIBUTES) return;
+    if (!lock.h || GetFileAttributesW(lock.target.data()) == INVALID_FILE_ATTRIBUTES) return;
     DeleteFileW(lock.old.data());
     DeleteFileW(lock.staged.data());
 }
@@ -353,9 +358,9 @@ UpdateResult checkUpdate(const Text& target, HANDLE cancel, Text& version, Str c
         if (!(asset = selectApiAsset(assets, prefix, name))) return Failed;
     }
     InstallLock lock(target);
-    if (lock.h == INVALID_HANDLE_VALUE) return NotWritable;
+    if (!lock.h) return NotWritable;
     Stage stage(lock.staged.data());
-    if (stage.h == INVALID_HANDLE_VALUE) return NotWritable;
+    if (!stage.h) return NotWritable;
     const auto manifestUrl = Text(prefix).append(sumsName);
     Text manifest;
     Json legacy;
@@ -393,8 +398,10 @@ UpdateResult checkUpdate(const Text& target, HANDLE cancel, Text& version, Str c
     if (!validDigest(expected)) return Failed;
     if (get(Text(prefix).append(name), binaryCap, bytes) != Ok || bytes.size() < 65536 ||
         !bytes.starts_with("MZ")) return Failed;
+    // The MZ prefix catches error pages. Only a SHA-256 match against the selected
+    // release asset binds the downloaded bytes to the expected version.
     auto actual = sha256(bytes, error);
-    if (!error.empty() || _strnicmp(actual.c_str(), expected.data(), 64) ||
+    if (!error.empty() || !asciiEqual(actual, expected) ||
         !stage.replace(lock, bytes, cancel)) return Failed;
     version = remote;
     return Installed;

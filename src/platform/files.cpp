@@ -9,6 +9,14 @@
 #include <memory>
 
 namespace px {
+void CloseKernelHandle::operator()(HANDLE handle) const noexcept {
+    CloseHandle(handle);
+}
+
+UniqueHandle fileHandle(HANDLE file) noexcept {
+    return UniqueHandle(file == INVALID_HANDLE_VALUE ? nullptr : file);
+}
+
 namespace {
 namespace fs = std::filesystem;
 
@@ -230,13 +238,12 @@ bool makeDirectories(const Text& path, Text& error) {
 bool flushFile(const Text& path,Text& error) {
     auto w=widePath(path,error);
     if (!error.empty()) return false;
-    HANDLE file=CreateFileW(w.data(),GENERIC_WRITE,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr);
-    if (file==INVALID_HANDLE_VALUE) {
+    auto file = fileHandle(CreateFileW(w.data(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr));
+    if (!file) {
         fail("Cannot open for flush",path,error);
         return false;
     }
-    if (!FlushFileBuffers(file)) fail("Cannot flush",path,error);
-    CloseHandle(file);
+    if (!FlushFileBuffers(file.get())) fail("Cannot flush", path, error);
     return error.empty();
 }
 bool renameFile(const Text& from, const Text& to, Text& error) {
@@ -252,14 +259,13 @@ bool renameFile(const Text& from, const Text& to, Text& error) {
     }
     return error.empty();
 }
-PublicationLock::PublicationLock(const Text& directory,Text& error) : handle(INVALID_HANDLE_VALUE) {
+PublicationLock::PublicationLock(const Text& directory,Text& error) {
     auto lock=widePath(directory+"/.paramex-publish.lock",error);
     if (!error.empty()) return;
-    handle=CreateFileW(lock.data(),GENERIC_WRITE,0,nullptr,CREATE_NEW,
-        FILE_ATTRIBUTE_TEMPORARY|FILE_FLAG_DELETE_ON_CLOSE,nullptr);
-    if (handle==INVALID_HANDLE_VALUE) fail("Cannot lock output directory",directory,error);
+    handle = fileHandle(CreateFileW(lock.data(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
+                                    FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr));
+    if (!handle) fail("Cannot lock output directory", directory, error);
 }
-PublicationLock::~PublicationLock() { if (handle!=INVALID_HANDLE_VALUE) CloseHandle(handle); }
 // Only called on staging directories created by createStagingDirectory under PublicationLock.
 bool discardStaging(const Text& dir, Text& error) {
     auto native = nativePath(dir, error);

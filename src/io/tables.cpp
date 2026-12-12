@@ -38,6 +38,7 @@ void appendNumbers(Vector<Cell>& row,std::initializer_list<double> values) {
 }
 Vector<Cell>& addResultRow(Grid& grid,const Result& r,std::string_view condition) {
     auto& row=grid.emplace_back();
+    row.reserve(grid.front().size());
     appendText(row,{r.cohort,r.substrate,r.device,r.family,r.source,r.sweep,condition});
     return row;
 }
@@ -51,7 +52,7 @@ auto groupKey(const DeviceAverage& row) {
 auto deviceKey(const DeviceAverage& row) {
     const auto& r = *row.result;
     const auto& m = *row.metric;
-    return std::tie(r.family, row.condition, m.branch, m.key, r.cohort, r.substrate, r.device);
+    return std::tie(r.cohort, r.family, row.condition, m.branch, m.key, r.substrate, r.device);
 }
 }
 
@@ -135,9 +136,6 @@ Vector<Sheet> resultTables(std::span<const Result> results) {
     appendText(summary.rows.emplace_back(),{"","","",""});
     std::erase_if(columns,[](const auto& entry){ return internalMetric(entry.first); });
     auto devices=deviceAverages(results);
-    std::ranges::sort(devices, {}, [](const DeviceAverage& row) {
-        return std::tuple_cat(groupKey(row), std::tie(row.metric->key));
-    });
     for (size_t i=0;i<devices.size();) {
         // Every reportable metric has a device row, even if rejected. Emit headers with the first group.
         const bool firstGroup=i==0;

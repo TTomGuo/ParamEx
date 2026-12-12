@@ -168,15 +168,15 @@ def exercise(root, binary):
         # The actual Open picker uses the same replacement gate as drop.
         unsupported = root / 'future.paramex'
         unsupported.write_text('{"version":99,"cohorts":[]}')
-        click(h, 156, 68)
-        click(h, 160, 102)
+        click(h, 85, 107)
+        click(h, 85, 139)
         dlg = wait(lambda: window(pid, '#32770'), 'Open picker')
         pick_path(dlg, unsupported)
         assert width() == 321.5
         named(second, True)
         print('PASS: malformed drop and unsupported Open preserve second.paramex and W=321.5')
         # Cancel each destructive command, including validated replacement.
-        for request, choice in ((lambda: click(h, 211, 67), 'escape'), (lambda: post(h, 0x10, 0, 0), 'backdrop'),
+        for request, choice in ((lambda: click(h, 198, 107), 'escape'), (lambda: post(h, 0x10, 0, 0), 'backdrop'),
                                 (lambda: drop(h, first), 'escape')):
             request()
             answer(choice)
@@ -185,7 +185,7 @@ def exercise(root, binary):
         print('PASS: Escape and backdrop veto Clear, Close and validated replacement')
         # The existing document is locked against replacement: a failed save must veto Clear.
         with second.open('rb'):
-            click(h, 211, 67)
+            click(h, 198, 107)
             answer('save', close_while_saving=True)
             assert width() == 321.5
         named(second, True)
@@ -202,9 +202,9 @@ def exercise(root, binary):
         assert post(h, 0x10, 0, 0)
         named(first, True)
         assert post(h, 0x100, 27, 1)  # Cancel if Close arrived after the append completed.
-        click(h, 211, 67)
+        click(h, 198, 107)
         answer('discard')
-        wait(lambda: title(h) == 'ParamEx · Studio', 'discard applied Clear')
+        wait(lambda: title(h) == 'ParamEx', 'discard applied Clear')
         print('PASS: Close during append does not lose the import; Discard then clears it')
         # A new import has no save destination. Cancelling its Save picker vetoes Close.
         drop(h, csv)

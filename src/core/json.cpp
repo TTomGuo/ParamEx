@@ -16,6 +16,8 @@ const Json* Json::find(std::string_view key) const {
 Json* Json::take(std::string_view key, Text& error) {
     if (!error.empty() || !require(Object,error)) return nullptr;
     auto* member = const_cast<Json*>(find(key));
+    // Session writers regenerate known fields from edited values. Marking them
+    // lets the same object serialize just the remaining extension fields once.
     if (member) member->taken = true;
     return member;
 }

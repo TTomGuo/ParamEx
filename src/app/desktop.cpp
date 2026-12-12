@@ -1,4 +1,4 @@
-#include "desktop.h"
+#include "entry.h"
 #include "core/utf.h"
 #include "platform/dialogs.h"
 #include "platform/files.h"
@@ -6,6 +6,7 @@
 #include "ui/studio.h"
 #include "ui/workspace.h"
 #include "platform/updater.h"
+#include "platform/win32.h"
 #include <windows.h>
 #include <ole2.h>
 #include <wrl/implements.h>
@@ -21,21 +22,18 @@ namespace px {
 namespace {
 constexpr UINT finished = WM_APP + 1;
 constexpr UINT updateFinished = WM_APP + 2;
-constexpr UINT_PTR updateTimer = 1;
+constexpr UINT_PTR updateTimer = 1, copyTimer = 2;
 using Action = StudioAction;
 enum class EditEnd { cancel, commit, blur };
 struct Job {
     HWND owner{};
-    HANDLE thread{};
+    UniqueHandle thread;
     Action action = Action::none;
     Action afterSave = Action::none;
     Vector<Text> paths;
     Text error, importOutcome, savedFingerprint;
     Workspace next;
     const Workspace* source = nullptr;
-    ~Job() {
-        if (thread) CloseHandle(thread);
-    }
     bool execute() {
         const auto& path = paths.front();
         switch (action) {
@@ -54,12 +52,12 @@ struct Job {
         return 0;
     }
 };
-bool copyPath(HWND owner, const Vector<wchar_t>& path) {
-    const auto bytes = path.size() * sizeof(wchar_t); // Includes the terminator.
+bool copyText(HWND owner, const Vector<wchar_t>& text) {
+    const auto bytes = text.size() * sizeof(wchar_t); // Includes the terminator.
     auto memory = GlobalAlloc(GMEM_MOVEABLE, bytes);
     if (!memory) return false;
     if (auto dest = GlobalLock(memory)) {
-        std::memcpy(dest, path.data(), bytes);
+        std::memcpy(dest, text.data(), bytes);
         GlobalUnlock(memory);
         if (OpenClipboard(owner)) {
             const bool copied = EmptyClipboard() && SetClipboardData(CF_UNICODETEXT, memory);
@@ -95,19 +93,17 @@ struct Desktop {
     Workspace pendingNext;
     std::unique_ptr<Job> job;
     Text exePath, recentFile;
-    HANDLE updateThread = nullptr, cancelUpdate = nullptr;
+    UniqueHandle updateThread, cancelUpdate;
     Text installedVersion;
     UpdateResult updateResult = UpdateResult::Failed;
     Vector<Vector<Text>> queue;
     ~Desktop() {
         if (updateThread) {
-            SetEvent(cancelUpdate);
-            WaitForSingleObject(updateThread, INFINITE);
-            CloseHandle(updateThread);
+            SetEvent(cancelUpdate.get());
+            WaitForSingleObject(updateThread.get(), INFINITE);
         }
-        if (cancelUpdate) CloseHandle(cancelUpdate);
         // A quit posted by the host must keep worker data alive until it exits.
-        if (job) WaitForSingleObject(job->thread, INFINITE);
+        if (job) WaitForSingleObject(job->thread.get(), INFINITE);
         if (font) DeleteObject(font);
     }
     int px(float dip) const { return int(std::lround(dip * dpi / 96)); }
@@ -118,25 +114,24 @@ struct Desktop {
     }
     static DWORD WINAPI runUpdate(void* arg) noexcept {
         auto& d = *static_cast<Desktop*>(arg);
-        d.updateResult = checkUpdate(d.exePath, d.cancelUpdate, d.installedVersion);
+        d.updateResult = checkUpdate(d.exePath, d.cancelUpdate.get(), d.installedVersion);
         PostMessageW(d.hwnd, updateFinished, 0, 0);
         return 0;
     }
     void startUpdate() {
         if (updateThread || !studio.updateVersion.empty()) return;
         SetTimer(hwnd, updateTimer, 6 * 60 * 60 * 1000, nullptr);
-        if (!cancelUpdate) cancelUpdate = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        if (!cancelUpdate) cancelUpdate.reset(CreateEventW(nullptr, TRUE, FALSE, nullptr));
         if (cancelUpdate && !exePath.empty())
-            updateThread = CreateThread(nullptr, 0, runUpdate, this, 0, nullptr);
+            updateThread.reset(CreateThread(nullptr, 0, runUpdate, this, 0, nullptr));
         studio.updateState = updateThread ? UpdateView::checking : UpdateView::failed;
         studio.invalidate();
         refresh();
     }
     void finishUpdate() {
         if (!updateThread) return;
-        WaitForSingleObject(updateThread, INFINITE);
-        CloseHandle(updateThread);
-        updateThread = nullptr;
+        WaitForSingleObject(updateThread.get(), INFINITE);
+        updateThread.reset();
         switch (updateResult) {
         case UpdateResult::Installed:
             studio.updateVersion = std::move(installedVersion);
@@ -156,7 +151,7 @@ struct Desktop {
         if (portable) args.emplace_back("--portable");
         if (!sessionPath.empty()) args.push_back(sessionPath);
         if (!launchStudio(exePath, args)) {
-            report("Could not start the updated Studio");
+            report("Could not start the updated ParamEx");
             return;
         }
         DestroyWindow(hwnd);
@@ -171,7 +166,7 @@ struct Desktop {
         studio.sessionName = fileName(data.loadedSession);
         if (titleDirty) studio.sessionName = studio.sessionName.empty() ? "Unsaved *" : "* " + studio.sessionName;
         Text error;
-        auto title = wideText(studio.sessionName.empty() ? "ParamEx · Studio" : studio.sessionName + " · ParamEx", error);
+        auto title = wideText(studio.sessionName.empty() ? "ParamEx" : studio.sessionName + " · ParamEx", error);
         if (error.empty()) SetWindowTextW(hwnd, title.data());
         studio.invalidate();
     }
@@ -273,7 +268,7 @@ struct Desktop {
         task->afterSave = afterSave;
         task->next = std::move(next);
         task->paths = std::move(paths);
-        task->thread = CreateThread(nullptr, 0, Job::run, task.get(), 0, nullptr);
+        task->thread.reset(CreateThread(nullptr, 0, Job::run, task.get(), 0, nullptr));
         if (!task->thread) {
             report("Could not start background work");
             return;
@@ -366,7 +361,7 @@ struct Desktop {
     void complete() {
         if (!job) return;
         // Worker posts only after publishing its result. Join before reading or freeing it.
-        WaitForSingleObject(job->thread, INFINITE);
+        WaitForSingleObject(job->thread.get(), INFINITE);
         auto done = std::move(job);
         studio.readOnly = false;
         if (!done->error.empty()) {
@@ -405,6 +400,15 @@ struct Desktop {
         }
         if (job) {
             report("An operation is in progress");
+            return;
+        }
+        if (a == Action::copy) {
+            Text error;
+            const auto text = wideText(studio.resultsTsv(data), error);
+            studio.copied = error.empty() && text.size() > 1 && copyText(hwnd, text);
+            if (studio.copied) SetTimer(hwnd, copyTimer, 1600, nullptr);
+            else report("Could not copy results");
+            studio.invalidate();
             return;
         }
         if (a == Action::edit) {
@@ -457,6 +461,7 @@ struct Desktop {
     void contextMenu(LPARAM lp) {
         POINT p{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
         if (lp != -1) ScreenToClient(hwnd, &p);
+        studio.hover(-1, -1);
         auto target = studio.contextAt(data, dip(p.x), dip(p.y));
         if (!target) return;
         refresh();
@@ -501,7 +506,7 @@ struct Desktop {
             ILFree(item);
             if (!shown) report("Could not show file in Explorer");
         } else if (choice == copy) {
-            report(copyPath(hwnd, path) ? "Copied file path" : "Could not copy file path");
+            report(copyText(hwnd, path) ? "Copied file path" : "Could not copy file path");
         } else if (choice == toggleExcluded) {
             if (!data.setExcluded(target->row, !data.results[target->row].excluded, error)) report(std::move(error));
             studio.invalidate();
@@ -540,6 +545,56 @@ struct Desktop {
         loadDrop(value);
         DragFinish(value); // WM_DROPFILES transfers ownership; OLE uses ReleaseStgMedium instead.
     }
+    void paint() {
+        PAINTSTRUCT ps{};
+        BeginPaint(hwnd, &ps);
+        frame(false);
+        EndPaint(hwnd, &ps);
+    }
+    void changeDpi(UINT scale, const RECT& r) {
+        // SetWindowPos can send WM_SIZE synchronously. That frame needs the new scale.
+        dpi = scale;
+        if (editor) setEditorFont();
+        SetWindowPos(hwnd, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top,
+                     SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW);
+        studio.invalidate();
+        refresh();
+    }
+    void pointerDown(float x, float y, bool doubleClick) {
+        endEdit(EditEnd::blur);
+        SetFocus(hwnd);
+        pressed = !studio.savePrompt;
+        if (pressed) SetCapture(hwnd);
+        const auto a = studio.down(data, x, y, doubleClick);
+        if (a != Action::none) {
+            if (pressed) {
+                pressed = false;
+                ReleaseCapture();
+            }
+            act(a);
+        }
+        refresh();
+    }
+    void keyDown(WPARAM wp, LPARAM lp) {
+        if (!studio.savePrompt) {
+            if (wp == VK_APPS) return;
+            if (wp == VK_F10 && GetKeyState(VK_SHIFT) < 0) {
+                if (!editor) contextMenu(-1);
+                return;
+            }
+            if (wp == VK_ESCAPE) {
+                pressed = false;
+                studio.key(data, VK_ESCAPE, false);
+                if (GetCapture() == hwnd) ReleaseCapture();
+                refresh();
+                return;
+            }
+        }
+        // Bit 30 marks auto-repeat. Toggle shortcuts fire once per press.
+        if ((wp == 'X' || wp == 'T' || wp == 'Z') && (lp & (1L << 30))) return;
+        act(studio.key(data, unsigned(wp), GetKeyState(VK_CONTROL) < 0, GetKeyState(VK_SHIFT) < 0));
+        refresh();
+    }
     LRESULT message(UINT msg, WPARAM wp, LPARAM lp) {
         const float x = dip(GET_X_LPARAM(lp)), y = dip(GET_Y_LPARAM(lp));
         switch (msg) {
@@ -550,22 +605,28 @@ struct Desktop {
         }
         case WM_TIMER:
             if (wp == updateTimer) startUpdate();
+            if (wp == copyTimer) {
+                KillTimer(hwnd, copyTimer);
+                studio.copied = false;
+                studio.invalidate();
+                refresh();
+            }
             return 0;
         case updateFinished:
             finishUpdate();
             return 0;
-        case WM_PAINT: {
-            PAINTSTRUCT ps{};
-            BeginPaint(hwnd, &ps);
-            frame(false);
-            EndPaint(hwnd, &ps);
+        case WM_PAINT:
+            paint();
             return 0;
-        }
         case WM_CTLCOLOREDIT: {
             auto dc = reinterpret_cast<HDC>(wp);
-            SetTextColor(dc, RGB(0x00, 0x0F, 0x30));
-            SetBkColor(dc, RGB(0xFF, 0xFF, 0xFF));
-            return reinterpret_cast<LRESULT>(static_cast<HBRUSH>(GetStockObject(WHITE_BRUSH)));
+            const auto colorRef = [](uint32_t rgb) { return RGB(rgb >> 16, rgb >> 8, rgb); };
+            const auto colors = studio.editorColors();
+            const auto background = colorRef(colors.background);
+            SetTextColor(dc, colorRef(colors.foreground));
+            SetBkColor(dc, background);
+            SetDCBrushColor(dc, background);
+            return reinterpret_cast<LRESULT>(GetStockObject(DC_BRUSH));
         }
         case WM_ERASEBKGND:
             return 1;
@@ -576,47 +637,36 @@ struct Desktop {
             bounds->ptMinTrackSize = {r.right - r.left, r.bottom - r.top};
             return 0;
         }
-        case WM_DPICHANGED: {
-            dpi = HIWORD(wp);
-            if (editor) setEditorFont();
-            auto& r = *reinterpret_cast<RECT*>(lp);
-            SetWindowPos(hwnd, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top,
-                         SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW);
-            studio.invalidate();
-            refresh();
+        case WM_DPICHANGED:
+            changeDpi(HIWORD(wp), *reinterpret_cast<const RECT*>(lp));
             return 0;
-        }
         case WM_SIZE:
             if (wp != SIZE_MINIMIZED) {
                 ValidateRect(hwnd, nullptr);
                 frame(true);
             }
             return 0;
+        case WM_SETCURSOR: {
+            POINT p{};
+            if (LOWORD(lp) == HTCLIENT && GetCursorPos(&p) && ScreenToClient(hwnd, &p) &&
+                studio.overSplit(dip(p.x), dip(p.y))) {
+                SetCursor(LoadCursorW(nullptr, IDC_SIZENS));
+                return TRUE;
+            }
+            break;
+        }
         case WM_CONTEXTMENU:
             if (editor && reinterpret_cast<HWND>(wp) == editor) break;
             endEdit(EditEnd::blur);
             contextMenu(lp);
             return 0;
-        case WM_LBUTTONDOWN: {
-            endEdit(EditEnd::blur);
-            SetFocus(hwnd);
-            pressed = !studio.savePrompt;
-            if (pressed) SetCapture(hwnd);
-            const auto a = studio.down(data, x, y);
-            if (a != Action::none) {
-                if (pressed) {
-                    pressed = false;
-                    ReleaseCapture();
-                }
-                act(a);
-            }
-            refresh();
+        case WM_LBUTTONDBLCLK:
+        case WM_LBUTTONDOWN:
+            pointerDown(x, y, msg == WM_LBUTTONDBLCLK);
             return 0;
-        }
         case WM_MOUSEMOVE:
             if (pressed) {
-                act(studio.move(data, x, y));
-                refresh();
+                if (studio.move(data, x, y)) refresh();
             } else {
                 TRACKMOUSEEVENT tracking{sizeof(tracking), TME_LEAVE, hwnd, 0};
                 TrackMouseEvent(&tracking);
@@ -653,27 +703,17 @@ struct Desktop {
             refresh();
             return 0;
         }
+        case WM_CHAR:
+            if (wp != L'?' || editor) break;
+            studio.openGuide();
+            refresh();
+            return 0;
         case WM_KEYUP:
             if (wp != VK_APPS) break;
             if (!editor) contextMenu(-1);
             return 0;
         case WM_KEYDOWN:
-            if (!studio.savePrompt) {
-                if (wp == VK_APPS) return 0;
-                if (wp == VK_F10 && GetKeyState(VK_SHIFT) < 0) {
-                    if (!editor) contextMenu(-1);
-                    return 0;
-                }
-                if (wp == VK_ESCAPE) {
-                    pressed = false;
-                    studio.cancel();
-                    if (GetCapture() == hwnd) ReleaseCapture();
-                    refresh();
-                    return 0;
-                }
-            }
-            act(studio.key(data, unsigned(wp), GetKeyState(VK_CONTROL) < 0, GetKeyState(VK_SHIFT) < 0));
-            refresh();
+            keyDown(wp, lp);
             return 0;
         case WM_DROPFILES:
             drop(reinterpret_cast<HDROP>(wp));
@@ -755,13 +795,14 @@ int runStudio(Vector<Text> initial, bool portable, Text& error) {
     }
     auto module = GetModuleHandleW(nullptr);
     WNDCLASSW wc{};
+    wc.style = CS_DBLCLKS;
     wc.lpfnWndProc = procedure;
     wc.hInstance = module;
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     wc.hIcon = LoadIconW(module, MAKEINTRESOURCEW(101));
     wc.lpszClassName = L"ParamEx.Studio";
     if (!RegisterClassW(&wc)) {
-        error = "Could not register the Studio window";
+        error = "Could not register window";
         return 1;
     }
     const UINT dpi = GetDpiForSystem();
@@ -769,12 +810,12 @@ int runStudio(Vector<Text> initial, bool portable, Text& error) {
     AdjustWindowRectExForDpi(&r, WS_OVERLAPPEDWINDOW, FALSE, 0, dpi);
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &area, 0);
     // Native EDIT children need a redirected GDI surface above the composition visual.
-    HWND w = CreateWindowExW(0, wc.lpszClassName, L"ParamEx · Studio",
+    HWND w = CreateWindowExW(0, wc.lpszClassName, L"ParamEx",
                              WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT,
                              (std::min)(r.right - r.left, area.right - area.left),
                              (std::min)(r.bottom - r.top, area.bottom - area.top), nullptr, nullptr, module, &d);
     if (!w) {
-        error = "Could not open the Studio";
+        error = "Could not open ParamEx";
         return 1;
     }
     ShowWindow(w, SW_SHOWNORMAL);
@@ -793,7 +834,7 @@ int runStudio(Vector<Text> initial, bool portable, Text& error) {
         DispatchMessageW(&m);
     }
     if (status < 0) {
-        error = "Could not read the Studio message queue";
+        error = "Could not read window messages";
         return 1;
     }
     return int(m.wParam);

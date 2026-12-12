@@ -31,7 +31,7 @@ struct Workspace {
     Cohort* cohort(size_t row) { return const_cast<Cohort*>(std::as_const(*this).cohort(row)); }
     bool review(size_t row, const Override&, Text& error);
     bool hasReview(size_t row, std::string_view metric, std::string_view branch);
-    Metric previewFit(size_t row, const Override& draft) const;
+    Analysis previewFit(size_t row, const Override& draft) const { return refit(row, &draft); }
     void reset(size_t row, std::string_view metric, std::string_view branch);
     bool save(const Text& path, Text& error, Text* fingerprint = nullptr) const;
     bool matchesSavedSession(const Text& path) const;

@@ -113,9 +113,9 @@ def active_dataset(h):
     assert rect(h, C.byref(client))
     scale = dpi(h) / 96
     with client_pixels(h, (client.right, client.bottom)) as pixel:
-        # Blank top padding of each tab; only the active pill is white.
-        for dataset, offset in [('I–V', -42), ('TLM', 42)]:
-            if pixel(round(client.right / 2 + offset * scale), round(15 * scale)) == 0xffffff:
+        # Sample the blue pill above its label, including the wider empty document rail.
+        for dataset, x in [('I–V', 46), ('TLM', 210)]:
+            if pixel(round(x * scale), round(60 * scale)) == 0xff3c00:
                 return dataset
 
 
@@ -127,7 +127,7 @@ def save_prompt_visible(h):
     with client_pixels(h, (client.right, client.bottom)) as pixel:
         # Sample the blank white card and the primary button above its label.
         return (pixel(round(cx - 160*scale), round(cy + 18*scale)) == 0xffffff and
-                pixel(round(cx + 130*scale), round(cy + 27*scale)) in (0xff3c00, 0xd63000))
+                pixel(round(cx + 130*scale), round(cy + 27*scale)) in (0xff3c00, 0xa42300))
 
 
 def fit_limits(h, scale, client):
@@ -137,11 +137,12 @@ def fit_limits(h, scale, client):
             b = (rgb >> 16) & 255
             return b - (rgb & 255) > 120 and b - ((rgb >> 8) & 255) > 100
 
-        # Both limits cross all three rows. Count contiguous strokes, not the
-        # extrema of arbitrary blue pixels (a single limit isn't a valid fit).
+        # Three 3-DIP vertical probes separated by > 61 DIP (taller than any
+        # floating readout card) and clear of the center grip: a diagonal curve
+        # hits 0 probes, a card border hits <= 1, and a true boundary hits >= 2.
         runs = []
-        for x in range(round(324 * scale), round(616 * scale)):
-            if all(blue(x, y) for y in (173, 248, 322)):
+        for x in range(round(334 * scale), round(610 * scale)):
+            if sum(blue(x, y) and blue(x, y + 3) for y in (188, 294, 362)) >= 2:
                 if runs and runs[-1][1] + 1 == x:
                     runs[-1][1] = x
                 else:

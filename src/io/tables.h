@@ -24,7 +24,7 @@ struct DeviceAverage {
     double value;
     std::string_view condition;
 };
-// Sorted by family, condition, branch, metric, cohort, substrate, device.
+// Summary group first (cohort, family, condition, branch), then metric, substrate, device.
 Vector<DeviceAverage> deviceAverages(std::span<const Result> results);
 // The Results and Diagnostics sheets retain source identity. Summary counts physical devices.
 Vector<Sheet> resultTables(std::span<const Result> results);

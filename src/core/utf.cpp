@@ -2,6 +2,25 @@
 
 namespace px {
 
+Text asciiLower(Text text) {
+    for (char& c : text) c = asciiLower(c);
+    return text;
+}
+
+static bool continuation(unsigned char byte) {
+    return (byte & 0xc0) == 0x80;
+}
+
+size_t utf8Floor(std::string_view text, size_t offset) {
+    while (offset && offset < text.size() && continuation(text[offset])) --offset;
+    return offset;
+}
+
+size_t utf8Ceil(std::string_view text, size_t offset) {
+    while (offset < text.size() && continuation(text[offset])) ++offset;
+    return offset;
+}
+
 char32_t nextUtf8(std::string_view text, size_t& offset) {
     if (offset >= text.size()) return invalidCode;
     auto first = static_cast<unsigned char>(text[offset++]);
@@ -11,7 +30,7 @@ char32_t nextUtf8(std::string_view text, size_t& offset) {
     char32_t code = first & (0x7f >> (count+1));
     for (unsigned i=0; i<count; ++i) {
         auto byte = static_cast<unsigned char>(text[offset++]);
-        if ((byte & 0xc0) != 0x80) return invalidCode;
+        if (!continuation(byte)) return invalidCode;
         code = (code << 6) | (byte & 63);
     }
     if ((count == 2 && code < 0x800) || (count == 3 && code < 0x10000) ||
@@ -20,8 +39,11 @@ char32_t nextUtf8(std::string_view text, size_t& offset) {
 }
 
 bool validUtf8(std::string_view text) {
-    for (size_t i = 0; i < text.size();)
-        if (nextUtf8(text, i) == invalidCode) return false;
+    // Worksheet XML is mostly ASCII. Only high bytes need scalar decoding.
+    for (size_t i = 0; i < text.size();) {
+        if (static_cast<unsigned char>(text[i]) < 0x80) ++i;
+        else if (nextUtf8(text, i) == invalidCode) return false;
+    }
     return true;
 }
 

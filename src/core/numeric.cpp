@@ -5,10 +5,8 @@
 
 namespace px {
 bool parseNumber(std::string_view text, double& value) {
-    constexpr std::string_view whitespace = " \r\n\t";
-    auto first = text.find_first_not_of(whitespace);
-    if (first == text.npos) return false;
-    text = text.substr(first, text.find_last_not_of(whitespace) - first + 1);
+    text = trimWhitespace(text);
+    if (text.empty()) return false;
     if (text.front() == '+') {
         text.remove_prefix(1);
         if (text.empty() || (text.front() != '.' && (text.front() < '0' || text.front() > '9'))) return false;
@@ -40,18 +38,10 @@ Text number(double value,Text& error) {
     return text;
 }
 
-Fit regress(std::span<const Point> points, bool origin) {
+namespace {
+Fit centeredFit(std::span<const Point> points, Point center, bool origin) {
     Fit fit;
-    if (points.size() < 2) return fit;
-    double x0 = 0, y0 = 0;
-    size_t count = 0;
-    for (auto [x,y] : points) {
-        if (!std::isfinite(x) || !std::isfinite(y)) return fit;
-        ++count;
-        x0 += (x-x0)/count;
-        y0 += (y-y0)/count;
-    }
-    if (origin) x0 = y0 = 0;
+    const auto [x0,y0] = center;
     double xx = 0, xy = 0, yy = 0;
     for (auto [x,y] : points) {
         xx += (x-x0)*(x-x0);
@@ -68,8 +58,28 @@ Fit regress(std::span<const Point> points, bool origin) {
     }
     if (yy > 0) fit.r2 = 1-rss/yy;
     auto parameters = origin ? 1u : 2u;
-    if (count > parameters) fit.variance = rss/(count-parameters);
+    if (points.size() > parameters) fit.variance = rss/(points.size()-parameters);
     return fit;
+}
+}
+
+Fit RegressionPrefix::extend(std::span<const Point> points) {
+    if (!data) data = points.data();
+    if (points.data() != data || points.size() < count) return {};
+    for (auto [x,y] : points.subspan(count)) {
+        if (!std::isfinite(x) || !std::isfinite(y)) return {};
+        ++count;
+        center.x += (x-center.x)/count;
+        center.y += (y-center.y)/count;
+    }
+    return count < 2 ? Fit{} : centeredFit(points,center,false);
+}
+
+Fit regress(std::span<const Point> points, bool origin) {
+    if (!origin) return RegressionPrefix{}.extend(points);
+    if (points.size() < 2) return {};
+    for (auto [x,y] : points) if (!std::isfinite(x) || !std::isfinite(y)) return {};
+    return centeredFit(points,{},true);
 }
 
 double quantile(Vector<double> values, double fraction) {

@@ -3,7 +3,7 @@
 #include "core/utf.h"
 #include <filesystem>
 #include <fstream>
-#include "app/extract.h"
+#include "app/entry.h"
 #include "ui/workspace.h"
 #include "ui/studio_impl.h"
 #include "io/session.h"
@@ -213,6 +213,15 @@ void test_extraction() {
     CHECK(restored.dirty() && read(savedInput.front()) == alternate);
     const Text recovered = base+"/recover.paramex";
     CHECK(restored.save(recovered,error) && read(savedInput.front()) == alternate);
+    CHECK(makeDirectory(base + "/out", error));
+    {
+        PublicationLock owner(base + "/out", error);
+        CHECK(error.empty());
+        CHECK(!w.bundle(base + "/out", error));
+        CHECK(error.starts_with("Cannot lock output directory"));
+    }
+    error.clear();
+    CHECK(!fs::exists(dir / "out" / ".paramex-publish.lock"));
     CHECK(extract(inputs,base+"/out",error)==0);
     auto saved=readSession(read(base+"/out/session.paramex"),error);
     CHECK(error.empty());

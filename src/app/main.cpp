@@ -1,5 +1,4 @@
-#include "desktop.h"
-#include "extract.h"
+#include "entry.h"
 #include "platform/dialogs.h"
 #include "platform/updater.h"
 #include <cstdio>

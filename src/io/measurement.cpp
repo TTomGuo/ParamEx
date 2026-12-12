@@ -6,7 +6,6 @@
 #include <array>
 #include <charconv>
 #include <cmath>
-#include <map>
 #include <optional>
 #include <set>
 #include <span>
@@ -16,21 +15,14 @@ namespace {
 using View = std::string_view;
 using Row = std::span<const View>;
 using Meta = decltype(Sweep::meta);
-View trim(View s) {
-    const auto i = s.find_first_not_of(" \t\r\n");
-    if (i == s.npos) return {};
-    return s.substr(i,s.find_last_not_of(" \t\r\n")-i+1);
-}
-char lower(char c) { return c >= 'A' && c <= 'Z' ? char(c+'a'-'A') : c; }
-bool same(View s, View t) {
-    return s.size() == t.size() && std::equal(s.begin(),s.end(),t.begin(),
-        [](char a,char b){ return lower(a) == lower(b); });
-}
+
+// Column labels ignore punctuation and ASCII case. Unit prefixes keep case because m and M differ by 10⁹.
 bool digit(char c) { return c >= '0' && c <= '9'; }
-bool letter(char c) { return lower(c) >= 'a' && lower(c) <= 'z'; }
-Text key(View s) {
+bool letter(char c) { return asciiLower(c) >= 'a' && asciiLower(c) <= 'z'; }
+Text key(View label) {
     Text out;
-    for (char c : s) if (letter(c) || digit(c)) out += lower(c);
+    for (char c : label)
+        if (letter(c) || digit(c)) out += asciiLower(c);
     return out;
 }
 // Role spelling and unit validation see the same bracket groups.
@@ -42,14 +34,14 @@ bool labelParts(View label, auto plain, auto unit) {
         const char closing = label[open]=='(' ? ')' : label[open]=='[' ? ']' : label[open]=='{' ? '}' : '\0';
         const auto end = label.find_first_of("([{)]}",open+1);
         if (end == label.npos || label[end] != closing) return false;
-        unit(trim(label.substr(open+1,end-open-1)));
+        unit(trimWhitespace(label.substr(open+1,end-open-1)));
         label.remove_prefix(end+1);
     }
     return true;
 }
 Role roleOf(View label) {
-    Text k;
-    labelParts(label,[&](View part){ k += key(part); },[](View){});
+    Text normalized;
+    labelParts(label, [&](View part) { normalized += key(part); }, [](View) {});
     static constexpr std::pair<View,Role> names[] = {
         {"vg",Role::VG},{"vgs",Role::VG},{"gatev",Role::VG},{"gatevoltage",Role::VG},
         {"v",Role::VG},{"voltage",Role::VG},{"voltagev",Role::VG},{"biasv",Role::VG},{"vbias",Role::VG},
@@ -58,27 +50,27 @@ Role roleOf(View label) {
         {"ig",Role::IG},{"gatei",Role::IG},{"gatecurrent",Role::IG},{"absig",Role::IG},
         {"is",Role::IS},{"sourcei",Role::IS},{"sourcecurrent",Role::IS},{"absis",Role::IS},
     };
-    for (auto [name,role] : names) if (k == name) return role;
+    for (auto [name, role] : names) if (normalized == name) return role;
     return Role::Unknown;
 }
 using Shift = std::optional<int>; // exact power of ten; nullopt means unsupported
-Shift unitShift(View u, View base) {
-    if (u.size() >= base.size() && same(u.substr(u.size()-base.size()),base)) {
-        u.remove_suffix(base.size());
-        if (u.empty()) return 0;
-        if (u == "f") return -15;
-        if (u == "p") return -12;
-        if (u == "n") return -9;
-        if (u == "u" || u == "µ" || u == "μ") return -6;
-        if (u == "m") return -3;
-        if (u == "k" || u == "K") return 3;
-        if (u == "M") return 6;
-        if (u == "G") return 9;
+Shift unitShift(View unit, View base) {
+    if (unit.size() >= base.size() && asciiEqual(unit.substr(unit.size() - base.size()), base)) {
+        unit.remove_suffix(base.size());
+        if (unit.empty()) return 0;
+        if (unit == "f") return -15;
+        if (unit == "p") return -12;
+        if (unit == "n") return -9;
+        if (unit == "u" || unit == "µ" || unit == "μ") return -6;
+        if (unit == "m") return -3;
+        if (unit == "k" || unit == "K") return 3;
+        if (unit == "M") return 6;
+        if (unit == "G") return 9;
     }
     return {};
 }
-Shift unitShift(View u, Role role) {
-    return unitShift(u, role == Role::VG || role == Role::VD ? "V" : "A");
+Shift unitShift(View unit, Role role) {
+    return unitShift(unit, role == Role::VG || role == Role::VD ? "V" : "A");
 }
 struct Units {
     Shift declared;
@@ -108,6 +100,8 @@ Shift areaShift(View unit) {
     return {};
 }
 
+// A newline inside a rival quoted cell cannot establish an independent record.
+// Claim order lets max() retain the strongest overlap across the row.
 enum class Claim { none, interiorFault, torn, closed };
 struct QuotedCell {
     View payload;
@@ -149,31 +143,34 @@ class Delimited {
             return false;
         };
         bool doubled = false;
-        const char stops[] = {sep,'\r','\n','\0'};
+        const char stops[] = {sep,'\r','\n'};
         for (;;) {
             View value;
             while (data.starts_with(' ')) data.remove_prefix(1);
             const bool quoted = data.starts_with('"');
             if (quoted) {
                 data.remove_prefix(1);
-                size_t p = 0;
+                size_t quote = 0;
                 for (;;) {
-                    p = data.find('"',p);
-                    if (p == data.npos || p+1 == data.size() || data[p+1] != '"') break;
+                    quote = data.find('"', quote);
+                    if (quote == data.npos || quote + 1 == data.size() || data[quote + 1] != '"') break;
                     doubled = true;
-                    p += 2;
+                    quote += 2;
                 }
-                value = data.substr(0,p);
+                value = data.substr(0, quote);
                 data.remove_prefix(value.size());
-                if (p == data.npos) { visit(value,true); return fail("Unterminated quoted cell"); }
+                if (quote == data.npos) {
+                    visit(value, true);
+                    return fail("Unterminated quoted cell");
+                }
                 data.remove_prefix(1);
                 while (data.starts_with(' ')) data.remove_prefix(1);
             } else {
-                value = data.substr(0,data.find_first_of(stops));
+                value = data.substr(0,data.find_first_of(stops,0,std::size(stops)));
                 data.remove_prefix(value.size());
             }
             visit(value,quoted);
-            row.push_back(trim(value));
+            row.push_back(trimWhitespace(value));
             if (data.empty()) break;
             const char end = data.front();
             data.remove_prefix(1);
@@ -214,13 +211,13 @@ public:
         Vector<View> cells;
         Text problem;
         for (size_t i = 0; i < 2; ++i) {
-            auto& f = files[i];
-            const char splits[] = {f.other(),'\r','\n',0};
-            while (!f.data.empty()) {
-                const auto start = f.data.data();
+            auto& lexer = files[i];
+            const char splits[] = {lexer.other(), '\r', '\n', 0};
+            while (!lexer.data.empty()) {
+                const auto start = lexer.data.data();
                 const auto begin = claims[i].size();
-                if (f.decode(cells,problem,[&](View v,bool quoted){
-                    if (quoted && v.find_first_of(splits) != v.npos) claims[i].push_back({v,start,Claim::closed});
+                if (lexer.decode(cells, problem, [&](View field, bool quoted) {
+                    if (quoted && field.find_first_of(splits) != field.npos) claims[i].push_back({field, start, Claim::closed});
                 })) continue;
                 const View last = claims[i].size() > begin ? claims[i].back().payload : View{};
                 claims[i].resize(begin); // no fields from a malformed record
@@ -270,16 +267,15 @@ public:
 };
 
 Text suffix(View path) {
-    Text e(path.substr(path.rfind('.') == path.npos ? path.size() : path.rfind('.')));
-    for (auto& c : e) c = lower(c);
-    return e;
+    const auto dot = path.rfind('.');
+    return dot == View::npos ? Text{} : asciiLower(Text(path.substr(dot)));
 }
 double lengthToken(View part) {
     double x;
     for (size_t i = 0; i < part.size(); ++i) {
         if (i && (letter(part[i-1]) || digit(part[i-1]))) continue;
         size_t start = i;
-        const bool prefixed = lower(part[start]) == 'l';
+        const bool prefixed = asciiLower(part[start]) == 'l';
         if (prefixed) {
             ++start;
             if (start < part.size() && (part[start] == '=' || part[start] == '_')) ++start;
@@ -288,7 +284,7 @@ double lengthToken(View part) {
         while (end < part.size() && (digit(part[end]) || part[end] == '.')) ++end;
         if (end == start || !parseNumber(part.substr(start,end-start),x) || x <= 0) continue;
         bool unit = false;
-        for (View u : {"um","µm","μm"}) if (same(part.substr(end,u.size()),u)) {
+        for (View u : {"um", "µm", "μm"}) if (asciiEqual(part.substr(end, u.size()), u)) {
             end += u.size();
             unit = true;
             break;
@@ -324,13 +320,13 @@ double channelLengthFromPath(std::string_view filename, bool allowNumericParent)
 namespace {
 // Apply a power-of-ten unit conversion before rounding to double.
 // Rounding the input and then multiplying can split aliases or erase a real step.
-double scaledDecimal(View value, int shift) {
+double scaledDecimal(View value, int shift, Text& decimal) {
     double result;
     if (!shift) return parseNumber(value,result) ? result : missing;
-    const auto e = value.find_first_of("eE");
+    const auto exponentAt = value.find_first_of("eE");
     int exponent = 0;
-    if (e != value.npos) {
-        auto digits = value.substr(e+1);
+    if (exponentAt != value.npos) {
+        auto digits = value.substr(exponentAt + 1);
         if (digits.starts_with('+')) {
             digits.remove_prefix(1);
             if (digits.empty() || !digit(digits.front())) return missing;
@@ -339,7 +335,10 @@ double scaledDecimal(View value, int shift) {
         auto parsed = std::from_chars(digits.data(),end,exponent);
         if (parsed.ec != std::errc{} || parsed.ptr != end) return missing;
     }
-    return parseNumber(Text(value.substr(0,e)) + "e" + std::to_string(static_cast<long long>(exponent)+shift),result) ? result : missing;
+    decimal.assign(value.substr(0, exponentAt));
+    decimal += 'e';
+    decimal += std::to_string(static_cast<long long>(exponent)+shift);
+    return parseNumber(decimal,result) ? result : missing;
 }
 // A scalar declaration can carry the same unit on the tag, role, magnitude or in
 // a separate cell. Resolve all declarations before interpreting the decimal.
@@ -356,7 +355,7 @@ Text scalarValue(Row row, size_t magnitude, Quantity quantity, Text& error) {
             if (unit == "cm") return 4;
             if (unit == "m") return 6;
         } else if (const auto slash = unit.find('/'); slash != View::npos) {
-            auto c = unitShift(trim(unit.substr(0,slash)),"F"), area = areaShift(trim(unit.substr(slash+1)));
+            auto c = unitShift(trimWhitespace(unit.substr(0,slash)),"F"), area = areaShift(trimWhitespace(unit.substr(slash+1)));
             if (c && area) return *c+9-*area;
         }
         return {};
@@ -383,7 +382,7 @@ Text scalarValue(Row row, size_t magnitude, Quantity quantity, Text& error) {
     if (!cells.empty()) { value = cells.front(); cells = cells.subspan(1); }
     const auto suffix = value.find_first_not_of("+-0123456789.eE");
     if (suffix != value.npos && (suffix != 0 || shiftOf(value))) {
-        declare(trim(value.substr(suffix)));
+        declare(trimWhitespace(value.substr(suffix)));
         value = value.substr(0,suffix);
     }
     for (View cell : cells) {
@@ -392,19 +391,25 @@ Text scalarValue(Row row, size_t magnitude, Quantity quantity, Text& error) {
     }
     if (!error.empty()) return error;
     if (voltage && value.empty()) return {};
-    const double scaled = scaledDecimal(value,units.declared.value_or(0));
+    Text decimal;
+    const double scaled = scaledDecimal(value,units.declared.value_or(0),decimal);
     if (!voltage && !(scaled > 0)) return error = "Expected a positive " + name + " magnitude, got '" + Text(value) + "'";
     if (!std::isfinite(scaled)) return error = "Invalid " + name + " magnitude '" + Text(value) + "'";
     return number(scaled == 0 ? 0 : scaled);
 }
+
+// EasyEXPERT setup scope spans DataName blocks until a new title resets the declarations.
 enum class Marker { ordinary, title, header, sample, wrapper, ignored };
 Marker marker(View tag) {
-    if (same(tag,"DataValue")) return Marker::sample;
-    if (same(tag,"DataName")) return Marker::header;
-    if (same(tag,"SetupTitle")) return Marker::title;
-    if (same(tag,"SetupParameters") || same(tag,"SetupParameter") || same(tag,"TestParameter") || same(tag,"MetaData"))
+    if (tag.empty() || !letter(tag.front())) return Marker::ordinary;
+    if (asciiEqual(tag, "DataValue")) return Marker::sample;
+    if (asciiEqual(tag, "DataName")) return Marker::header;
+    if (asciiEqual(tag, "SetupTitle")) return Marker::title;
+    if (asciiEqual(tag, "SetupParameters") || asciiEqual(tag, "SetupParameter") ||
+        asciiEqual(tag, "TestParameter") || asciiEqual(tag, "MetaData"))
         return Marker::wrapper;
-    if (same(tag,"PrimitiveTest") || same(tag,"AnalysisSetup") || same(tag,"Dimension1") || same(tag,"Dimension2"))
+    if (asciiEqual(tag, "PrimitiveTest") || asciiEqual(tag, "AnalysisSetup") ||
+        asciiEqual(tag, "Dimension1") || asciiEqual(tag, "Dimension2"))
         return Marker::ignored;
     return Marker::ordinary;
 }
@@ -417,31 +422,42 @@ struct Declaration {
     bool inherited = false;
     void declare(Row row, size_t magnitude, Quantity quantity) {
         Text error;
-        Text v = scalarValue(row,magnitude,quantity,error);
+        Text declared = scalarValue(row, magnitude, quantity, error);
         Kind next = error.empty() ? Kind::scalar : Kind::invalid;
-        if (v.empty()) { next = Kind::missingMagnitude; v = "Invalid voltage magnitude ''"; }
-        merge(std::move(v),next);
+        if (declared.empty()) {
+            next = Kind::missingMagnitude;
+            declared = "Invalid voltage magnitude ''";
+        }
+        merge(std::move(declared), next);
     }
-    void merge(Text v, Kind next) {
-        if (inherited || value.empty()) { value = std::move(v); kind = next; }
-        else if (value != v) { value = Sweep::conflictingBias; kind = Kind::conflict; }
+    void merge(Text declared, Kind next) {
+        if (inherited || value.empty()) {
+            value = std::move(declared);
+            kind = next;
+        } else if (value != declared) {
+            value = Sweep::conflictingBias;
+            kind = Kind::conflict;
+        }
         inherited = false;
     }
-    void apply(Sweep& s, const Text& field) const {
+    void apply(Sweep& sweep, const Text& field) const {
         const Role role = field == "VDS" ? Role::VD : field == "VGS" ? Role::VG : Role::Unknown;
         if (role != Role::Unknown && (kind == Kind::conflict || kind == Kind::missingMagnitude)) {
-            const bool measured = s.get(role) != nullptr;
+            const bool measured = sweep.get(role) != nullptr;
             const Text reason = kind == Kind::conflict ? Text("Conflicting ")+field+" declarations" : Text(field)+": "+value;
-            s.diagnostics.push_back(reason+"; "+
+            sweep.diagnostics.push_back(reason+"; "+
                 (measured ? "using measured column only." : "no measured column; correct this sweep's setup."));
-            if (measured) { s.meta.erase(field); return; }
+            if (measured) {
+                sweep.meta.erase(field);
+                return;
+            }
         } else if (kind != Kind::scalar) {
             const Text reason = kind == Kind::conflict ? "Conflicting "+field+" declarations" : value;
-            s.diagnostics.push_back(field+": "+reason);
-            s.meta[field] = reason;
+            sweep.diagnostics.push_back(field+": "+reason);
+            sweep.meta[field] = reason;
             return;
         }
-        s.meta[field] = value;
+        sweep.meta[field] = value;
     }
 };
 Text setupKey(View tag) { return key(tag.substr(0,tag.find_first_of("([{"))); }
@@ -461,20 +477,26 @@ bool startsWithMagnitude(View value) {
     if (value.starts_with('+') || value.starts_with('-')) value.remove_prefix(1);
     return (!value.empty() && digit(value.front())) ||
         (value.size() > 1 && value.front() == '.' && digit(value[1])) ||
-        same(value,"nan") || same(value,"inf") || same(value,"infinity");
+        asciiEqual(value, "nan") || asciiEqual(value, "inf") || asciiEqual(value, "infinity");
 }
-View scalarField(View label) {
-    if (label == "measurementprimarystart" || label == "primarystart") return "primary_start";
-    if (label == "measurementprimarystop" || label == "primarystop") return "primary_stop";
-    if (label == "vgsstep" || label == "vgstep" || label.ends_with("secondarystep") || label.ends_with("vgsstep")) return "VGS_step";
-    if (label.ends_with("integrationtime")) return "integration_time";
-    if (label.ends_with("timestamp") || label == "datetime" || label == "measurementtime") return "timestamp";
-    if (label == "l" || label == "length" || label == "lum" || label == "channellength" || label == "channellengthum") return "L_um";
-    if (label == "w" || label == "width" || label == "wum" || label == "channelwidth" || label == "channelwidthum") return "W_um";
-    if (label == "cox" || label == "ci" || label == "cinfcm2" || label == "cinfcm") return "Ci";
-    return {};
+// The numeric fields are a closed vocabulary, in diagnostic emission order.
+enum Field { ci, channelLength, vds, vgs, gateStep, channelWidth, drainPrimary, startVoltage, stopVoltage,
+             numericFieldCount, integrationTime = numericFieldCount, timestamp, unknown };
+constexpr const char* fieldNames[] = {"Ci","L_um","VDS","VGS","VGS_step","W_um","drain_primary",
+                                     "primary_start","primary_stop","integration_time","timestamp"};
+static_assert(std::size(fieldNames) == unknown);
+Field scalarField(View label) {
+    if (label == "measurementprimarystart" || label == "primarystart") return startVoltage;
+    if (label == "measurementprimarystop" || label == "primarystop") return stopVoltage;
+    if (label == "vgsstep" || label == "vgstep" || label.ends_with("secondarystep") || label.ends_with("vgsstep")) return gateStep;
+    if (label.ends_with("integrationtime")) return integrationTime;
+    if (label.ends_with("timestamp") || label == "datetime" || label == "measurementtime") return timestamp;
+    if (label == "l" || label == "length" || label == "lum" || label == "channellength" || label == "channellengthum") return channelLength;
+    if (label == "w" || label == "width" || label == "wum" || label == "channelwidth" || label == "channelwidthum") return channelWidth;
+    if (label == "cox" || label == "ci" || label == "cinfcm2" || label == "cinfcm") return ci;
+    return unknown;
 }
-bool textField(View field) { return field == "integration_time" || field == "timestamp"; }
+bool textField(Field field) { return field == integrationTime || field == timestamp; }
 // The channel-name and nominal-value lists may arrive in either order. Keep
 // each distinct layout until both are known; don't silently choose the last.
 struct SetupList {
@@ -489,7 +511,7 @@ struct SetupList {
 };
 struct Setup {
     Meta meta;
-    std::map<Text,Declaration> declarations;
+    std::array<Declaration,numericFieldCount> declarations;
     SetupList channels, biases;
     void add(Row row) {
         if (row.empty()) return;
@@ -512,54 +534,52 @@ struct Setup {
         }
         const Role bias = biasRole(label,values);
         if (bias != Role::Unknown) {
-            declarations[bias == Role::VG ? "VGS" : "VDS"].declare(row,label == "measurementbias" ? 2 : 1,Quantity::voltage);
+            declarations[bias == Role::VG ? vgs : vds].declare(row,label == "measurementbias" ? 2 : 1,Quantity::voltage);
             return;
         }
-        const View field = scalarField(label);
-        if (!field.empty() && !textField(field)) {
-            const auto quantity = field == "Ci" ? Quantity::capacitanceDensity :
-                field == "W_um" || field == "L_um" ? Quantity::length : Quantity::voltage;
-            declarations[Text(field)].declare(row,1,quantity);
+        const auto field = scalarField(label);
+        if (field < numericFieldCount) {
+            const auto quantity = field == ci ? Quantity::capacitanceDensity :
+                field == channelWidth || field == channelLength ? Quantity::length : Quantity::voltage;
+            declarations[field].declare(row,1,quantity);
             return;
         }
         if (label == "measurementprimarysource") {
             const Role role = values.empty() ? Role::Unknown : roleOf(values.front());
             const bool valid = role == Role::VD || role == Role::VG;
-            declarations["drain_primary"].merge(valid ? role == Role::VD ? "1" : "0" : "Unknown primary voltage source",
+            declarations[drainPrimary].merge(valid ? role == Role::VD ? "1" : "0" : "Unknown primary voltage source",
                 valid ? Declaration::Kind::scalar : Declaration::Kind::invalid);
         }
         if (label == "channelvname") channels.add(values);
         if (label == "measurementbiassource") biases.add(values);
-        if (textField(field) && !values.empty()) meta[Text(field)] = values.front();
+        if (textField(field) && !values.empty()) meta[fieldNames[field]] = values.front();
     }
-    void apply(Sweep& s) const {
-        auto& m = s.meta;
-        m = meta;
+    void apply(Sweep& sweep) const {
+        sweep.meta = meta;
         for (auto role : {Role::VD,Role::VG}) {
-            const Text field = role == Role::VD ? "VDS" : "VGS";
-            if (declarations.contains(field) || biases.rows.empty()) continue;
-            std::set<std::pair<size_t,View>> positions;
+            const auto field = role == Role::VD ? vds : vgs;
+            if (!declarations[field].value.empty() || biases.rows.empty()) continue;
+            Declaration nominal;
             bool absent = false;
             for (const auto& names : channels.rows) {
                 bool found = false;
                 for (size_t i = 0; i < names.size(); ++i) if (roleOf(names[i]) == role) {
-                    positions.emplace(i,names[i]);
+                    for (const auto& values : biases.rows) {
+                        const View cells[] = {names[i],i < values.size() ? View(values[i]) : View{}};
+                        nominal.declare(cells,1,Quantity::voltage);
+                    }
                     found = true;
                 }
                 absent |= !found;
             }
-            if (positions.empty()) continue;
-            Declaration nominal;
-            for (const auto& values : biases.rows) for (auto [i,label] : positions) {
-                const View cells[] = {label,i < values.size() ? View(values[i]) : View{}};
-                nominal.declare(cells,1,Quantity::voltage);
-            }
+            if (nominal.value.empty()) continue;
             if (absent) nominal.merge(Sweep::conflictingBias,Declaration::Kind::conflict);
-            nominal.apply(s,field);
+            nominal.apply(sweep, fieldNames[field]);
             // A channel nominal on the swept drain is not itself a hold.
-            if (role == Role::VD && nominal.kind == Declaration::Kind::scalar) m["VDS_from_channels"] = "1";
+            if (role == Role::VD && nominal.kind == Declaration::Kind::scalar) sweep.meta["VDS_from_channels"] = "1";
         }
-        for (const auto& [field,d] : declarations) d.apply(s,field);
+        for (size_t i = 0; i < declarations.size(); ++i)
+            if (!declarations[i].value.empty()) declarations[i].apply(sweep, fieldNames[i]);
     }
 };
 constexpr char noHeader[] = "No measurement header in first 200 rows. Use VG/ID, VD/ID or V/C columns; split wide sweeps first.";
@@ -578,7 +598,7 @@ bool setupRecord(Row row) {
     const auto values = row.subspan(1);
     const Role bias = biasRole(label,values);
     const auto field = scalarField(label);
-    if (bias == Role::Unknown && (field.empty() || textField(field))) return false;
+    if (bias == Role::Unknown && field >= numericFieldCount) return false;
     if (roleOf(row.front()) == Role::Unknown || values.empty() || startsWithMagnitude(values.front())) return true;
     return bias != Role::Unknown && std::none_of(values.begin(),values.end(),[&](View v) {
         return roleOf(v) != Role::Unknown && !unitShift(v,bias);
@@ -596,33 +616,37 @@ bool headerAhead(Row candidate, auto next) {
         positions.emplace_back(i,columnShift(candidate[i],role,problem).value_or(0));
     }
     Vector<View> row;
+    Text decimal;
     for (size_t i = 0; i < 200; ++i) {
         if (!next(row)) return false;
         if (setupRecord(row)) continue;
         for (auto [j,shift] : positions) {
             double raw;
-            if (j < row.size() && (std::isfinite(scaledDecimal(row[j],shift)) || (shift && parseNumber(row[j],raw))))
+            if (j < row.size() && (std::isfinite(scaledDecimal(row[j],shift,decimal)) || (shift && parseNumber(row[j],raw))))
                 return false;
         }
         if (columnCount(row) >= 2) return true;
     }
     return true; // No evidence of samples within the scan limit: don't guess.
 }
+
+// Keep missing samples in their original rows so the gate and drain traces stay aligned.
 struct Columns {
     struct Binding { size_t pos; Shift shift; size_t bad = 0, firstBad = 0; };
     Vector<Binding> indices;
-    bool infer(Row row, Sweep& s, Text& error, auto laterHeader) {
+    Text decimal;
+    bool infer(Row row, Sweep& sweep, Text& error, auto laterHeader) {
         if (row.size() < 2 || setupRecord(row) || columnCount(row) < 2) return false;
         const Role first = roleOf(row.front());
         if ((first == Role::Unknown || first == Role::VG || first == Role::VD) && laterHeader()) return false;
-        return bind(row,s,error);
+        return bind(row, sweep, error);
     }
-    bool bind(Row row, Sweep& s, Text& error) {
+    bool bind(Row row, Sweep& sweep, Text& error) {
         std::array<View,static_cast<size_t>(Role::Unknown)> seen{};
         for (size_t i = 0; i < row.size(); ++i) {
-            const Role r = roleOf(row[i]);
-            if (r == Role::Unknown) continue;
-            auto& first = seen[static_cast<size_t>(r)];
+            const Role role = roleOf(row[i]);
+            if (role == Role::Unknown) continue;
+            auto& first = seen[static_cast<size_t>(role)];
             if (!first.empty()) {
                 error = "Ambiguous columns '" + Text(first) + "' and '" + Text(row[i]) + "'";
                 return false;
@@ -630,9 +654,9 @@ struct Columns {
             first = row[i];
             const char* problem = nullptr;
             // Retain the measured role, not a usable value or an absent-column fallback.
-            indices.push_back({i,columnShift(row[i],r,problem)});
-            if (problem) s.diagnostics.push_back(Text(problem)+" unit in column "+Text(row[i]));
-            s.columns.push_back({r,Text(row[i]),{}});
+            indices.push_back({i, columnShift(row[i], role, problem)});
+            if (problem) sweep.diagnostics.push_back(Text(problem)+" unit in column "+Text(row[i]));
+            sweep.columns.push_back({role, Text(row[i]), {}});
         }
         if (indices.empty()) { error = "DataName header has no recognized measurement columns"; return false; }
         return true;
@@ -641,21 +665,21 @@ struct Columns {
         bool measured = false;
         for (size_t j = 0; j < indices.size(); ++j) {
             auto& binding = indices[j];
-            double x = missing;
-            if (binding.shift && binding.pos < row.size()) x = scaledDecimal(row[binding.pos],*binding.shift);
-            if (!std::isfinite(x) && binding.shift && !binding.bad++) binding.firstBad = line;
-            sweep.columns[j].values.push_back(x);
-            measured |= std::isfinite(x);
+            double value = missing;
+            if (binding.shift && binding.pos < row.size()) value = scaledDecimal(row[binding.pos], *binding.shift, decimal);
+            if (!std::isfinite(value) && binding.shift && !binding.bad++) binding.firstBad = line;
+            sweep.columns[j].values.push_back(value);
+            measured |= std::isfinite(value);
         }
         return measured;
     }
-    void finish(Sweep& s) const {
-        for (size_t i = 0; i < s.columns.size(); ++i) {
-            const auto& b = indices[i];
-            if (b.bad) s.diagnostics.push_back(s.columns[i].label + ": " + std::to_string(b.bad) +
-                " missing or non-finite value(s), first at row " + std::to_string(b.firstBad));
+    void finish(Sweep& sweep) const {
+        for (size_t i = 0; i < sweep.columns.size(); ++i) {
+            const auto& binding = indices[i];
+            if (binding.bad) sweep.diagnostics.push_back(sweep.columns[i].label + ": " + std::to_string(binding.bad) +
+                " missing or non-finite value(s), first at row " + std::to_string(binding.firstBad));
         }
-        if (!s.columns.empty() && s.columns.front().values.empty()) s.diagnostics.emplace_back("Header has no data rows");
+        if (!sweep.columns.empty() && sweep.columns.front().values.empty()) sweep.diagnostics.emplace_back("Header has no data rows");
     }
 };
 bool padding(Row row) { return std::ranges::all_of(row,[](View cell){ return cell.empty(); }); }
@@ -676,41 +700,66 @@ bool flatBoundary(Row row) {
 }
 constexpr char flatBlockError[] = "Unexpected acquisition record inside flat table; split measurement blocks.";
 
-Vector<Sweep> taggedSweeps(Delimited file,Text& error,DialectEvidence* evidence) {
-    bool independentHeader = false;
+// Tagged acquisition can salvage closed blocks. The active block remains provisional until a boundary or clean EOF.
+struct TaggedSweeps {
     enum class State { start, prologue, titled, preamble, bound, rejected, unknownScope };
     State state = State::start;
     Setup setup;
     Columns columns;
     Vector<Sweep> sweeps;
     size_t width = 0;
-    auto nextName = [&] {
+    bool independentHeader = false;
+
+    Text nextName() const {
         auto it = setup.meta.find("SetupTitle");
         const Text title = it != setup.meta.end() ? it->second : "Sweep "+std::to_string(sweeps.size()+1);
         Text name = title;
-        for (size_t n = 2; std::ranges::any_of(sweeps,[&](auto& s){return s.name == name;}); ++n)
+        for (size_t n = 2; std::ranges::any_of(sweeps, [&](const auto& sweep) { return sweep.name == name; }); ++n)
             name = title+" ["+std::to_string(n)+"]";
         return name;
-    };
-    auto open = [&]() -> Sweep& {
+    }
+
+    Sweep& openBlock() {
         if (!sweeps.empty()) columns.finish(sweeps.back());
-        for (auto& [field,d] : setup.declarations) d.inherited = true;
+        for (auto& declaration : setup.declarations) declaration.inherited = true;
         setup.channels.inherited = setup.biases.inherited = true;
         columns.indices.clear();
         Text name = nextName();
-        auto& s = sweeps.emplace_back();
-        s.name = std::move(name);
-        return s;
-    };
-    auto reject = [&](const char* reason) {
-        open().diagnostics.emplace_back(reason);
+        auto& sweep = sweeps.emplace_back();
+        sweep.name = std::move(name);
+        return sweep;
+    }
+
+    void rejectBlock(const char* reason) {
+        openBlock().diagnostics.emplace_back(reason);
         state = State::rejected;
-    };
-    auto invalidate = [&](const char* reason) {
+    }
+
+    void invalidateBlock(const char* reason) {
         sweeps.back().diagnostics.emplace_back(reason);
         sweeps.back().columns.clear(); columns.indices.clear();
         state = State::rejected;
-    };
+    }
+
+    Vector<Sweep> finish(Text& error) {
+        if (!error.empty()) {
+            if (state == State::bound) {
+                // No decoded boundary after these samples: even a plausible fit is untrusted.
+                error += " (block: "+sweeps.back().name+")";
+                sweeps.pop_back();
+                return std::move(sweeps); // Earlier blocks were finalized by openBlock().
+            }
+            if (state == State::titled || state == State::preamble) error += " (block: "+nextName()+")";
+            else if (state == State::rejected) error += " (block: "+sweeps.back().name+")";
+        } else if (state == State::titled || state == State::preamble) rejectBlock("Setup has no DataName block");
+        if (!sweeps.empty()) columns.finish(sweeps.back());
+        return std::move(sweeps);
+    }
+
+    Vector<Sweep> read(Delimited file, Text& error, DialectEvidence* evidence);
+};
+
+Vector<Sweep> TaggedSweeps::read(Delimited file, Text& error, DialectEvidence* evidence) {
     Vector<View> row;
     size_t line = 0;
     while (file.next(row,error,evidence)) {
@@ -722,10 +771,10 @@ Vector<Sweep> taggedSweeps(Delimited file,Text& error,DialectEvidence* evidence)
             if (file.independentControl() && row.size() > 1 && control(tag)) evidence->recognized = true;
         }
         if (tag == Marker::title) {
-            if (state == State::titled || state == State::preamble) reject("Setup has no DataName block");
+            if (state == State::titled || state == State::preamble) rejectBlock("Setup has no DataName block");
             setup = {};
             if (row.size() < 2 || row[1].empty() || control(marker(row[1]))) {
-                reject("SetupTitle has no valid sweep name");
+                rejectBlock("SetupTitle has no valid sweep name");
                 state = State::unknownScope;
             } else {
                 setup.add(row);
@@ -733,40 +782,41 @@ Vector<Sweep> taggedSweeps(Delimited file,Text& error,DialectEvidence* evidence)
             }
         } else if (state == State::unknownScope) continue; // No attributable name or geometry until the next title.
         else if (state == State::prologue && control(tag)) {
-            reject("Unknown setup identity before measurement; expected SetupTitle");
+            rejectBlock("Unknown setup identity before measurement; expected SetupTitle");
             state = State::unknownScope;
         } else if (tag == Marker::header) {
-            auto& s = open();
+            auto& sweep = openBlock();
             independentHeader = file.independent();
             Text problem;
             if (row.size() > 1 && control(marker(row[1]))) problem = "Unexpected control in DataName header";
-            else columns.bind(Row(row).subspan(1),s,problem);
+            else columns.bind(Row(row).subspan(1), sweep, problem);
             state = problem.empty() ? State::bound : State::rejected;
             if (!problem.empty()) {
-                s.diagnostics.push_back(std::move(problem));
-                s.columns.clear(); columns.indices.clear();
+                sweep.diagnostics.push_back(std::move(problem));
+                sweep.columns.clear();
+                columns.indices.clear();
             }
-            setup.apply(s);
+            setup.apply(sweep);
             width = row.size()-1;
         } else if (tag == Marker::sample) {
             if (state == State::bound) {
                 const Row cells = Row(row).subspan(1);
                 if (cells.size() <= columns.indices.back().pos || (cells.size() > width && !padding(cells.subspan(width))) ||
                     padding(cells) || control(marker(cells.front())))
-                    invalidate("DataValue does not match its DataName header");
+                    invalidateBlock("DataValue does not match its DataName header");
                 else if (columns.sample(cells,line,sweeps.back()) && evidence && independentHeader && file.independent())
                     evidence->independent = true;
-            } else if (state != State::rejected) reject("DataValue precedes DataName for this block");
-        } else if (same(row.front(),"Comment")) setup.add(row);
+            } else if (state != State::rejected) rejectBlock("DataValue precedes DataName for this block");
+        } else if (asciiEqual(row.front(), "Comment")) setup.add(row);
         else if (tag == Marker::wrapper && row.size() > 1 && control(marker(row[1]))) {
-            reject("Acquisition control nested in setup metadata");
+            rejectBlock("Acquisition control nested in setup metadata");
             state = State::unknownScope;
         } else if (preambleRecord(row)) {
             if (state == State::bound || state == State::rejected) state = State::preamble;
             setup.add(row);
         } else if (columnCount(row) >= 2) {
             const bool unknownTitle = state == State::prologue;
-            reject("Expected DataName before measurement columns");
+            rejectBlock("Expected DataName before measurement columns");
             if (unknownTitle) state = State::unknownScope;
         } else if (state == State::titled && !startsWithMagnitude(row.front())) {
             setup.add(row); // Instrument metadata within an explicitly opened setup.
@@ -775,25 +825,15 @@ Vector<Sweep> taggedSweeps(Delimited file,Text& error,DialectEvidence* evidence)
         } else {
             // A damaged sample could change a fit even if the remaining points look valid.
             if (state == State::bound && std::ranges::any_of(row,startsWithMagnitude))
-                invalidate("Unexpected untagged sample; expected DataValue or a new SetupTitle");
+                invalidateBlock("Unexpected untagged sample; expected DataValue or a new SetupTitle");
             else if (state != State::rejected)
-                reject("Unrecognized acquisition record; cannot attribute block until next SetupTitle");
+                rejectBlock("Unrecognized acquisition record; cannot attribute block until next SetupTitle");
             state = State::unknownScope;
         }
     }
-    if (!error.empty()) {
-        if (state == State::bound) {
-            // No decoded boundary after these samples: even a plausible fit is untrusted.
-            error += " (block: "+sweeps.back().name+")";
-            sweeps.pop_back();
-            return sweeps; // Earlier blocks were finalized by open().
-        }
-        if (state == State::titled || state == State::preamble) error += " (block: "+nextName()+")";
-        else if (state == State::rejected) error += " (block: "+sweeps.back().name+")";
-    } else if (state == State::titled || state == State::preamble) reject("Setup has no DataName block");
-    if (!sweeps.empty()) columns.finish(sweeps.back());
-    return sweeps;
+    return finish(error);
 }
+
 Vector<Sweep> decodeSweeps(Delimited file,View filename,Text& error,DialectEvidence* evidence = nullptr) {
     bool independentHeader = false;
     Vector<View> row;
@@ -804,7 +844,7 @@ Vector<Sweep> decodeSweeps(Delimited file,View filename,Text& error,DialectEvide
     // Structural evidence anywhere in the source takes precedence over flat inference,
     // including DataValue after what looks like an ancillary-column flat header.
     for (auto probe = file.remaining(); probe.next(row,error,evidence);)
-        if (control(marker(row.front()))) return taggedSweeps(file.remaining(),error,evidence);
+        if (control(marker(row.front()))) return TaggedSweeps{}.read(file.remaining(), error, evidence);
     if (!error.empty()) return {};
     while (file.next(row,error,evidence)) {
         ++line;
@@ -813,8 +853,8 @@ Vector<Sweep> decodeSweeps(Delimited file,View filename,Text& error,DialectEvide
         if (sweeps.empty()) {
             if (padding(row)) continue;
             if (line > 200) break;
-            Sweep s;
-            if (columns.infer(row,s,error,[&] {
+            Sweep sweep;
+            if (columns.infer(row, sweep, error, [&] {
                 auto probe = file.remaining();
                 Text ignored;
                 return headerAhead(row,[&](Vector<View>& cells) { return probe.next(cells,ignored); });
@@ -824,9 +864,9 @@ Vector<Sweep> decodeSweeps(Delimited file,View filename,Text& error,DialectEvide
                     file.attribute(*evidence);
                     evidence->recognized |= independentHeader;
                 }
-                s.name = filename.substr(filename.find_last_of("/\\")+1);
-                setup.apply(s);
-                sweeps.push_back(std::move(s));
+                sweep.name = filename.substr(filename.find_last_of("/\\")+1);
+                setup.apply(sweep);
+                sweeps.push_back(std::move(sweep));
             } else if (!error.empty()) {
                 if (evidence && file.independent()) evidence->recognized = true; // Failed binding, not a missing header.
                 return {};
@@ -850,8 +890,14 @@ struct Interpretation {
     Interpretation(Delimited file,View filename) : sweeps(decodeSweeps(file,filename,problem,&evidence)),
         support(evidence.recognized ? Evidence::recognized : Evidence::none) {
         const bool corroborated = evidence.independent || (evidence.overlap == Claim::interiorFault && evidence.recognized);
-        if (corroborated) for (const auto& s : sweeps) for (const auto& col : s.columns)
-            if (std::ranges::any_of(col.values,[](double x){ return std::isfinite(x); })) support = Evidence::measured;
+        if (corroborated) {
+            for (const auto& sweep : sweeps) {
+                for (const auto& column : sweep.columns) {
+                    if (std::ranges::any_of(column.values, [](double value) { return std::isfinite(value); }))
+                        support = Evidence::measured;
+                }
+            }
+        }
         // Independent evidence can contest a rival. It cannot make another
         // block cut from a complete quoted cell publishable in this file.
         if (evidence.overlap >= Claim::torn || (evidence.overlap == Claim::interiorFault && !evidence.recognized)) {
@@ -870,93 +916,105 @@ Vector<Sweep> textSweeps(View bytes, View filename, const Text& ext,Text& error)
         return Interpretation(Delimited(input,i ? '\t' : ',',claims[1-i]),filename);
     };
     auto comma = parse(bytes,0), tab = parse(bytes,1);
-    auto c = comma.support, t = tab.support;
+    auto commaSupport = comma.support, tabSupport = tab.support;
     const auto commaFault = comma.evidence.fault, tabFault = tab.evidence.fault;
     const auto cut = std::min(commaFault,tabFault);
-    if (cut != View::npos && ((c >= t && tabFault == cut) || (t >= c && commaFault == cut))) {
+    if (cut != View::npos && ((commaSupport >= tabSupport && tabFault == cut) ||
+                              (tabSupport >= commaSupport && commaFault == cut))) {
         // The rival may have found its first measurement *after* the fault.
         // Compare the common prefix for dialect evidence only. Never return
         // those provisional samples: the full parse drops the unfinished block.
         const auto prefix = bytes.substr(0,cut);
-        const auto pc = parse(prefix,0).support, pt = parse(prefix,1).support;
-        if ((commaFault == cut && pc != Evidence::none) || (tabFault == cut && pt != Evidence::none)) { c = pc; t = pt; }
+        const auto prefixComma = parse(prefix, 0).support, prefixTab = parse(prefix, 1).support;
+        if ((commaFault == cut && prefixComma != Evidence::none) || (tabFault == cut && prefixTab != Evidence::none)) {
+            commaSupport = prefixComma;
+            tabSupport = prefixTab;
+        }
     }
     // A disputed interpretation cannot borrow a good sample elsewhere to
     // overrule an independently recognized (even invalid) competing scope.
-    if ((c > t && comma.evidence.overlap != Claim::none && t != Evidence::none) ||
-        (t > c && tab.evidence.overlap != Claim::none && c != Evidence::none)) { error = ambiguousDelimiter; return {}; }
-    if (c != t) {
-        auto& chosen = c > t ? comma : tab;
+    if ((commaSupport > tabSupport && comma.evidence.overlap != Claim::none && tabSupport != Evidence::none) ||
+        (tabSupport > commaSupport && tab.evidence.overlap != Claim::none && commaSupport != Evidence::none)) {
+        error = ambiguousDelimiter;
+        return {};
+    }
+    if (commaSupport != tabSupport) {
+        auto& chosen = commaSupport > tabSupport ? comma : tab;
         error = std::move(chosen.problem);
         return std::move(chosen.sweeps);
     }
-    if (c != Evidence::none || comma.evidence.overlap != Claim::none || tab.evidence.overlap != Claim::none) error = ambiguousDelimiter;
+    if (commaSupport != Evidence::none || comma.evidence.overlap != Claim::none || tab.evidence.overlap != Claim::none)
+        error = ambiguousDelimiter;
     else if (!comma.problem.empty() && comma.problem != noHeader) error = std::move(comma.problem);
     else error = tab.problem.empty() ? noHeader : std::move(tab.problem);
     return {};
 }
 
-Vector<View> views(const Vector<Text>& cells) {
-    Vector<View> out;
+void views(const Vector<Text>& cells, Vector<View>& out) {
+    out.clear();
     out.reserve(cells.size());
-    for (auto& cell : cells) out.push_back(trim(cell));
-    return out;
+    for (auto& cell : cells) out.push_back(trimWhitespace(cell));
 }
 bool named(View sheet, View prefix) {
-    return sheet.size() >= prefix.size() && same(sheet.substr(0,prefix.size()),prefix) &&
+    return sheet.size() >= prefix.size() && asciiEqual(sheet.substr(0, prefix.size()), prefix) &&
         (sheet.size() == prefix.size() || sheet[prefix.size()] == '(' || sheet[prefix.size()] == ' ');
 }
 Vector<Sweep> bookSweeps(View bytes,Text& error) {
     const auto book = readMeasurementRows(bytes,error);
     if (!error.empty()) return {};
     Vector<Sweep> out;
+    Vector<View> row;
     for (const auto& sheet : book) {
-        const View name = trim(sheet.name);
+        const View name = trimWhitespace(sheet.name);
         if (named(name,"Setup")) continue;
         Setup setup;
         Text headerError;
         if (named(name,"List")) {
             for (const auto& config : book) {
-                const View configName = trim(config.name);
-                if (named(configName,"Setup") && same(trim(configName.substr(5)),trim(name.substr(4))))
-                    for (const auto& row : config.rows) {
-                        auto cells = views(row);
-                        if (taggedData(cells)) { headerError = "Measurement record in paired Setup sheet"; break; }
-                        setup.add(cells);
+                const View configName = trimWhitespace(config.name);
+                if (named(configName, "Setup") && asciiEqual(trimWhitespace(configName.substr(5)), trimWhitespace(name.substr(4))))
+                    for (const auto& cells : config.rows) {
+                        views(cells,row);
+                        if (taggedData(row)) { headerError = "Measurement record in paired Setup sheet"; break; }
+                        setup.add(row);
                     }
             }
         }
-        auto& s = out.emplace_back();
-        s.name = sheet.name;
+        auto& sweep = out.emplace_back();
+        sweep.name = sheet.name;
         Columns columns;
         for (size_t i = 0; headerError.empty() && i < sheet.rows.size(); ++i) {
-            const auto row = views(sheet.rows[i]);
+            views(sheet.rows[i],row);
             if (taggedData(row)) {
                 headerError = "Tagged measurement record on flat workbook sheet; use a plain header and data rows.";
                 break;
             }
-            if (s.columns.empty()) {
+            if (sweep.columns.empty()) {
                 if (i >= 200) break;
-                if (!columns.infer(row,s,headerError,[&] {
+                if (!columns.infer(row, sweep, headerError, [&] {
                     size_t j = i+1;
                     return headerAhead(row,[&](Vector<View>& cells) {
                         if (j == sheet.rows.size()) return false;
-                        cells = views(sheet.rows[j++]);
+                        views(sheet.rows[j++],cells);
                         return true;
                     });
                 })) {
                     if (!headerError.empty()) break;
                     setup.add(row);
+                } else {
+                    for (auto& col : sweep.columns) col.values.reserve(sheet.rows.size() - i - 1);
                 }
-            } else if (flatBoundary(row)) { headerError = flatBlockError; break; }
-            else columns.sample(row,i+1,s);
+            } else if (flatBoundary(row)) {
+                headerError = flatBlockError;
+                break;
+            } else columns.sample(row, i + 1, sweep);
         }
         if (!headerError.empty()) {
-            s.columns.clear();
-            s.diagnostics.push_back(std::move(headerError));
-        } else if (s.columns.empty()) {
+            sweep.columns.clear();
+            sweep.diagnostics.push_back(std::move(headerError));
+        } else if (sweep.columns.empty()) {
             // Notes with only prose are ancillary. Never discard a numeric table or a broken header.
-            if (same(trim(sheet.name),"Notes") && std::ranges::all_of(sheet.rows, [](const auto& row) {
+            if (asciiEqual(trimWhitespace(sheet.name), "Notes") && std::ranges::all_of(sheet.rows, [](const auto& row) {
                     return std::ranges::all_of(row, [](const Text& cell) {
                         double value;
                         return roleOf(cell) == Role::Unknown && !parseNumber(cell,value);
@@ -965,10 +1023,10 @@ Vector<Sweep> bookSweeps(View bytes,Text& error) {
                 out.pop_back();
                 continue;
             }
-            s.diagnostics.emplace_back(noHeader);
+            sweep.diagnostics.emplace_back(noHeader);
         }
-        columns.finish(s);
-        setup.apply(s);
+        columns.finish(sweep);
+        setup.apply(sweep);
     }
     if (out.empty()) error = "Workbook contains no measurement sheets";
     return out;

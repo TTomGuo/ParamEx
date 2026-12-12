@@ -17,14 +17,13 @@ size_t integer(View text, Text& error, int radix = 10) {
     if (err != std::errc{} || ptr != end) badXml(error);
     return n;
 }
-Text decode(View text,Text& error) {
-    Text out;
+void appendDecoded(Text& out,View text,Text& error) {
     while (!text.empty()) {
         const auto i = text.find('&');
         out += text.substr(0,i);
         if (i == View::npos) break;
         const auto end = text.find(';', i+1);
-        if (end == View::npos) { badXml(error); return {}; }
+        if (end == View::npos) { badXml(error); return; }
         auto entity = text.substr(i+1, end-i-1);
         if (entity == "amp") out += '&';
         else if (entity == "lt") out += '<';
@@ -34,16 +33,11 @@ Text decode(View text,Text& error) {
         else if (entity.starts_with('#')) {
             const bool hex = entity.starts_with("#x");
             size_t cp = integer(entity.substr(hex ? 2 : 1), error, hex ? 16 : 10);
-            if (cp > 0x10ffff || cp == 0) { badXml(error); return {}; }
-            if (!appendUtf8(out,static_cast<char32_t>(cp))) { error = invalidUnicode; return {}; }
-        } else { badXml(error); return {}; }
+            if (cp > 0x10ffff || cp == 0) { badXml(error); return; }
+            if (!appendUtf8(out,static_cast<char32_t>(cp))) { error = invalidUnicode; return; }
+        } else { badXml(error); return; }
         text.remove_prefix(end+1);
     }
-    return out;
-}
-View trim(View s) {
-    const auto i = s.find_first_not_of(" \t\r\n");
-    return i == s.npos ? View{} : s.substr(i,s.find_last_not_of(" \t\r\n")-i+1);
 }
 View local(View name) {
     const auto i = name.find(':');
@@ -53,17 +47,21 @@ struct Event {
     enum Kind { Start, End, Content } kind;
     View name, body;
     Text attr(View key,Text& error) const {
-        auto rest = trim(body);
+        auto rest = trimWhitespace(body);
         while (!rest.empty()) {
             const auto eq = rest.find('=');
             if (eq == rest.npos) { badXml(error); return {}; }
-            const auto k = trim(rest.substr(0,eq));
-            rest = trim(rest.substr(eq+1));
+            const auto k = trimWhitespace(rest.substr(0,eq));
+            rest = trimWhitespace(rest.substr(eq+1));
             if (rest.empty() || (rest.front() != '"' && rest.front() != '\'')) { badXml(error); return {}; }
             const auto close = rest.find(rest.front(),1);
             if (close == rest.npos) { badXml(error); return {}; }
-            if (local(k) == key) return decode(rest.substr(1,close-1),error);
-            rest = trim(rest.substr(close+1));
+            if (local(k) == key) {
+                Text value;
+                appendDecoded(value, rest.substr(1,close-1), error);
+                return value;
+            }
+            rest = trimWhitespace(rest.substr(close+1));
         }
         return {};
     }
@@ -95,6 +93,8 @@ public:
                 rest.remove_prefix(stop+terminator.size());
                 continue;
             }
+            // Reject DTDs and entity declarations. Only built-in escapes and numeric
+            // references can contribute cell text, with no external entity resolution.
             if (rest.starts_with("<!")) return badXml(error);
             size_t stop = 1;
             char quote = 0;
@@ -105,7 +105,7 @@ public:
                 else if (c == '>') break;
             }
             if (stop == rest.size()) return badXml(error);
-            auto tag = trim(rest.substr(1,stop-1));
+            auto tag = trimWhitespace(rest.substr(1,stop-1));
             rest.remove_prefix(stop+1);
             if (tag.empty()) return badXml(error);
             if (tag.front() == '/') {
@@ -139,7 +139,7 @@ Vector<Text> readStrings(View xml,Text& error) {
         if (e.name == "t") text = e.kind == Event::Start;
         if (e.kind == Event::Content && text && !phonetic) {
             if (strings.empty()) { badXml(error); return {}; }
-            strings.back() += decode(e.body,error);
+            appendDecoded(strings.back(),e.body,error);
         }
     }
     return strings;
@@ -162,6 +162,9 @@ Vector<Vector<T>> worksheet(View xml, const Vector<Text>& strings,Text& error) {
                 row = r.empty() ? grid.size()+1 : integer(r,error);
                 if (row <= grid.size() || row > 1048576) { badXml(error); return {}; }
                 grid.resize(row);
+                // Avoid repeated growth on dense instrument tables without
+                // multiplying a single sparse row's full width across the sheet.
+                if (row > 1) grid.back().reserve(std::min<size_t>(grid[row-2].size(), 16));
                 col = 0;
             }
         } else if (e.name == "c" && e.kind == Event::Start) {
@@ -183,7 +186,7 @@ Vector<Vector<T>> worksheet(View xml, const Vector<Text>& strings,Text& error) {
         } else if (inCell) {
             if (e.name == "t" || e.name == "v") capture = e.kind == Event::Start;
             else if (e.name == "rPh") phonetic = e.kind == Event::Start;
-            else if (e.kind == Event::Content && capture && !phonetic) value += decode(e.body,error);
+            else if (e.kind == Event::Content && capture && !phonetic) appendDecoded(value,e.body,error);
             else if (e.name == "c" && e.kind == Event::End) {
                 auto& cells = grid[row-1];
                 allocatedCells += col-cells.size();
@@ -194,7 +197,7 @@ Vector<Vector<T>> worksheet(View xml, const Vector<Text>& strings,Text& error) {
                     const size_t n = integer(value,error);
                     if (!error.empty() || n >= strings.size()) { badXml(error); return {}; }
                     cell = strings[n];
-                } else if (type == "inlineStr" || type == "str" || type == "e" || type == "d") cell = value;
+                } else if (type == "inlineStr" || type == "str" || type == "e" || type == "d") cell = std::move(value);
                 else if (!value.empty()) {
                     if (type == "b") value.insert(0,"Boolean ");
                     if constexpr (std::is_same_v<T,Cell>) {

@@ -1,6 +1,7 @@
 #include "dwrite_measurer.h"
 #include "dialogs.h"
 #include <dwrite_1.h>
+#include <functional>
 #include <wrl/client.h>
 
 namespace px {
@@ -20,8 +21,12 @@ struct DirectWriteMeasurer::Fonts {
         ComPtr<IDWriteTextLayout> layout;
         float advance, baseline, height;
     };
-    Vector<Cached> cache;
-    size_t next = 0;
+    // Four ways per hash bucket keep lookup bounded even when many labels collide.
+    struct Bucket {
+        Cached runs[4]{};
+        size_t next = 0;
+    };
+    Bucket cache[256];
     ComPtr<IDWriteFactory> factory;
     ComPtr<IDWriteTypography> tabular;
 };
@@ -44,8 +49,10 @@ void DirectWriteMeasurer::reset() {
 }
 MeasuredText DirectWriteMeasurer::layout(std::string_view text, float size, bool bold) {
     if (!error.empty()) return {};
-    for (const auto& run : fonts->cache)
-        if (run.size == size && run.bold == bold && run.text == text)
+    const auto hash = std::hash<std::string_view>{}(text) ^ std::hash<float>{}(size) ^ size_t(bold);
+    auto& bucket = fonts->cache[hash % std::size(fonts->cache)];
+    for (const auto& run : bucket.runs)
+        if (run.layout && run.size == size && run.bold == bold && run.text == text)
             return {run.layout.Get(), run.advance, run.baseline, run.height};
     auto u = wideText(text, error);
     if (!error.empty()) return {};
@@ -72,12 +79,8 @@ MeasuredText DirectWriteMeasurer::layout(std::string_view text, float size, bool
     UINT32 count = 0;
     if (!require(layout->GetMetrics(&metrics), error) || !require(layout->GetLineMetrics(&line, 1, &count), error)) return {};
     MeasuredText result{layout.Get(), metrics.widthIncludingTrailingWhitespace, line.baseline, line.height};
-    Fonts::Cached run{Text(text), size, bold, std::move(layout), result.advance, result.baseline, result.height};
-    if (fonts->cache.size() < 768) fonts->cache.push_back(std::move(run));
-    else {
-        fonts->cache[fonts->next] = std::move(run);
-        fonts->next = (fonts->next + 1) % fonts->cache.size();
-    }
+    auto& run = bucket.runs[bucket.next++ % std::size(bucket.runs)];
+    run = {Text(text), size, bold, std::move(layout), result.advance, result.baseline, result.height};
     return result;
 }
 }

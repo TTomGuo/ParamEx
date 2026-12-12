@@ -1,4 +1,4 @@
-#include "registration.h"
+#include "updater.h"
 #include "dialogs.h"
 #include <shobjidl.h>
 #include <wrl/client.h>

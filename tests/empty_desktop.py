@@ -48,32 +48,32 @@ def exercise(root, binary):
         assert position(h, None, 8, 8, round(1024*scale)+r.right-r.left-c.right,
                         round(680*scale)+r.bottom-r.top-c.bottom, 0x14)
         wait(lambda: active_dataset(h) == 'I–V', 'empty I–V workspace')
-        click(h, 554, 24)
+        click(h, 210, 70)
         wait(lambda: active_dataset(h) == 'TLM', 'empty TLM workspace')
-        click(h, 470, 24)
+        click(h, 46, 70)
         wait(lambda: active_dataset(h) == 'I–V', 'return to empty I–V workspace')
-        click(h, 876, 24)
-        click(h, 850, 57)
+        click(h, 64, 111)
+        click(h, 96, 142)
         wait(lambda: session.read_text() != seed, 'ordinary Save did not rewrite the empty named session')
         assert not json.loads(session.read_text())['cohorts'] and not window(pid, '#32770')
         print('PASS: Save rewrote the empty named document without a picker')
-        click(h, 876, 24)
-        click(h, 850, 82)
+        click(h, 64, 111)
+        click(h, 96, 168)
         pick_path(wait(lambda: window(pid, '#32770'), 'Save As picker'), copy)
         wait(lambda: copy.name in title(h), 'empty copy became current')
         assert copy.read_bytes() == session.read_bytes()
         get_item = api(u, 'GetDlgItem', W.HWND, W.HWND, C.c_int)
-        for x, files in ((455, True), (565, False)):
-            click(h, x, 360)  # Two recent sessions beneath the centered card.
+        for x, files in ((640, True), (773, False)):
+            click(h, x, 334)  # Two recent sessions beneath the centered card.
             picker = wait(lambda: window(pid, '#32770'), f'hero button at x={x} did not open a picker')
             # Only the files/session picker has a file-type combo box (cmb1).
             assert bool(get_item(picker, 1136)) == files, (x, title(picker))
             assert post(picker, 0x111, 2, 0)
             wait(lambda: not visible(picker), 'picker did not cancel')
         print('PASS: hero buttons opened distinct files/session and folder pickers in one click')
-        click(h, 390, 480)  # Open the second recent session, moving it to the top.
+        click(h, 510, 515)  # Open the second recent session, moving it to the top.
         wait(lambda: session.name in title(h), 'recent row opened original session')
-        click(h, 390, 480)
+        click(h, 510, 515)
         wait(lambda: copy.name in title(h), 'recent row reopened the copy')
         assert recent.read_bytes() == sentinel
         print('PASS: recent rows reopened both sessions; portable and headless modes left recent.json unchanged')
@@ -89,7 +89,7 @@ def exercise(root, binary):
         wait(lambda: not prompt(), 'Cancel did not dismiss the card')
         print('PASS: in-app Close card stayed open on repeated Close and ignored a file drop')
         assert '*' in title(h) and copy.read_bytes() == session.read_bytes()
-        click(h, 876, 24)
+        click(h, 900, 23)
         click(h, 850, 57)
         wait(lambda: '*' not in title(h), 'appended document saved')
         saved_paths = [(root / source['path']).resolve() for cohort in json.loads(copy.read_text())['cohorts']
@@ -136,7 +136,7 @@ def exercise(root, binary):
             with client_pixels(h, (width, height)) as pixel:
                 return pixel(round(x * scale), round(y * scale))
 
-        x, y = 724, 465  # Right-edge slot of the second of three centered rows.
+        x, y = 958, 494  # Right-edge slot of the second of three centered rows.
         # The workbench test verifies hover paint; this private desktop doesn't own the system cursor.
         pt = round(x * scale) | (round(y * scale) << 16)
         assert post(h, 0x200, 0, pt)
@@ -145,10 +145,10 @@ def exercise(root, binary):
         assert remove.exists() and session.name in title(h) and not window(pid, '#32770')
         print('PASS: hover × removed the Recent row without opening or deleting its session')
         stale.rename(stale.with_suffix('.moved'))
-        assert color(298, 504) == 0xffffff, 'status sample was not blank before clicking the stale row'
-        click(h, 390, 480)  # The stale row is now the second of two rows.
+        assert color(462, 542) == 0xfbf8f5, 'status sample was not blank before clicking the stale row'
+        click(h, 510, 515)  # The stale row is now the second of two rows.
         wait(lambda: recent_is(session), 'clicking the moved session did not prune recent.json')
-        wait(lambda: color(298, 504) == 0xf5f2ed, 'missing-session notice did not appear below Recent')
+        wait(lambda: color(462, 542) == 0xece7dd, 'missing-session notice did not appear below Recent')
         assert session.name in title(h) and not window(pid, '#32770')
         print('PASS: clicking a moved Unicode session pruned recent.json and displayed the empty-state notice')
         assert post(h, 0x10, 0, 0)

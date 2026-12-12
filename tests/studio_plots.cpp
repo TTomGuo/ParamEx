@@ -3,6 +3,104 @@
 
 namespace px::test {
 namespace {
+void checkTraceColors() {
+    using namespace ui;
+    constexpr Color expected[][6]{{0x003cff, 0x0023a4, 0x144f47, 0xa51e56, 0x5b59b3, 0x654900},
+                                  {0x5288ff, 0x9be5d4, 0xf47da9, 0xf8e7b9, 0xb7b9fa, 0xffffff}};
+    Fixture data;
+    auto& w = data.work;
+    for (bool dark : {false, true}) {
+        Studio view;
+        view.dark = dark;
+        auto& scene = StudioTestAccess::layout(view, w);
+        auto traces = [&] {
+            scene.build(w);
+            Vector<Color> inks;
+            for (const auto& item : scene.items)
+                if (item.mark == Mark::trace) inks.push_back(item.color);
+            return inks;
+        };
+        for (size_t branch : {0u, 1u}) {
+            press(view, w, Act::branch, branch);
+            press(view, w, Act::branch, 2);
+            const auto inks = traces();
+            const auto active = scene.colors[branch ? deep : accent];
+            const auto inactive = active | (dark ? 0x58000000u : 0x50000000u);
+            CHECK(inks.size() == 5 && inks[branch] == active && inks[1 - branch] == inactive);
+            CHECK(inks[0] != inks[1] && std::ranges::count(inks, inactive) == 2);
+        }
+        press(view, w, Act::ivView, 1);
+        const auto output = traces();
+        CHECK(std::ranges::equal(output, expected[dark]));
+        view.key(w, '2', false);
+        for (size_t i = 0; i < output.size(); ++i) {
+            for (size_t j = 0; j < i; ++j) CHECK(output[i] != output[j]);
+            scene.gate = i;
+            view.invalidate();
+            const auto tlm = traces();
+            CHECK(!tlm.empty() && tlm.front() == output[i]);
+        }
+    }
+}
+
+void checkPlotFocus() {
+    using namespace ui;
+    Fixture data;
+    auto& w = data.work;
+    Studio view;
+    view.resize(1024, 680);
+    auto& scene = StudioTestAccess::layout(view, w);
+    const auto before = view.resultsTsv(w);
+    const auto first = scene.plots.front().frame;
+    CHECK(scene.plots.size() == 2);
+    CHECK(std::ranges::any_of(scene.items, [](const Item& i) {
+        return i.mark == Mark::pin && i.text.starts_with("V_{TH} ") && i.text.ends_with(" V");
+    }));
+    CHECK(std::ranges::any_of(scene.items, [](const Item& i) {
+        return i.mark == Mark::pin && i.text.starts_with("V_{on} ") && i.text.ends_with(" V");
+    }));
+    view.key(w, 'Z', false);
+    scene.build(w);
+    CHECK(scene.plots.size() == 1 && scene.plots.front().frame.w > 2 * first.w && view.handle("VT", false).w);
+    view.key(w, 27, false);
+    scene.build(w);
+    CHECK(scene.plots.size() == 2 && scene.plots.front().frame.w == first.w);
+    press(view, w, Act::zoom, 1);
+    scene.build(w);
+    CHECK(scene.plots.size() == 1 && scene.plots.front().kind == Plot::log && !view.handle("VT", false).w);
+    press(view, w, Act::zoom, 1);
+    scene.build(w);
+    CHECK(scene.plots.size() == 2);
+    const float home = view.layout.split.y + 5;
+    CHECK(view.overSplit(600, home) && !view.overSplit(600, home + 6));
+    view.openGuide();
+    CHECK(!view.overSplit(600, home));
+    view.cancel();
+    view.savePrompt = true;
+    CHECK(!view.overSplit(600, home));
+    view.savePrompt = false;
+    view.down(w, 600, home);
+    CHECK(view.move(w, 600, -100));
+    scene.build(w);
+    CHECK(scene.split == .32f && scene.plots.front().frame.h > 50);
+    CHECK(view.move(w, 600, 900));
+    view.up(w, 600, 900);
+    scene.build(w);
+    CHECK(scene.split == .74f && scene.tableCapacity >= 2);
+    const float grip = view.layout.split.y + 5;
+    view.down(w, 600, grip, true);
+    view.up(w, 600, grip);
+    scene.build(w);
+    CHECK(view.layout.split.y + 5 == home && view.resultsTsv(w) == before && !w.dirty());
+    view.key(w, '2', false);
+    press(view, w, Act::zoom, 1);
+    scene.build(w);
+    CHECK(scene.plots.size() == 1 && scene.plots.front().kind == Plot::contact);
+    view.key(w, 'Z', false);
+    scene.build(w);
+    CHECK(scene.plots.size() == 2);
+}
+
 void checkPlotGeometry() {
     using namespace ui;
     struct Case {
@@ -79,7 +177,7 @@ void checkPlotGeometry() {
             CHECK(xUnit.r.y == bottom + 22 && xUnit.r.h == 18 && xUnit.r.y + xUnit.r.h <= rect.y + rect.h);
             size_t yTicks = 0, xTicks = 0;
             for (const auto& item : scene.items) if (item.mark == Mark::text) {
-                if ((item.flags >> 2) == 2 && item.r.x < frame.x) {
+                if ((item.flags >> 2) == 2 && item.r.x < frame.x && item.r.y >= frame.y - 8) {
                     ++yTicks;
                     CHECK(item.r.x >= rect.x && item.r.x + item.r.w <= frame.x - 4 && separate(unit.r, item.r));
                     CHECK(scene.measure.advance(item.text, item.size) <= item.r.w);
@@ -99,7 +197,7 @@ void checkPlotGeometry() {
                 CHECK(quality != scene.items.end() && quality->r.y > rect.y + 24);
             if (quality != scene.items.end() && quality->r.y > rect.y + 24) {
                 const float qRight = quality->r.x + quality->r.w;
-                CHECK(qRight <= right);
+                CHECK(qRight <= rect.x + rect.w);
                 CHECK(quality->r.y + quality->r.h < frame.y);
             }
             if (!log) continue;
@@ -126,6 +224,8 @@ void checkPlotGeometry() {
 
 void checkPlotCases() {
     using namespace ui;
+    checkTraceColors();
+    checkPlotFocus();
     checkPlotGeometry();
     for (bool snap : {false, true}) {
         Band b{};
@@ -200,7 +300,7 @@ void checkPlotCases() {
                     end = entry->r.x + entry->r.w;
                 }
                 const auto bound = std::ranges::find(layout.items, Mark::boundText, &Item::mark);
-                CHECK(bound != layout.items.end() && bound->r.x > end && bound->r.contains(bound->r.x, title->r.y + title->r.h / 2));
+                CHECK(bound != layout.items.end() && (bound->r.y > title->r.y + title->r.h || bound->r.x > end));
                 const auto forward = std::ranges::find(layout.targets, Act::branch, &Target::act);
                 CHECK(forward != layout.targets.end() && std::ranges::any_of(layout.items, [&](const Item& item) {
                     return item.mark == Mark::fill && item.r.x == forward->r.x - 2 && item.r.w == forward->r.w + 4;
@@ -244,7 +344,7 @@ void checkPlotCases() {
     const auto trace = std::find_if(scene.items.begin(), scene.items.end(), [](const auto& item) {
         return item.mark == Mark::trace;
     });
-    CHECK(trace != scene.items.end() && trace->color == Studio::Impl::colors[deep]);
+    CHECK(trace != scene.items.end() && trace->color == Studio::Impl::themeColors[0][deep]);
     const auto legend = std::find_if(scene.items.begin(), scene.items.end(), [](const auto& item) {
         return item.mark == Mark::text && item.text == "|I_{D}|";
     });
@@ -312,7 +412,7 @@ void checkSweepIdentity(const fs::path& directory) {
     for (const auto& item : state.items) {
         if (item.mark != ui::Mark::text) continue;
         if (view.layout.drawer.contains(item.r.x,item.r.y) && item.text == expected) ++pairedCells;
-        if (item.text.starts_with("ΔV_{TH}") && item.text.find(expected) != Text::npos) context = true;
+        if (item.text == expected && view.layout.stage.contains(item.r.x, item.r.y) && item.r.y < 112) context = true;
     }
     CHECK(context && pairedCells == 3); // two records and one device-weighted footer
     for (size_t i = 0; i < 2; ++i) {

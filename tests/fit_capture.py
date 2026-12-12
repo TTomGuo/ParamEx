@@ -79,10 +79,19 @@ def exercise(root, binary, protected_pid):
             print('PASS: caption Close reverted an invalid W draft and exited without a save prompt')
             return
 
+        # Theme and focus are presentation state. Exercise both before measuring the handles.
+        for key in ('T', 'T', 'Z', 'Z'):
+            assert send(h, 0x100, ord(key), 1, 2, 1000, None)
+        pointer(0x201, 634, 422)
+        pointer(0x200, 634, 470)
+        pointer(0x202, 634, 470, False)
+        pointer(0x203, 634, 470)  # Double-click restores the default split.
+        pointer(0x202, 634, 470, False)
+        assert '*' not in title(h)
         base = wait(fit, 'no two readable original endpoints on private desktop')
         print(f'private PID={pid} DPI={dpi(h)} client={client} original={base}', flush=True)
-        # Compact VT frame starts at 240 (rail) + 18 (stage padding) + 68 (axis strips).
-        assert 325 <= base[0] < base[1] <= 614, base
+        # Compact VT frame starts at 244 (rail) + 24 (stage and card padding) + 68 (axis strips).
+        assert 335 <= base[0] < base[1] <= 608, base
         target = round(sum(base)/2)
         assert base[0]+5 < target < base[1]-5 and gui().capture is None
 
@@ -98,7 +107,7 @@ def exercise(root, binary, protected_pid):
 
         def pan():
             start = round(sum(base)/2)
-            shift = 36  # Two volts on the compact 287 DIP frame (16 V span).
+            shift = 34  # Two volts on the compact 271 DIP frame (16 V span).
             end = start + shift
             pointer(0x201, start, 254)
             pointer(0x200, end, 254)
@@ -130,7 +139,7 @@ def exercise(root, binary, protected_pid):
         wait(lambda: fit() == base, 'Escape did not restore a panned range')
         assert '*' not in title(h)
         print('PASS: Escape restored both panned VT limits without marking the session dirty')
-        for i, y in enumerate((412, 720)):  # Below the plot, then outside the client.
+        for i, y in enumerate((448, 720)):  # Below the plot, then outside the client.
             drag(i)
             pointer(0x202, target, y, False)
             assert not editor(), 'VT release opened a reason editor'
@@ -143,7 +152,7 @@ def exercise(root, binary, protected_pid):
         print('PASS: each outside release applied one VT limit without opening an editor')
 
         def save_override():
-            click(h, 876, 24)
+            click(h, 900, 23)
             click(h, 850, 57)
 
             def saved():
@@ -168,7 +177,7 @@ def exercise(root, binary, protected_pid):
         print(f'PASS: saved exact VT bounds {override["xMin"]} .. {override["xMax"]} in place, no reason')
         original = session.read_bytes()
         copy = root / 'fit copy.paramex'
-        click(h, 876, 24)  # Save menu
+        click(h, 900, 23)  # Save menu
         click(h, 850, 82)  # Save As
         picker = wait(lambda: window(pid, '#32770'), 'Save As picker')
         pick_path(picker, copy)
@@ -237,7 +246,7 @@ def exercise(root, binary, protected_pid):
             if key == 27:
                 assert '*' not in title(h), 'Escape committed the pending width'
             else:
-                click(h, 876, 24)
+                click(h, 900, 23)
                 click(h, 850, 57)
                 wait(lambda: '*' not in title(h), 'edited width did not save')
                 device = json.loads(copy.read_text())['cohorts'][0]['substrates'][0]['devices'][0]
@@ -272,7 +281,7 @@ def exercise(root, binary, protected_pid):
         assert editor() == child and read_draft(child) == 'abc'
         assert post(child, 0x100, 27, 0)
         wait(lambda: not visible(menu), 'native EDIT menu did not dismiss')
-        row = W.POINT(round(70 * scale), round(104 * scale))
+        row = W.POINT(round(70 * scale), round(150 * scale))
         assert client_to_screen(h, C.byref(row))
         menu = context(h, row.x, row.y)
         assert not editor() and '*' not in title(h)
@@ -298,7 +307,7 @@ def exercise(root, binary, protected_pid):
             write_draft(child, label)
             click(h, 30, 460)
             wait(lambda: not editor(), 'leaving a layer label trapped focus')
-            click(h, 876, 24)
+            click(h, 900, 23)
             click(h, 850, 57)
             wait(lambda: '*' not in title(h), 'label edit not saved')
             device = json.loads(reopened.read_text(encoding='utf-8'))['cohorts'][0]['substrates'][0]['devices'][0]

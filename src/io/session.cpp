@@ -1,5 +1,6 @@
 #include "session.h"
 #include "core/numeric.h"
+#include "core/utf.h"
 #include <cmath>
 #include <span>
 
@@ -7,11 +8,11 @@ namespace px {
 namespace {
 using View = std::string_view;
 bool legacySweep(View name) {
-    if (name.empty() || (name.front() != 'C' && name.front() != 'c')) return false;
+    if (name.empty() || asciiLower(name.front()) != 'c') return false;
     name.remove_prefix(1);
     if (name.starts_with('-')) name.remove_prefix(1);
     else if (name.starts_with("–")) name.remove_prefix(View("–").size());
-    return name == "F" || name == "f" || name == "V" || name == "v";
+    return asciiEqual(name, "f") || asciiEqual(name, "v");
 }
 struct Dimension { const char* name; double Geometry::*field; };
 constexpr Dimension fields[] = {
@@ -122,7 +123,7 @@ struct Reader {
         if (!s.sha256.empty() && (s.sha256.size()!=64 ||
             s.sha256.find_first_not_of("0123456789abcdefABCDEF")!=s.sha256.npos))
             { if (error.empty()) error = "invalid source SHA-256"; return; }
-        for (char& c:s.sha256) if (c>='A' && c<='F') c+=32;
+        for (char& c : s.sha256) c = asciiLower(c);
         s.lengthUm = numericField(obj,"lengthUm");
         if (s.lengthUm <= 0) error = "Nonpositive source lengthUm";
         obj.take("expectsCv",error);

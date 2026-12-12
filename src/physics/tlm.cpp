@@ -163,6 +163,7 @@ void collect(const TlmInput& input, LengthGroups& groups, double leakageFactor, 
         double conductance;
         if (!swept) {
             Vector<double> readings;
+            readings.reserve(points.size());
             for (auto p : points) readings.push_back(p.y/p.x);
             conductance = quantile(std::move(readings),.5);
         } else {
@@ -193,16 +194,8 @@ Text drainLabel(const TlmDrain& d) {
         label += " (read " + range(d.start) + " V)";
     return label;
 }
-} // namespace
 
-void labelTlmPopulations(Vector<TlmGate*>& gates) {
-    // Sort by the evidence, not by substrate or file order. Never chain adjacent
-    // matches: the combined population must pass the same test as a length fit.
-    std::ranges::sort(gates, {}, [](const TlmGate* gate) {
-        const auto& d = gate->drain;
-        return std::tie(d.swept,d.nominal.low,d.nominal.high,d.nominalEnd.low,d.nominalEnd.high,
-                        d.start.low,d.start.high,d.end.low,d.end.high);
-    });
+void labelBranch(std::span<TlmGate*> gates) {
     struct Population { TlmDrain drain; Vector<TlmGate*> members; };
     Vector<Population> populations;
     for (auto* gate : gates) {
@@ -229,6 +222,23 @@ void labelTlmPopulations(Vector<TlmGate*>& gates) {
     for (const auto& [d,members] : populations) {
         const auto label = drainLabel(d);
         for (auto* gate : members) gate->condition = label;
+    }
+}
+} // namespace
+
+void labelTlmPopulations(Vector<TlmGate*>& gates) {
+    // Sort by the evidence, not by substrate or file order. Never chain adjacent
+    // matches: the combined population must pass the same test as a length fit.
+    std::ranges::sort(gates, {}, [](const TlmGate* gate) {
+        const auto& d = gate->drain;
+        return std::tie(gate->branch,d.swept,d.nominal.low,d.nominal.high,d.nominalEnd.low,d.nominalEnd.high,
+                        d.start.low,d.start.high,d.end.low,d.end.high);
+    });
+    for (size_t i = 0; i < gates.size();) {
+        size_t end = i + 1;
+        while (end < gates.size() && gates[end]->branch == gates[i]->branch) ++end;
+        labelBranch(std::span(gates).subspan(i, end - i));
+        i = end;
     }
 }
 
@@ -283,24 +293,30 @@ Analysis tlm(std::span<const TlmInput> inputs, std::span<const Override> windows
             }
             scope.condition = drainLabel(drain);
         }
-        std::map<double,Vector<double>> byLength;
+        struct Average { double value = 0; size_t count = 0; };
+        std::map<double,Average> byLength;
         double width = noMetric, ci = noMetric;
         bool first = true;
         for (auto& d : devices) {
-            byLength[d.length].push_back(d.resistance*d.width*1e-4);
+            auto& rw = byLength[d.length];
+            rw.value += (d.resistance*d.width*1e-4 - rw.value) / ++rw.count;
             if (w && (d.length < w->xMin || d.length > w->xMax)) continue;
             if (first) { width = d.width; ci = d.ci; first = false; }
             if (d.width != width) width = noMetric;
             if (d.ci != ci) ci = noMetric;
         }
         Curve curve{"RtotW",label,{}};
-        Vector<Point> selected;
-        for (auto& [length,rw] : byLength) {
-            Point p{length,mean(rw)};
-            curve.points.push_back(p);
-            if (!w || (validWindow(*w) && p.x >= w->xMin && p.x <= w->xMax)) selected.push_back(p);
+        curve.points.reserve(byLength.size());
+        for (auto& [length,rw] : byLength) curve.points.push_back({length,rw.value});
+        // The length map is ordered, so a review selects one continuous slice.
+        std::span<const Point> selected = curve.points;
+        if (w) {
+            if (!validWindow(*w)) selected = {};
+            while (!selected.empty() && selected.front().x < w->xMin) selected = selected.subspan(1);
+            while (!selected.empty() && selected.back().x > w->xMax) selected = selected.first(selected.size()-1);
         }
-        a.curves.push_back(std::move(curve));
+        // With fewer than three distinct lengths a line has no residual check.
+        // Rtot·W is in Ω·cm but L is in µm, so convert the slope by 10⁴ for Ω/square.
         Metric sheet = metric("Rsh",label,noMetric,"TLM needs at least three distinct channel lengths.");
         sheet.tlmGate = index;
         if (selected.size() >= 3) {
@@ -310,8 +326,11 @@ Analysis tlm(std::span<const TlmInput> inputs, std::span<const Override> windows
                 setFit(sheet,fit,selected,w);
             } else sheet.reason = "Rejected TLM slope or R2 below 0.98.";
         }
+        a.curves.push_back(std::move(curve));
         if (!std::isfinite(sheet.value)) failedReview(sheet,w);
         a.metrics.push_back(sheet);
+        // The intercept represents two contacts. A negative extrapolation rules out
+        // contact quantities even when the sheet slope passes its own screen.
         const bool negative = sheet.intercept < 0;
         const char* widthError = negative ? "Negative contact intercept." : "Common contact width required.";
         double rcw = negative ? noMetric : sheet.intercept/2, rc = rcw/(width*1e-4);

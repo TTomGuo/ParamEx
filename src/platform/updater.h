@@ -12,6 +12,11 @@ enum class UpdateFetchResult { Unavailable, Invalid, Ok };
 using UpdateFetch = UpdateFetchResult (*)(std::string_view url, size_t cap, HANDLE cancel, Text& bytes);
 UpdateResult checkUpdate(const Text& target, HANDLE cancel, Text& version,
                          std::string_view current = appVersion, UpdateFetch fetch = nullptr);
+// Called from the Studio's initialized COM apartment.
+void saveStudioShortcut(const Text& exe, const Text& menuDirectory);
+// True when the default open command was successfully changed.
+bool registerSessionType(HKEY classes, const Text& exe);
+
 Text updateExePath();
 void cleanupUpdate(const Text& target);
 bool stripPortable(int& argc, wchar_t** argv);

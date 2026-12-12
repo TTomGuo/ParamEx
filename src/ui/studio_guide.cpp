@@ -5,37 +5,60 @@
 namespace px {
 using namespace ui;
 namespace {
-constexpr Str topics[]{"Formats", "Columns", "Bias & Geometry", "Auto Gates", "Fit Windows"};
-constexpr Str formats = "EasyEXPERT CSV, delimited text or Excel (.xlsx).";
-constexpr Str details[][5]{
-    {formats, "V_{GS} and I_{D}. Include I_{G} for leakage checks.",
-     "Supply W, L and C_{ox} for mobility. Auto uses measured or fallback V_{DS}; Sat and Lin override it.",
-     "Check overdrive before R². Reject a half-window slope change above 10% in saturation.",
-     "Release the handle to apply a manual window. Warnings still flag fit quality. Reset to Auto affects only that plot."},
-    {formats, "V_{DS} and I_{D}. Include V_{GS} as a column or fixed gate bias.",
-     "Each gate step has its own fit. Positive and negative drain branches are separate.",
-     "Use at least three distinct voltages. The high-field fit starts at 70% of peak |V_{DS}|.",
-     "Release the handle to apply a manual drain-bias window. Slope and linearity warnings still apply."},
-    {formats, "I_{D} and measured or fixed V_{DS}. Optional I_{S} and I_{G} constrain channel current.",
-     "Supply W and L per device. L can be inferred from a folder or filename, such as L50 or 50um.",
-     "Fit ≥ 3 distinct lengths per gate. Require positive slope and R² ≥ 0.98.",
-     "Reset to Auto clears a saved length-window override for the selected gate. Rejected fits retain diagnostics."}
+struct SpecRow {
+    Str key, value;
+};
+constexpr SpecRow specs[][6]{
+    {{"Required", "V_{GS}, I_{D}"},
+     {"Optional", "I_{G} (leakage), V_{DS}"},
+     {"Mobility", "W, L, C_{ox}"},
+     {"Saturation", "Half-window slope shift ≤ 10%"},
+     {"Swing", "≥ 1 dec (R² ≥ 0.99)\n≥ 0.3 dec (R² ≥ 0.90, Warn)"},
+     {"Manual", "Drag handles to resize\nDouble-click window to reset"}},
+    {{"Required", "V_{DS}, I_{D}"},
+     {"Gate steps", "V_{GS} column or fixed bias"},
+     {"Ohmic", "Lowest 30% of |V_{DS}|, ≤ 0.2 V"},
+     {"Saturation", "Top 30% of |V_{DS}| (≥ 3 voltages)"},
+     {"Polarities", "+V_{DS} and −V_{DS} fit separately"},
+     {"Manual", "Drag handles to resize\nDouble-click window to reset"}},
+    {{"Required", "I_{D}, V_{DS}, W, L"},
+     {"Optional", "I_{S}, I_{G} (leakage)"},
+     {"Lengths", "≥ 3 distinct lengths\nPositive slope, R² ≥ 0.98"},
+     {"Length L", "Metadata or inline edit\nFolder / name (L50, 50um)"},
+     {"Mobility", "Adjacent gate steps\nShared positive C_{ox}"},
+     {"Reset", "Clears active gate override only"}}
+};
+constexpr Str shortcuts[][2]{
+    {"1 / 2", "I–V / TLM workspace"}, {"J / K", "Next / previous device"},
+    {"F / B", "Forward / reverse branch"}, {"X", "Exclude / include device"},
+    {"Z", "Zoom plot / restore pair"}, {"T", "Light / dark theme"},
+    {"Ctrl+C", "Copy table (TSV)"}, {"Ctrl+O / Shift+O", "Open files / folder"},
+    {"Ctrl+S / Shift+S", "Save / Save As"}, {"Ctrl+E", "Export bundle"},
+    {"Double-click", "Reset manual window / split"}, {"? / Esc", "Guide / cancel"}
 };
 
-Text wrap(DirectWriteMeasurer& measure, Str words, float width, float& height, float fontSize = 12) {
+Text wrap(DirectWriteMeasurer& measure, Str words, float width, float& height, float size = Tokens::body) {
     Text out;
-    size_t start = 0;
-    unsigned lines = 1;
-    for (size_t end = words.find(' '); end != Str::npos; end = words.find(' ', end + 1)) {
-        const size_t next = words.find(' ', end + 1);
-        if (measure.advance(words.substr(start, next - start), fontSize) <= width) continue;
-        out += words.substr(start, end - start);
-        out += '\n';
-        start = end + 1;
+    unsigned lines = 0;
+    for (size_t pos = 0; pos <= words.size();) {
+        const size_t nl = words.find('\n', pos);
+        const Str line = words.substr(pos, nl - pos);
+        if (lines) out += '\n';
         ++lines;
+        size_t start = 0;
+        for (size_t end = line.find(' '); end != Str::npos; end = line.find(' ', end + 1)) {
+            const size_t next = line.find(' ', end + 1);
+            if (measure.advance(line.substr(start, next - start), size) <= width) continue;
+            out += line.substr(start, end - start);
+            out += '\n';
+            start = end + 1;
+            ++lines;
+        }
+        out += line.substr(start);
+        if (nl == Str::npos) break;
+        pos = nl + 1;
     }
-    out += words.substr(start);
-    height = lines * (fontSize * 1.3f) + 4;
+    height = lines * (size * 1.35f) + 4;
     return out;
 }
 } // namespace
@@ -43,7 +66,7 @@ Text wrap(DirectWriteMeasurer& measure, Str words, float width, float& height, f
 void Studio::Impl::drawEquation(Painter& painter, const Item& item) {
     const auto& row = latex::rows[item.flags];
     const R box = item.r;
-    const float scale = std::min({1.65f / latex::units, box.w / row.w, box.h / row.h});
+    const float scale = item.size;
     if (scale <= 0) return;
     const float x = box.x + (box.w - row.w * scale) / 2;
     const float y = box.y + (box.h - row.h * scale) / 2;
@@ -55,143 +78,149 @@ void Studio::Impl::drawEquation(Painter& painter, const Item& item) {
 
 void Studio::Impl::guide() {
     targets.clear(); // Only controls on the modal guide can receive input.
-    add(Mark::fill, {0, 0, width, height}, 0x73000f30);
-    const float w = std::min(880.f, width - 64), h = std::min(576.f, height - 56);
+    box({0, 0, width, height}, scrim);
+    const float w = std::min(920.f, width - 64), h = std::min(600.f, height - 56);
     guideBox = {(width - w) / 2, (height - h) / 2, w, h};
     const auto r = guideBox;
-    const float left = r.x + 24, right = r.x + w - 24;
-    plate(r, white, edge, Tokens::card);
-    const float titleWidth = measure.advance("Technical Guide", Tokens::brand, true);
-    const auto baseline = centerText({left, r.y, titleWidth, 54}, "Technical Guide", {Tokens::brand, primary, true});
-    baselineText({left + titleWidth + 10, r.y, 95, 54}, baseline, Text("v").append(appVersion), {Tokens::body, muted});
+    const float left = r.x + 212, right = r.x + w - 24;
+    plate(r, surface, edge, Tokens::card);
+    box({r.x, r.y, 188, h}, railBg, Tokens::card);
+    add(Mark::tft, {r.x + 18, r.y + 20, 28, 28});
+    centerText({r.x + 54, r.y + 14, 120, 24}, "ParamEx", {15, white, true});
+    centerText({r.x + 54, r.y + 35, 120, 16}, Text("v").append(appVersion), {11, white});
     const size_t page = s.guideTab;
-    const bool iv = page < 2;
-    constexpr float tabW = 71;
-    const R tabs{r.x + (w - 2 * tabW - 6) / 2, r.y + 12, 2 * tabW + 6, 30};
-    plate(tabs, mat, edge, Tokens::card);
-    segment({tabs.x + 3, tabs.y + 3, tabW, 24}, "I–V", Act::guideTab, guideIvMode, iv);
-    segment({tabs.x + 3 + tabW, tabs.y + 3, tabW, 24}, "TLM", Act::guideTab, 2, !iv);
+    constexpr Str sections[]{"I–V", "TLM", "Reference"};
+    for (size_t i = 0; i < std::size(sections); ++i) {
+        const R nav{r.x + 12, r.y + 82 + i * 41, 164, 36};
+        const bool active = i == 0 ? page < 2 : page == i + 1;
+        if (active || nav.contains(pointerX, pointerY))
+            box(nav, active ? actionFill : railPanel, Tokens::control);
+        centerText(insetRect(nav, {12, 0, 6, 0}), sections[i], {13, white, active});
+        hit(nav, Act::guideSection, i);
+    }
+    centerText({left, r.y, 158, 54}, "Technical Guide", {19, primary, true});
+    if (page < 2)
+        ivSwitch(left + 174, r.y + (54 - Tokens::controlH) / 2, Act::guideTab, 0, 1, page == 0);
     const R close = guideClose();
     constexpr const char* statuses[]{"Check for updates", "Checking…", "Up to date", "Check failed · Retry",
-                                     "Folder is read-only · Retry"};
+                                     "App folder read-only · Retry"};
     const auto title = s.updateVersion.empty()
         ? Text(statuses[static_cast<size_t>(s.updateState)]) : "Restart to v" + s.updateVersion;
     const auto update = !s.updateVersion.empty() ? Act::restartUpdate
                       : s.updateState == UpdateView::checking ? Act::none : Act::checkUpdate;
-    constexpr float updateGap = 8, updatePadding = 18;
-    const auto display = middle(measure, title, close.x - tabs.x - tabs.w - 2 * updateGap - updatePadding,
-                                Tokens::small, true);
-    const float updateWidth = measure.advance(display, Tokens::small, true) + updatePadding;
-    compactButton({close.x - updateWidth - updateGap, close.y, updateWidth, close.h}, display, update);
+    colors = themeColors[1];
+    compactButton({r.x + 12, r.y + h - 46, 164, 30}, middle(measure, title, 154, 11, true), update);
+    colors = themeColors[s.dark];
     if (close.contains(pointerX, pointerY)) plate(close, raised, edge, Tokens::control);
     add(Mark::close, close, colors[muted]);
     line(left, r.y + 54, right, r.y + 54, edge);
 
-    if (iv) {
-        const float y = r.y + 62;
-        box({left, y, 122, Tokens::controlH}, raised, Tokens::card);
-        segment({left + 2, y + 2, 60, 24}, "Transfer", Act::guideTab, 0, page == 0);
-        segment({left + 62, y + 2, 58, 24}, "Output", Act::guideTab, 1, page == 1);
+    const bool reference = page == 3;
+    const float leftWidth = reference ? 288.f : 254.f;
+    const float col = left + leftWidth + 20;
+    constexpr float keyW = 72, valX = keyW + 8;
+    Text paragraphs[6];
+    float rowHeights[6]{};
+    constexpr float shortcutHeight = 38;
+    float leftHeight = 30;
+    if (reference) {
+        leftHeight += std::size(shortcuts) * shortcutHeight;
+    } else {
+        for (size_t i = 0; i < 6; ++i) {
+            paragraphs[i] = wrap(measure, specs[page][i].value, leftWidth - valX, rowHeights[i], Tokens::small);
+            leftHeight += std::max(24.f, rowHeights[i]) + 16;
+        }
     }
-
-    constexpr float keyWidth = 93, leftWidth = 264, gutter = 20;
-    const float col = left + leftWidth + gutter, valueWidth = leftWidth - keyWidth;
-    Text paragraphs[std::size(topics)];
-    float rowHeights[std::size(topics)]{};
-    float leftHeight = 32;
-    for (size_t i = 0; i < std::size(topics); ++i) {
-        paragraphs[i] = wrap(measure, details[page][i], valueWidth, rowHeights[i]);
-        leftHeight += rowHeights[i] + 12;
-    }
-    constexpr float firstCardY = 30, cardGap = 8, thresholdH = 144, swingH = 128, capacitanceH = 100;
-    constexpr float swingY = firstCardY + thresholdH + cardGap, capacitanceY = swingY + swingH + cardGap;
-    const float bodyY = iv ? 98.f : 65.f;
-    const R body{left, r.y + bodyY, right - left, h - bodyY - 57};
-    const float cardHeight = page == 0 ? capacitanceY + capacitanceH : page == 1 ? 290.f : 315.f;
+    constexpr float bodyY = 64;
+    const R body{left, r.y + bodyY, right - left, h - bodyY - 16};
+    constexpr float heights[]{515, 286, 306, 344};
+    const float cardHeight = heights[page];
     guideScrollMax = std::max(0.f, std::max(cardHeight, leftHeight) - body.h);
     guideScroll = std::clamp(guideScroll, 0.f, guideScrollMax);
     add(Mark::clip, body);
     const float top = body.y - guideScroll;
-    centerText({left, top, leftWidth, 22}, "Input & Quality Gates", {Tokens::title, primary, true});
-    centerText({col, top, right - col, 22}, "Extraction Equations", {Tokens::title, primary, true});
-    float y = top + 32;
-    for (size_t i = 0; i < std::size(topics); ++i) {
-        label({left, y, keyWidth - 4, 20}, topics[i], {Tokens::small, shade, true});
-        label({left + keyWidth, y, valueWidth, rowHeights[i]}, paragraphs[i], 12);
-        y += rowHeights[i] + 12;
-        if (i + 1 < std::size(topics)) line(left, y - 7, left + leftWidth, y - 7, grid);
+    centerText({left, top, leftWidth, 22}, reference ? "Shortcuts" : "Inputs & Rules", {Tokens::title, primary, true});
+    float y = top + 34;
+    if (reference) {
+        for (const auto& row : shortcuts) {
+            centerText({left, y, 100, shortcutHeight}, row[0], {Tokens::body, shade, true});
+            centerText({left + 108, y, leftWidth - 108, shortcutHeight}, row[1], {Tokens::body, primary});
+            y += shortcutHeight;
+        }
+    } else {
+        centerText({col, top, right - col, 22}, "Extraction Equations", {Tokens::title, primary, true});
+        for (size_t i = 0; i < 6; ++i) {
+            const float rh = std::max(24.f, rowHeights[i]);
+            label({left, y, keyW, 20}, specs[page][i].key, {Tokens::small, shade, true});
+            label({left + valX, y, leftWidth - valX, rh}, paragraphs[i], {Tokens::small, primary});
+            y += rh + 16;
+            if (i + 1 < 6) line(left, y - 9, left + leftWidth, y - 9, grid);
+        }
     }
 
-    const float x = col + 14;
     auto card = [&](float offset, float cardH, Str title, Str note, int firstRow, int rows) {
         const R frame{col, top + offset, right - col, cardH};
-        const float inner = frame.w - 28;
-        add(Mark::fill, frame, 0xf4f8fb, Tokens::card);
+        const float x = col + 14, inner = frame.w - 28;
+        box(frame, mat, Tokens::card);
         border(frame, edge, Tokens::card);
-        centerText({x, frame.y, inner, 26}, title, {Tokens::title, shade, true});
-        float captionHeight;
-        const Text caption = wrap(measure, note, inner, captionHeight, Tokens::small);
-        const float captionY = frame.y + cardH - captionHeight - 4;
-        label({x, captionY, inner, captionHeight}, caption, {Tokens::small, muted});
-        const float equationsY = frame.y + 26;
-        const float rowHeight = (captionY - 3 - equationsY) / rows;
+        centerText({x, frame.y, inner, 28}, title, {Tokens::title, shade, true});
+        if (!note.empty())
+            centerText({x, frame.y + cardH - 24, inner, 20}, note, {Tokens::body, muted});
+        const float rowHeight = (cardH - 28 - (note.empty() ? 8 : 24)) / rows;
+        float scale = 1.38f / latex::units;
+        for (const auto& row : std::span(latex::rows).subspan(firstRow, rows))
+            scale = std::min({scale, inner / row.w, (rowHeight - 6) / row.h});
         for (int i = 0; i < rows; ++i)
-            add(Mark::equation, {x, equationsY + i * rowHeight + 2, inner, rowHeight - 4},
-                colors[primary], 0, firstRow + i);
+            add(Mark::equation, {x, frame.y + 31 + i * rowHeight, inner, rowHeight - 6},
+                colors[primary], scale, firstRow + i);
     };
     if (page == 0) {
-        card(firstCardY, thresholdH, "Threshold & Mobility (Sat / Lin)",
-             "Linear V_{TH}: subtract the bias term for n-channel, add it for p-channel. Choi et al.: r_{lin} compares the zero-to-on-state slope with the fit; r_{sat} squares this ratio in |I_{D}|^{1/2}. Both are percentages.", 0, 2);
-        card(swingY, swingH, "Subthreshold Swing & Hysteresis",
-             "Compare reverse and forward gate voltages at matched log currents in their shared range.", 2, 2);
-        card(capacitanceY, capacitanceH, "Gate Capacitance",
-             "Enter areal capacitance directly, or calculate it for a single- or multi-layer dielectric stack.", 4, 1);
+        card(30, 140, "Threshold & Mobility (Sat / Lin)",
+             "Linear V_{TH} uses − for n-channel and + for p-channel.", 0, 2);
+        card(178, 101, "Choi Reliability (%)",
+             "I_{0} is |I_{D}| at V_{GS} = 0. V_{pk} is the gate bias at peak |I_{D}|.", 10, 1);
+        card(287, 134, "Subthreshold Swing & Hysteresis",
+             "Hysteresis matches currents where sweeps overlap.", 2, 2);
+        card(429, 86, "Gate Capacitance", {}, 4, 1);
     } else if (page == 1) {
-        card(30, 112, "Low-Field Ohmic Conductance",
-             "Use the first 30% of the drain-bias magnitude range, up to 0.2 V.", 5, 1);
-        card(152, 126, "High-Field Saturation & Early Voltage",
-             "The high-field slope sets output resistance. At zero slope the Early voltage is unresolved.", 6, 1);
+        card(30, 120, "Low-Field Ohmic Conductance", "Requires a positive slope.", 5, 1);
+        card(160, 126, "High-Field Saturation & Early Voltage",
+             "Zero slope leaves V_{A} undefined.", 6, 1);
+    } else if (page == 2) {
+        card(30, 156, "Width-Normalized Length Fit", "Use µm for L and Ω·cm for R_{tot}·W.", 7, 2);
+        card(196, 110, "Intrinsic Mobility", {}, 9, 1);
     } else {
-        card(30, 151, "Width-Normalized Length Fit",
-             "L is in µm and R_{tot}·W is in Ω·cm. The intercept b includes both contacts.", 7, 2);
-        card(191, 114, "Contact-Free Intrinsic Mobility",
-             "Adjacent gate steps need a common positive C_{ox} and valid sheet resistance.", 9, 1);
+        card(0, 122, "Summary Statistics", "Repeats averaged per device; spread needs n ≥ 2.", 11, 1);
+        constexpr Str rules[][2]{
+            {"Ratio (CoV %)", "µ_{lin}, µ_{sat}, µ_{0}, SS, K, I_{on}, R_{c}·W, R_{sh}"},
+            {"Log (GSD)", "I_{off}, I_{on}/I_{off}"},
+            {"Offset (SD)", "V_{TH}, V_{on}, ΔV_{TH}, r, Output"}
+        };
+        y = top + 134;
+        for (const auto& row : rules) {
+            centerText({col, y, 96, 38}, row[0], {Tokens::body, shade, true});
+            centerText({col + 104, y, right - col - 104, 38}, row[1], {Tokens::body, primary});
+            y += 38;
+        }
+        line(col, y + 12, right, y + 12, grid);
+        centerText({col, y + 28, right - col, 26}, "Supported Files", {Tokens::title, primary, true});
+        centerText({col, y + 60, right - col, 28}, ".csv · .tsv · .txt · .dat · .xlsx · .paramex", {Tokens::body, primary});
     }
     add(Mark::endClip, {});
     if (guideScrollMax > 0) {
         const float thumb = body.h * body.h / (body.h + guideScrollMax);
         box({right + 9, body.y + guideScroll / guideScrollMax * (body.h - thumb), 3, thumb}, edge, 1.5f);
     }
-
-    constexpr Str keys[]{"1–2", "J / K", "F / B", "Ctrl+O", "Ctrl+S", "Ctrl+E", "Enter / Esc"};
-    constexpr Str actions[]{"Modes", "Device", "Branch", "Open", "Save", "Export", "Commit / Cancel"};
-    R strip{left, r.y + h - 48, w - 48, 36};
-    plate(strip, white, edge, Tokens::card);
-    float used = 0;
-    for (size_t i = 0; i < std::size(keys); ++i)
-        used += measure.advance(keys[i], 11, true) + 18 + measure.advance(actions[i], Tokens::small);
-    const float gap = (strip.w - used) / (std::size(keys) + 1);
-    float pen = left + gap;
-    for (size_t i = 0; i < std::size(keys); ++i) {
-        const float keyW = measure.advance(keys[i], 11, true) + 12;
-        R chip{pen, strip.y + 7, keyW, 22};
-        add(Mark::fill, chip, 0xf4f8fb, Tokens::pill);
-        border(chip, edge, Tokens::pill);
-        auto keyBaseline = centerText(chip, keys[i], {Tokens::small, primary, true, 1});
-        pen += keyW + 6;
-        const float actionW = measure.advance(actions[i], Tokens::small);
-        baselineText({pen, chip.y, actionW + 1, chip.h}, keyBaseline, actions[i], {Tokens::small, muted});
-        pen += actionW + gap;
-    }
 }
+
 void Studio::Impl::savePrompt() {
     targets.clear();
-    add(Mark::fill, {0, 0, width, height}, 0x73000f30);
+    box({0, 0, width, height}, scrim);
     const float w = std::min(400.f, width - 48.f), h = 152.f;
     promptBox = {(width - w) / 2, (height - h) / 2, w, h};
     const auto r = promptBox;
     constexpr float pad = 24, buttonHeight = 30, gap = 8;
-    plate(r, white, edge, Tokens::card);
+    plate(r, surface, edge, Tokens::card);
     centerText({r.x + pad, r.y + pad, w - 2 * pad, 20}, "Save changes?", {Tokens::brand, primary, true});
     centerText({r.x + pad, r.y + pad + 24, w - 2 * pad, 20}, "Your current session has unsaved changes.",
                {Tokens::body, muted});
@@ -206,9 +235,9 @@ void Studio::Impl::savePrompt() {
         const bool over = cell.contains(pointerX, pointerY);
         const bool save = button.action == confirmSave, discard = button.action == confirmDiscard;
         if (save)
-            add(Mark::fill, cell, over ? 0x0030d6 : colors[accent], Tokens::control);
+            box(cell, over ? actionHover : actionFill, Tokens::control);
         else
-            plate(cell, over ? (discard ? errorFill : raised) : white, over && discard ? errorInk : edge, Tokens::control);
+            plate(cell, over ? (discard ? errorFill : raised) : surface, over && discard ? errorInk : edge, Tokens::control);
         centerText(cell, button.label, {Tokens::body, save ? white : discard ? errorInk : primary, save, 1});
         hit(cell, Act::confirm, static_cast<size_t>(button.action));
         right = cell.x - gap;

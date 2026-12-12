@@ -48,7 +48,7 @@ struct TlmGate {
     TlmDrain drain;
     Text condition;
 };
-// Input gates share a cohort and gate branch. Assign one label per bounded population.
+// Within one cohort, assign a label per branch and bounded drain population.
 void labelTlmPopulations(Vector<TlmGate*>& gates);
 
 struct Analysis {
@@ -78,6 +78,8 @@ double fixedDrain(const Sweep& sweep, bool measuredOnly = false);
 bool heldGateSteps(const Sweep& sweep);
 Analysis transfer(const Sweep& sweep, const Geometry& geometry, std::span<const Override> windows = {},
                   double leakageFactor = defaultLeakageFactor);
+// Reuse the resolved branch and measured curves for a Studio drag.
+Analysis previewTransfer(const Sweep&, const Geometry&, const Analysis&, const Override&);
 Analysis output(const Sweep& sweep, std::span<const Override> windows = {});
 Analysis tlm(std::span<const TlmInput> inputs, std::span<const Override> windows = {},
              double leakageFactor = defaultLeakageFactor);

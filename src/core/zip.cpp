@@ -60,6 +60,8 @@ struct Tree {
             if (n) ++counts[n];
         }
         std::array<unsigned, 16> offsets{};
+        // Each unused prefix supplies two slots at the next length. A negative count
+        // would assign the same prefix twice and make decoding ambiguous.
         int slots = 1;
         for (unsigned n = 1; n <= 15; ++n) {
             slots = slots * 2 - int(counts[n]);
@@ -73,6 +75,7 @@ struct Tree {
     unsigned read(Bits& bits) const {
         unsigned code = 0, start = 0, index = 0;
         for (unsigned n = 1; n <= 15; ++n) {
+            // RFC 1951 packs bytes low bit first but emits each Huffman code high bit first.
             code = (code << 1) | bits.take(1);
             if (code - start < counts[n]) return symbols[index + code - start];
             index += counts[n];
@@ -159,7 +162,9 @@ bool inflate(std::string_view compressed, size_t expected, Text& out) {
                 const unsigned extra = d < 4 ? 0 : d / 2 - 1;
                 const unsigned back = d < 4 ? d + 1 : 1 + ((2 + (d & 1)) << extra) + b.take(extra);
                 if (!b.valid || back > out.size() || len > expected - out.size()) return false;
-                while (len--) out.push_back(out[out.size() - back]);
+                // A match can overlap the output being produced.
+                if (len <= back) out.append(out, out.size() - back, len);
+                else while (len--) out.push_back(out[out.size() - back]);
             }
         }
     } while (!last);
@@ -189,7 +194,7 @@ ZipFiles readZip(std::string_view s, Text& error) {
         const size_t compressed = word(s,p+20,4), size = word(s,p+24,4), nameLen = word(s,p+28,2);
         const size_t local = word(s,p+42,4);
         if (nameLen > end-p-46) return invalid();
-        const Text name(s.substr(p+46,nameLen));
+        Text name(s.substr(p+46,nameLen));
         p += 46 + nameLen + word(s,p+30,2) + word(s,p+32,2);
         if (p > end || flags & ~0x080eu || (method != 0 && method != 8) || (local > directory || directory-local < 30) ||
             word(s,local,4) != 0x04034b50 || word(s,local+8,2) != method || word(s,local+6,2) != flags ||
@@ -204,7 +209,7 @@ ZipFiles readZip(std::string_view s, Text& error) {
             if (!inflate(packed,size,entry)) return invalid();
         } else entry.assign(packed);
         if (crc32(entry) != crc) { error = "ZIP CRC mismatch: " + name; return {}; }
-        if (!files.emplace(name,std::move(entry)).second) return invalid();
+        if (!files.emplace(std::move(name),std::move(entry)).second) return invalid();
     }
     if (p != end) return invalid();
     return files;

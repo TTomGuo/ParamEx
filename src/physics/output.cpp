@@ -103,6 +103,8 @@ Analysis output(const Sweep& s, std::span<const Override> windows) {
             addDerived(a,low,"Ron",positive(low.value) ? 1/low.value : noMetric,"Unresolved ohmic slope.");
             a.metrics.push_back(high);
             addDerived(a,high,"ro",high.value != 0 ? 1/std::abs(high.value) : noMetric,"Unresolved output conductance.");
+            // Keep the sign of gds in VA = intercept/gds. A flat saturation trace can
+            // resolve zero conductance while its extrapolated voltage remains undefined.
             addDerived(a,high,"VA",high.value != 0 ? high.intercept/high.value : noMetric,
                        "Early voltage is unresolved at zero slope.");
             addDerived(a,high,"lambda",positive(high.intercept) ? high.value/high.intercept : noMetric,

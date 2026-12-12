@@ -56,20 +56,19 @@ Metric threshold(std::span<const Point> amps, const Text& branch, bool linear, d
     double bestRung = .90, minSpan = 0, maxSpan = 0;
     bool sawKink = false, sawSmooth = false;
     const auto thresholdVoltage = [&](const Fit& f) { return -f.intercept / f.slope - (linear ? polarity * bias / 2 : 0); };
-    auto consider = [&](std::span<const Point> pts) {
+    auto consider = [&](std::span<const Point> pts, const Fit& f, double halfDifference) {
         if (nthDistinctVoltage(pts,3) == pts.size()) return;
-        const auto f = regress(pts);
         if (!(f.slope * polarity > 0)) return;
         const double limit = thresholdVoltage(f);
         const double a = polarity * (pts.front().x - limit), b = polarity * (pts.back().x - limit);
+        // Both endpoints must satisfy the regime. Linear uses the smallest overdrive
+        // for its quarter-overdrive limit, saturation the largest for pinch-off.
         const bool outside = positive(bias) && (linear ? bias > .25 * std::min(a,b) : bias < std::max(a,b) * (1 - 1e-8));
         if (!w && (!positive(a) || !positive(b) || (outside && !outsideWarning))) return;
-        bool kink = false;
-        if (!linear && pts.size() >= 4) {
-            const size_t half = pts.size()/2;
-            const double difference = regress(pts.first(half)).slope - regress(pts.last(half)).slope;
-            kink = !std::isfinite(difference) || std::abs(difference) > .10 * std::abs(f.slope);
-        }
+        // A high R² can hide a kink in √|ID|. Compare half-window slopes to 10%
+        // of the full slope. Manual review keeps the fit with a warning.
+        const bool kink = !linear && pts.size() >= 4 &&
+            (!std::isfinite(halfDifference) || std::abs(halfDifference) > .10 * std::abs(f.slope));
         if (w) {
             if (!std::isfinite(limit)) return;
             vt.value = limit;
@@ -93,10 +92,29 @@ Metric threshold(std::span<const Point> amps, const Text& branch, bool linear, d
         candidates.push_back({pts, span, f.r2});
     };
     intervals(eligible, w, [&](std::span<const Point> run) {
-        if (w) { consider(run); return; }
+        if (w) {
+            const size_t half = run.size()/2;
+            const double difference = linear ? 0 : regress(run.first(half)).slope - regress(run.last(half)).slope;
+            consider(run, regress(run), difference);
+            return;
+        }
         const size_t minPts = run.size() < 12 ? (linear ? 3 : 4) : std::clamp<size_t>(run.size()/5, linear ? 5 : 6, 15);
-        for (size_t n = minPts; n <= std::min<size_t>(run.size(), 80); ++n)
-            for (size_t i = 0; i + n <= run.size(); ++i) consider(run.subspan(i, n));
+        if (run.size() < minPts) return;
+        // Candidate order breaks score ties. Extend each starting point in that
+        // order and share the same half-window slope across both kink checks.
+        struct Window { RegressionPrefix full, half; double slope; };
+        Vector<Window> windows(run.size());
+        for (size_t n = minPts; n <= std::min<size_t>(run.size(), 80); ++n) {
+            const size_t half = n/2;
+            if (!linear && (n == minPts || n % 2 == 0))
+                for (size_t i = 0; i + half <= run.size(); ++i)
+                    windows[i].slope = windows[i].half.extend(run.subspan(i, half)).slope;
+            for (size_t i = 0; i + n <= run.size(); ++i) {
+                const auto pts = run.subspan(i, n);
+                const double difference = linear ? 0 : windows[i].slope - windows[i+n-half].slope;
+                consider(pts, windows[i].full.extend(pts), difference);
+            }
+        }
     });
     if (!candidates.empty()) {
         const auto* best = &candidates.front();
@@ -124,6 +142,8 @@ Metric subthreshold(std::span<const Point> amps, std::span<const Point> leakage,
     Vector<Point> eligible(amps.begin(), amps.end());
     for (auto& p : eligible) p.y = std::isfinite(p.x) && positive(p.y) ? std::log10(p.y) : noMetric;
     auto clearsFloor = [&](size_t i) {
+        // A recorded gate channel supplies a pointwise leakage floor. Only an absent
+        // channel permits the off-current proxy, so a missing gate sample breaks the run.
         return positive(factor) && amps[i].y >= factor * (leakage.empty() ? amps[off].y : leakage[i].y);
     };
     if (w) {
@@ -231,26 +251,43 @@ struct TurnOn {
     }
 };
 
+struct CurrentRange {
+    double minI = noMetric, maxI = noMetric;
+    size_t off = 0, on = 0;
+};
+CurrentRange currentRange(std::span<const Point> amps) {
+    CurrentRange range;
+    for (size_t i = 0; i < amps.size(); ++i) {
+        auto [x, y] = amps[i];
+        if (!std::isfinite(x) || !std::isfinite(y)) continue;
+        if (!std::isfinite(range.maxI) || y > range.maxI) { range.maxI = y; range.on = i; }
+        if (positive(y) && (!std::isfinite(range.minI) || y < range.minI)) { range.minI = y; range.off = i; }
+    }
+    return range;
+}
+
+double channelGain(const Geometry& g) {
+    double gain = resolvedCi(g) * 1e-9 * g.widthUm / g.lengthUm;
+    if (!positive(g.widthUm) || !positive(g.lengthUm) || !positive(gain)) gain = noMetric;
+    return gain;
+}
+void addMobility(Analysis& a, const Metric& vt, bool linear, double gain, double bias) {
+    const double value = linear ? std::abs(vt.slope) / (gain * bias) : 2 * vt.slope * vt.slope / gain;
+    addDerived(a, vt, linear ? "mu_lin" : "mu_sat", value, "Positive W, L and Ci required.");
+}
 TurnOn branchMetrics(Analysis& a, Vector<Point> amps, Vector<Point> leakage, Text label,
                      const Geometry& g, double bias, bool drainRecorded, std::span<const Override> windows, double factor) {
     TurnOn turn;
-    a.curves.push_back({"Id", label, amps});
-    if (!leakage.empty()) a.curves.push_back({"Ig", label, leakage});
     Vector<Point> root(amps);
     for (auto& p : root) p.y = std::sqrt(p.y);
-    a.curves.push_back({"sqrtId", label, std::move(root)});
-    double minI = noMetric, maxI = noMetric;
-    size_t off = 0, on = 0;
-    for (size_t i = 0; i < amps.size(); ++i) {
-        if (!std::isfinite(amps[i].x) || !std::isfinite(amps[i].y)) continue;
-        if (!std::isfinite(maxI) || amps[i].y > maxI) { maxI = amps[i].y; on = i; }
-        if (positive(amps[i].y) && (!std::isfinite(minI) || amps[i].y < minI)) { minI = amps[i].y; off = i; }
-    }
+    const auto [minI, maxI, off, on] = currentRange(amps);
     a.metrics.push_back(metric("Ion", label, positive(maxI) ? maxI : noMetric, positive(maxI) ? "" : "No positive drain current."));
     a.metrics.push_back(metric("Ioff", label, minI, positive(minI) ? "" : "No positive drain current."));
     a.metrics.push_back(metric("Ion/Ioff", label, maxI / minI, positive(minI) ? "" : "No positive off current."));
     const int polarity = amps[on].x > amps[off].x ? 1 : -1;
     const bool automatic = g.regime == Regime::auto_;
+    // The 1 V split chooses which model to try first. Automatic selection can
+    // switch when only the other model passes the overdrive tests.
     bool linear = automatic ? bias <= 1 : g.regime == Regime::lin;
     auto regimeWindow = [&](bool lin) {
         return window(windows, label, lin ?
@@ -282,9 +319,11 @@ TurnOn branchMetrics(Analysis& a, Vector<Point> amps, Vector<Point> leakage, Tex
         if (review) vt = fitRegime(linear,review);
     }
     a.metrics.push_back(vt);
-    double gain = resolvedCi(g) * 1e-9 * g.widthUm / g.lengthUm;
-    if (!positive(g.widthUm) || !positive(g.lengthUm) || !positive(gain)) gain = noMetric;
+    const double gain = channelGain(g);
     const double id0 = currentAtZero(amps), vMax = std::abs(amps[on].x), fitSlope = std::abs(vt.slope);
+    // Choi reliability compares the zero-to-on secant with the fitted slope.
+    // Saturation mobility scales with the square of the √|ID| slope, so square
+    // that ratio as well. A sweep missing zero cannot supply the reference current.
     double reliability = noMetric;
     if (std::isfinite(vt.value) && positive(fitSlope) && positive(vMax) && std::isfinite(id0) && positive(maxI) && maxI >= id0) {
         const double rise = linear ? maxI - id0 : std::sqrt(maxI) - std::sqrt(id0);
@@ -293,16 +332,13 @@ TurnOn branchMetrics(Analysis& a, Vector<Point> amps, Vector<Point> leakage, Tex
     }
     addDerived(a, vt, linear ? "r_lin" : "r_sat", reliability,
                std::isfinite(id0) ? "Invalid on-state point or fitted slope." : "Sweep must span VGS = 0 V for reliability factor.");
-    if (linear) {
-        addDerived(a, vt, "gm_max", std::abs(vt.slope), "Invalid transconductance.");
-        addDerived(a, vt, "mu_lin", std::abs(vt.slope) / (gain * bias), "Positive W, L and Ci required.");
-    } else {
-        addDerived(a, vt, "K", vt.slope * vt.slope, "Invalid saturation fit.");
-        addDerived(a, vt, "mu_sat", 2 * vt.slope * vt.slope / gain, "Positive W, L and Ci required.");
-    }
+    if (linear) addDerived(a, vt, "gm_max", std::abs(vt.slope), "Invalid transconductance.");
+    else addDerived(a, vt, "K", vt.slope * vt.slope, "Invalid saturation fit.");
+    addMobility(a, vt, linear, gain, bias);
     const auto& ss = a.metrics.emplace_back(subthreshold(amps, leakage, off, maxI, vt.value, polarity, factor, label,
                                      window(windows, label, {"SS","ss"})));
     double von = noMetric;
+    turn.logId.reserve(amps.size());
     for (size_t i = off;; on > off ? ++i : --i) {
         auto p = amps[i];
         const bool valid = std::isfinite(p.x) && positive(p.y);
@@ -321,6 +357,9 @@ TurnOn branchMetrics(Analysis& a, Vector<Point> amps, Vector<Point> leakage, Tex
     }
     a.metrics.push_back(metric("Von", label, von, std::isfinite(von) ? "" : reason));
     Curve gm{"gm",label,{}}, mobility{"mu",label,{}}, localSS{"S",label,{}};
+    gm.points.reserve(amps.size());
+    mobility.points.reserve(amps.size());
+    localSS.points.reserve(amps.size());
     for (size_t i = 0; i < amps.size(); ++i) {
         const auto left = amps[i ? i-1 : i], right = amps[(std::min)(amps.size()-1, i+1)];
         const double dx = right.x - left.x;
@@ -336,12 +375,41 @@ TurnOn branchMetrics(Analysis& a, Vector<Point> amps, Vector<Point> leakage, Tex
             std::log10(right.y) - std::log10(left.y) : noMetric;
         localSS.points.push_back({amps[i].x, std::isfinite(logSpan) && logSpan != 0 ? std::abs(1000*dx/logSpan) : noMetric});
     }
+    a.curves.push_back({"Id", label, std::move(amps)});
+    if (!leakage.empty()) a.curves.push_back({"Ig", label, std::move(leakage)});
+    a.curves.push_back({"sqrtId", label, std::move(root)});
     a.curves.push_back(std::move(gm));
     a.curves.push_back(std::move(mobility));
     a.curves.push_back(std::move(localSS));
     return turn;
 }
 } // namespace
+
+Analysis previewTransfer(const Sweep& sweep, const Geometry& g, const Analysis& analysis, const Override& draft) {
+    std::span<const Point> amps, leakage;
+    for (const auto& c : analysis.curves) if (c.branch == draft.branch) {
+        if (c.key == "Id") amps = c.points;
+        if (c.key == "Ig") leakage = c.points;
+    }
+    if (amps.empty()) return {};
+    const auto range = currentRange(amps);
+    const int polarity = amps[range.on].x > amps[range.off].x ? 1 : -1;
+    Analysis result;
+    if (draft.metric == "SS") {
+        result.metrics.push_back(subthreshold(amps, leakage, range.off, range.maxI, missing, polarity,
+                                              defaultLeakageFactor, draft.branch, &draft));
+        return result;
+    }
+    const bool linear = std::ranges::any_of(analysis.metrics, [&](const Metric& m) {
+        return m.branch == draft.branch && m.key == "gm_max";
+    });
+    const double bias = std::abs(fixedDrain(sweep));
+    const auto vt = threshold(amps, draft.branch, linear, bias, polarity, range.maxI,
+                              &draft, nullptr, sweep.get(Role::VD) || sweep.meta.contains("VDS"));
+    result.metrics.push_back(vt);
+    addMobility(result, vt, linear, channelGain(g), bias);
+    return result;
+}
 
 Analysis transfer(const Sweep& s, const Geometry& g, std::span<const Override> windows, double leakageFactor) {
     Analysis a;
@@ -359,6 +427,8 @@ Analysis transfer(const Sweep& s, const Geometry& g, std::span<const Override> w
     int direction = 0;
     auto finish = [&](size_t end) {
         Vector<Point> amps, leakage;
+        amps.reserve(end - start);
+        if (ig) leakage.reserve(end - start);
         for (size_t i = start; i < end; ++i) {
             const double x = cell(vg,i);
             amps.push_back({x,std::abs(cell(id,i))});
@@ -400,7 +470,7 @@ Analysis transfer(const Sweep& s, const Geometry& g, std::span<const Override> w
         }
         const bool complete = delta.size() == 31;
         a.metrics.push_back(metric("DeltaVT", i == 1 ? "Pair" : "Pair " + std::to_string(1 + i/2),
-            complete ? quantile(delta,.5) : noMetric, complete ? "" : "Branches lack continuous common log-current coverage."));
+            complete ? quantile(std::move(delta),.5) : noMetric, complete ? "" : "Branches lack continuous common log-current coverage."));
     }
     return a;
 }

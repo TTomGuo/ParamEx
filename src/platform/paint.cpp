@@ -3,16 +3,44 @@
 #include "dwrite_measurer.h"
 #include <dwrite.h>
 #include <cmath>
+#include <utility>
 
 namespace px {
 namespace {
 D2D1_ROUNDED_RECT box(float x, float y, float w, float h, float r) {
     return {{x, y, x + w, y + h}, r, r};
 }
+// Snapshot dynamic points and placements, including non-finite path breaks.
+template<class T>
+std::string_view bytes(std::span<const T> values) {
+    return {reinterpret_cast<const char*>(values.data()), values.size_bytes()};
+}
+struct GeometryCache {
+    using TableId = std::pair<const void*, size_t>;
+    struct Entry {
+        Text shape;
+        TableId paths, offsets;
+        float x, y, scale;
+        ComPtr<ID2D1PathGeometry> geometry;
+    };
+    Entry entries[32]{};
+    size_t next = 0;
+
+    Entry& lookup(std::string_view shape, float x = 0, float y = 0, float scale = 0,
+                  TableId paths = {}, TableId offsets = {}) {
+        for (auto& e : entries)
+            if (e.geometry && e.x == x && e.y == y && e.scale == scale && e.shape == shape &&
+                e.paths == paths && e.offsets == offsets) return e;
+        auto& e = entries[next++ % std::size(entries)];
+        e = {Text(shape), paths, offsets, x, y, scale, {}};
+        return e;
+    }
+};
 constexpr float dipPerMm = 96.f / 25.4f;
 } // namespace
 struct Painter::Resources {
     DirectWriteMeasurer& fonts;
+    GeometryCache curves{}, equations{};
     Text error;
     ID2D1RenderTarget* target = nullptr;
     ComPtr<ID2D1Factory> factory;
@@ -50,6 +78,8 @@ const Text& Painter::error() const {
     return data->error.empty() ? data->fonts.error : data->error;
 }
 HRESULT Painter::attach(ID2D1RenderTarget* target) {
+    for (auto* cache : {&data->curves, &data->equations})
+        for (auto& entry : cache->entries) entry = {};
     data->error.clear();
     data->brush.Reset();
     data->solid.Reset();
@@ -88,6 +118,11 @@ void Painter::path(std::span<const Point> points, uint32_t color, float width, b
             target->DrawLine(convert(points[0]), convert(points[1]), brush, width, pen);
         return;
     }
+    auto& cached = data->curves.lookup(bytes(points)).geometry;
+    if (cached) {
+        target->DrawGeometry(cached.Get(), brush, width, pen);
+        return;
+    }
     ComPtr<ID2D1PathGeometry> geometry;
     ComPtr<ID2D1GeometrySink> sink;
     if (!checkGraphics(data->factory->CreatePathGeometry(&geometry), "Create path", data->error) ||
@@ -107,10 +142,17 @@ void Painter::path(std::span<const Point> points, uint32_t color, float width, b
     }
     if (open) sink->EndFigure(end);
     if (!checkGraphics(sink->Close(), "Close path", data->error)) return;
-    target->DrawGeometry(geometry.Get(), brush, width, pen);
+    cached = std::move(geometry);
+    target->DrawGeometry(cached.Get(), brush, width, pen);
 }
 void Painter::glyphs(float x, float y, float scale, uint32_t color, std::span<const uint8_t> paths,
                      std::span<const uint16_t> offsets, std::span<const GlyphPlacement> placements) {
+    auto& cached = data->equations.lookup(bytes(placements), x, y, scale, {paths.data(), paths.size()},
+                                         {offsets.data(), offsets.size()}).geometry;
+    if (cached) {
+        data->target->FillGeometry(cached.Get(), data->ink(color));
+        return;
+    }
     ComPtr<ID2D1PathGeometry> geometry;
     ComPtr<ID2D1GeometrySink> sink;
     if (!checkGraphics(data->factory->CreatePathGeometry(&geometry), "Create glyphs", data->error) ||
@@ -150,8 +192,9 @@ void Painter::glyphs(float x, float y, float scale, uint32_t color, std::span<co
         }
         if (open) sink->EndFigure(D2D1_FIGURE_END_CLOSED);
     }
-    if (checkGraphics(sink->Close(), "Close glyphs", data->error))
-        data->target->FillGeometry(geometry.Get(), data->ink(color));
+    if (!checkGraphics(sink->Close(), "Close glyphs", data->error)) return;
+    cached = std::move(geometry);
+    data->target->FillGeometry(cached.Get(), data->ink(color));
 }
 void Painter::dot(float x, float y, float r, uint32_t c) {
     data->target->FillEllipse(D2D1::Ellipse({x, y}, r, r), data->ink(c));
@@ -202,6 +245,17 @@ void Painter::verticalText(float x, float y, float w, float h, std::string_view 
 void Painter::text(float x, float y, float w, float h, std::string_view value, float size, uint32_t c, bool bold,
                    int align) {
     if (value.empty() || w <= 0 || h <= 0) return;
+    // Plain labels need one layout lookup for both alignment and drawing.
+    if (value.find_first_of("_^\n") == value.npos) {
+        const auto run = data->fonts.layout(value, size, bold);
+        if (!run.layout) return;
+        const float pen = align ? x + (w - run.advance) * (align == 1 ? .5f : 1.f) : x;
+        const bool overflow = run.advance > w || run.height > h;
+        if (overflow) clip(x, y, w, h);
+        data->target->DrawTextLayout({pen, y}, run.layout, data->ink(c), D2D1_DRAW_TEXT_OPTIONS_NO_SNAP);
+        if (overflow) unclip();
+        return;
+    }
     clip(x, y, w, h);
     while (!value.empty()) {
         const auto end = value.find('\n');

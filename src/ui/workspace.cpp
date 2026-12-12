@@ -1,8 +1,8 @@
 #include "workspace.h"
+#include "core/utf.h"
 #include "platform/files.h"
 #include "io/measurement.h"
 #include "io/session.h"
-#include "platform/fingerprint.h"
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -10,17 +10,12 @@
 
 namespace px {
 namespace {
-Text lower(Text s) {
-    for (char& c : s)
-        if (c >= 'A' && c <= 'Z') c += 32;
-    return s;
-}
 Text stem(const Text& path) {
     auto name = fileName(path);
     return name.substr(0,name.rfind('.'));
 }
 Text companionBase(const Text& name) {
-    auto suffixKey = lower(name);
+    auto suffixKey = asciiLower(name);
     for (char& c : suffixKey) if (c == ' ' || c == '_') c = '-';
     for (std::string_view suffix : {"-output-curve", "-id-vd", "-output"})
         if (suffixKey.ends_with(suffix) && name.size() > suffix.size()) return name.substr(0,name.size()-suffix.size());
@@ -29,7 +24,7 @@ Text companionBase(const Text& name) {
     return name;
 }
 bool lengthFolder(const Text& dir) {
-    Text s = lower(fileName(dir));
+    Text s = asciiLower(fileName(dir));
     if (s.starts_with('l')) s.erase(0, 1);
     if (s.ends_with("um")) s.resize(s.size() - 2);
     double v;
@@ -60,7 +55,7 @@ Device& addDevice(Cohort& cohort, const Text& path, const Text& out, Text& error
 bool measurementExtension(const Text& path) {
     auto pos = path.rfind('.');
     if (pos == path.npos) return false;
-    auto ext = lower(path.substr(pos));
+    auto ext = asciiLower(path.substr(pos));
     for (auto type : {".csv", ".tsv", ".txt", ".dat", ".xlsx"})
         if (ext == type) return true;
     return false;
@@ -95,7 +90,7 @@ bool varies(const Vector<double>* values) {
     return false;
 }
 const char* assignedFamily(const Text& name) {
-    const auto family = lower(name);
+    const auto family = asciiLower(name);
     if (family == "transfer") return "Transfer";
     if (family == "output") return "Output";
     if (family == "tlm") return "TLM";
@@ -116,13 +111,13 @@ const char* familyOf(const Sweep& s, const Source& f, const Text& path, Text& er
     hint += ' ';
     hint += s.name;
     if (setup != s.meta.end()) { hint += ' '; hint += setup->second; }
-    hint = lower(std::move(hint));
+    hint = asciiLower(std::move(hint));
     const auto parent = parentPath(path);
     const auto folder = fileName(parent);
     double numeric;
-    if (hint.find("tlm") != hint.npos || lower(folder).find("tlm") != hint.npos ||
+    if (hint.find("tlm") != hint.npos || asciiLower(folder).find("tlm") != hint.npos ||
         (lengthFolder(parent) && (!parseNumber(folder,numeric) ||
-            lower(fileName(parentPath(parent))).find("tlm") != hint.npos)))
+            asciiLower(fileName(parentPath(parent))).find("tlm") != hint.npos)))
         return "TLM";
     if (varies(s.get(Role::VD))) {
         if (!s.get(Role::VG) || heldGateSteps(s)) return "Output";
@@ -170,6 +165,15 @@ void appendReviews(Vector<Override>& reviews, const Device& d, const Result& r) 
 }
 Analysis fitMeasurement(const Sweep& sweep, const Result& r, const Device& d,
                         const Override* draft = nullptr) {
+    // A legacy regime-specific override can change which model an automatic
+    // VT review selects. In that case resolve the model again on the full sweep.
+    if (draft && r.family == "Transfer" && (draft->metric == "VT" || draft->metric == "SS") &&
+        std::ranges::none_of(d.overrides, [&](const Review& w) {
+            return covers(w, r) && w.branch == draft->branch && w.metric != "VT" && w.metric != "SS";
+        })) {
+        if (!r.fitGeometry) return {};
+        return previewTransfer(sweep, *r.fitGeometry, r.analysis, *draft);
+    }
     Vector<Override> windows;
     if (draft) windows.push_back(*draft);
     appendReviews(windows, d, r);
@@ -204,7 +208,7 @@ Json extras(const Text& members, Text& error) {
 } // namespace
 bool containsSession(std::span<const Text> paths) {
     return std::any_of(paths.begin(), paths.end(), [](const Text& path) {
-        return path.size() >= 8 && lower(path.substr(path.size() - 8)) == ".paramex";
+        return path.size() >= 8 && asciiLower(path.substr(path.size() - 8)) == ".paramex";
     });
 }
 bool matchesReview(const Review& review, const Result& r, std::string_view metric, std::string_view branch) {
@@ -268,7 +272,8 @@ bool Workspace::load(std::span<const Text> paths, Text& error, const Text& exclu
     if (importOutcome) importOutcome->clear();
     if (paths.empty()) return true;
     Text opened, fingerprint;
-    std::map<Text, Input> fresh;
+    struct Import { Input input; unsigned outcome = 0; };
+    std::map<Text, Import> fresh;
     if (containsSession(paths)) {
         if (paths.size() != 1) {
             error = "Open a session on its own, then add measurements.";
@@ -316,13 +321,13 @@ bool Workspace::load(std::span<const Text> paths, Text& error, const Text& exclu
                 for (auto& d : sub.devices)
                     for (auto& file : d.files) seen.push_back(joinPath(base, file.path, error));
         const size_t existing = seen.size();
-        std::map<std::pair<Text,Text>,Vector<Source>> candidates;
+        std::map<std::pair<Text,Text>,Vector<Text>> candidates;
         auto add = [&](const Text& path, Text problem = {}) {
             if (std::any_of(seen.begin(), seen.end(), [&](auto& old) { return samePath(old, path, error); })) return;
             seen.push_back(path);
-            auto& file = candidates[{parentPath(path),companionBase(stem(path))}].emplace_back();
-            file.path = relativePath(path,base,error,/*preserveCase=*/true);
-            fresh.emplace(file.path,readInput(file,path,std::move(problem)));
+            auto& files = candidates[{parentPath(path),companionBase(stem(path))}];
+            auto& ref = files.emplace_back(relativePath(path,base,error,/*preserveCase=*/true));
+            fresh.emplace(ref,Import{readInput({},path,std::move(problem))});
         };
         for (auto& input : paths) {
             auto path = absolutePath(input, error);
@@ -337,28 +342,32 @@ bool Workspace::load(std::span<const Text> paths, Text& error, const Text& exclu
                     }
             if (!found || !problem.empty()) add(path,std::move(problem));
         }
-        auto onlyFamily = [&](const Source& f, std::string_view expected) {
-            const auto& in = fresh.at(f.path);
+        auto onlyFamily = [&](const Text& ref, std::string_view expected) {
+            const auto& in = fresh.at(ref).input;
             return in.error.empty() && !in.sweeps.empty() && std::ranges::all_of(in.sweeps,[&](const Sweep& s){
                 Text why;
-                auto family = familyOf(s,f,in.path,why);
+                auto family = familyOf(s,{},in.path,why);
                 return family && family == expected;
             });
         };
         for (auto& [key,files] : candidates) {
-            std::ranges::sort(files,{},&Source::path);
+            std::sort(files.begin(),files.end());
             if (files.size() == 2) {
-                if (stem(files[1].path) == key.second) std::swap(files[0],files[1]);
-                if (stem(files[0].path) == key.second && stem(files[1].path) != key.second &&
+                if (stem(files[1]) == key.second) std::swap(files[0],files[1]);
+                if (stem(files[0]) == key.second && stem(files[1]) != key.second &&
                     onlyFamily(files[0],"Transfer") && onlyFamily(files[1],"Output") &&
                     std::none_of(seen.begin(),seen.begin()+existing,[&](const Text& p){
                         return companionBase(stem(p)) == key.second && samePath(parentPath(p),key.first,error);
                     })) {
-                    addDevice(c,fresh.at(files[0].path).path,base,error).files = std::move(files);
+                    auto& d = addDevice(c,fresh.at(files[0]).input.path,base,error);
+                    for (auto& ref : files) d.files.emplace_back().path = std::move(ref);
                     continue;
                 }
             }
-            for (auto& f : files) addDevice(c,fresh.at(f.path).path,base,error).files.push_back(std::move(f));
+            for (auto& ref : files) {
+                auto& d = addDevice(c,fresh.at(ref).input.path,base,error);
+                d.files.emplace_back().path = std::move(ref);
+            }
         }
     }
     inputs.clear();
@@ -366,7 +375,7 @@ bool Workspace::load(std::span<const Text> paths, Text& error, const Text& exclu
         for (auto& sub : c.substrates)
             for (auto& d : sub.devices)
                 for (auto& f : d.files) {
-                    if (auto it = fresh.find(f.path); it != fresh.end()) inputs.push_back(std::move(it->second));
+                    if (auto it = fresh.find(f.path); it != fresh.end()) inputs.push_back(std::move(it->second.input));
                     else {
                         Text problem;
                         auto path = joinPath(base,f.path,problem);
@@ -376,12 +385,11 @@ bool Workspace::load(std::span<const Text> paths, Text& error, const Text& exclu
     recompute();
     if (importOutcome && opened.empty()) {
         // Count newly imported files, not sheets, group fits, or files from an earlier drop.
-        std::map<Text, unsigned> outcomes;
         for (const auto& r : results)
-            if (fresh.contains(r.source)) outcomes[r.source] |=
+            if (auto it = fresh.find(r.source); it != fresh.end()) it->second.outcome |=
                 r.analysis.metrics.empty() && r.analysis.curves.empty() ? 2u : 1u;
         size_t counts[4]{};
-        for (const auto& entry : outcomes) ++counts[entry.second];
+        for (const auto& entry : fresh) ++counts[entry.second.outcome];
         *importOutcome = "Files: " + std::to_string(counts[1]) + " loaded, " + std::to_string(counts[2]) + " rejected";
         if (counts[3]) importOutcome->append(", " + std::to_string(counts[3]) + " partial");
         if (counts[2] || counts[3]) importOutcome->append(". Select rejected rows for details.");
@@ -474,7 +482,9 @@ void Workspace::recompute() {
                                 auto& trace = r.analysis.curves.emplace_back();
                                 trace.key = gate ? "TlmGateId" : "TlmDrainId";
                                 trace.branch = "Input";
-                                for (size_t k = 0; k < (std::min)(id->size(), axis->size()); ++k)
+                                const auto n = std::min(id->size(), axis->size());
+                                trace.points.reserve(n);
+                                for (size_t k = 0; k < n; ++k)
                                     trace.points.push_back({(*axis)[k], std::abs((*id)[k])});
                             }
                         } else {
@@ -506,10 +516,10 @@ void Workspace::recompute() {
                 if (group.analysis.tlmGates.empty()) group.condition = "Unknown VDS";
             }
         }
-        std::map<Text,Vector<TlmGate*>> byGate;
+        Vector<TlmGate*> gates;
         for (auto& group : groups)
-            for (auto& gate : group.analysis.tlmGates) byGate[gate.branch].push_back(&gate);
-        for (auto& [branch,gates] : byGate) labelTlmPopulations(gates);
+            for (auto& gate : group.analysis.tlmGates) gates.push_back(&gate);
+        labelTlmPopulations(gates);
         for (auto& group : groups) results.push_back(std::move(group));
     }
     checkChanges();
@@ -744,14 +754,6 @@ Analysis Workspace::refit(size_t row, const Override* draft) const {
                 if (sweep.name == r.sweep) return fitMeasurement(sweep, r, d, draft);
     }
     return {};
-}
-Metric Workspace::previewFit(size_t row, const Override& draft) const {
-    for (auto& m : refit(row, &draft).metrics)
-        if (m.branch == draft.branch && m.key == draft.metric) return std::move(m);
-    Metric m;
-    m.status = "Err";
-    m.reason = "Fit unavailable for this sweep and branch.";
-    return m;
 }
 Text Workspace::sessionAt(const Text& directory, Text& error) const {
     if (directory == base) return writeSession(session, error);

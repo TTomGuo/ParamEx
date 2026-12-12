@@ -91,11 +91,11 @@ def exercise(root, binary):
             assert post(h, 0x100, ord(key), 1)
             wait(lambda: active_dataset(h) == dataset, 'source navigation: ' + dataset)
         context(None, 'D · anchor.csv')
-        context(551, 'D · pair.xlsx · Blue')
+        context(571, 'D · pair.xlsx · Blue')
         context(None, 'D · pair.xlsx · Blue')  # The Menu key now targets the right-clicked sheet.
         assert '*' not in title(h)
         for y, name in [(109, 'report.csv'), (82, 'report.xlsx')]:
-            click(h, 950, 24)
+            click(h, 974, 23)
             click(h, 850, y)
             pick_path(wait(lambda: window(pid, '#32770'), 'export picker'), report / name)
             wait((report / name).is_file, 'exported')
@@ -113,13 +113,13 @@ def exercise(root, binary):
                     for r in exported if r['Metric'] == 'Ion' and r['Unit'] == 'µA']
             assert ions == [('anchor.csv', 10, sources[0]), ('Blue', 20, sources[2]),
                             ('Gold', 30, sources[2]), ('keep.csv', 70, sources[1])], ions
-        context(551, 'D · pair.xlsx · Blue', action='Exclude from Overall')
+        context(571, 'D · pair.xlsx · Blue', action='Exclude from Overall')
         wait(lambda: '*' in title(h), 'exclusion dirtied document')
-        context(583, 'D · pair.xlsx · Gold', action='Include in Overall', excluded=True)
+        context(603, 'D · pair.xlsx · Gold', action='Include in Overall', excluded=True)
         wait(lambda: '*' not in title(h), 're-inclusion restored the document')
-        context(583, 'D · pair.xlsx · Gold', action='Remove from session')
+        context(603, 'D · pair.xlsx · Gold', action='Remove from session')
         wait(lambda: '*' in title(h), 'removal dirtied document')
-        click(h, 876, 24)
+        click(h, 900, 23)
         click(h, 850, 57)
         wait(lambda: '*' not in title(h), 'saved')
         assert post(h, 0x10, 0, 0)

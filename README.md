@@ -1,39 +1,63 @@
-# ParamEx
+# ParamEx 2.3.0
 
-ParamEx is a Windows 10/11 x64 desktop and batch tool for thin-film transistor and contact-resistance measurements. It reads Keysight B1500A EasyEXPERT CSV, CSV/TSV tables and `.xlsx` workbooks (including paired Setup/List sheets). No Excel installation is required.
+**Review thin-film transistor sweeps and contact resistance in one portable Windows executable.** Open a Keysight B1500A EasyEXPERT export, a delimited table or an Excel workbook. Inspect individual samples, adjust a fit and see how the result changes across the cohort. The same C++20 engine runs unattended from the command line.
 
-## Analyze a measurement
+[User and technical manual](docs/manual.md) · [Extraction contracts](ARCHITECTURE.md) · [Windows x64 releases](https://github.com/TTomGuo/ParamEx/releases)
 
-Open files or a folder in Studio. Press **1** for **I–V** (one entry per device) or **2** for **TLM** groups. On a device with both sweeps, click **Out** or use the **Transfer | Output** switch above the plots. The table follows the selected view. **Transfer** fits threshold voltage, mobility and subthreshold swing; **Output** fits conductance; **TLM** estimates contact and sheet resistance across channel lengths. Enter areal gate capacitance directly (or supply `Ci`/`Cox` in Transfer metadata). The **C_ox calculator** combines one to four dielectric layers in series. Enter each layer’s relative permittivity and thickness in nm; **Apply C_ox** shares the active stack or manual value across the cohort. Open **?** for input contracts and equations. TLM requires comparable gate and drain conditions; missing geometry can leave mobility blank. Check diagnostics rather than treating missing values as zero.
+![ParamEx Studio with a snapped current readout, Transfer fits and cohort statistics](docs/images/transfer.png)
 
-**Ctrl+S** saves the `.paramex` session. It references the original measurements; it does not embed them. **Ctrl+E** exports the workbook, Results, Summary and Diagnostics CSVs, and a replayable session. For offline batch extraction from Command Prompt:
+## Start a review
+
+1. Run `ParamEx.exe --portable` on Windows 10 or 11 x64. Drop measurements into Studio. Excel, Python and separate runtime installers are unnecessary.
+2. Press **1** for Transfer and Output or **2** for [TLM length and gate-bias fits](docs/images/tlm.png). Check geometry, capacitance and signed bias before interpreting mobility.
+3. Hover to inspect a measured point. Drag a boundary or pan the shaded window to preview a fit. Double-click a manual window to restore Auto. **X** toggles device exclusion without deleting data.
+4. **Ctrl+C** copies the table and Overall statistics at full precision. **Ctrl+S** saves a session referencing the original files. **Ctrl+E** exports a replayable session, workbook and CSV tables.
+
+Studio starts in the light theme. Press **T** for the [dark theme](docs/images/dark.png). Press **Z** over either plot to focus it and **Esc** to return. Drag the divider above the results to resize the plots, or double-click it to restore the default split.
+
+Open **?** for the offline Technical Guide covering I–V (Transfer & Output) equations, TLM fits, summary statistics, supported files and shortcuts. The [worked example](docs/manual.md#try-a-drain-sweep) includes a small CSV with known results.
+
+## Automate a batch
+
+From Command Prompt, wait for completion and inspect the return code.
 
 ```bat
 start /wait "" ParamEx.exe --extract "data\run 01" --out "results\run 01"
 echo %ERRORLEVEL%
 ```
 
-Exit `0` means clean extraction, `2` means a bundle with diagnostics or failed fits (also used for empty sessions), and `1` means a usage, load or export error.
+**0** means extraction completed cleanly. **2** means a bundle was written with diagnostics, missing or failed fits, or an empty session. **1** means a usage, load or export error. See the [batch contract](docs/manual.md#batch-extraction) for output names and replay.
 
-## Install, update or switch repositories
+## Footprint and speed
 
-Studio normally installs for the current user and registers `.paramex` files. Use `--portable` to run in place. Studio checks for newer stable releases over HTTPS and verifies the executable’s SHA-256 before replacing it. The executable’s directory must be writable.
+The Windows x64 release build measured **818,176 bytes**. It imports only Windows inbox libraries and the Universal CRT.
 
-**Moving from 2.1.5 is a one-time manual switch.** The old binary checks the old repository; it cannot discover `TTomGuo/ParamEx`. Before switching, keep the old executable and an untouched backup of the v2 session **and its original inputs**, preserving their paths. Save your work and close the old Studio. Obtain the latest x64 executable from [TTomGuo/ParamEx releases](https://github.com/TTomGuo/ParamEx/releases), compare its SHA-256 to the release notes, then launch it and open a working copy. Do not rely on the old update Restart prompt to save edits: it uses OK/Cancel.
+| Local benchmark | Median | p95 |
+| --- | ---: | ---: |
+| Parse 100 files | 22.81 ms | 23.25 ms |
+| Parse and extract 100 files | 49.74 ms | 52.00 ms |
+| Interactive event, layout and drawing | 0.675 ms/frame | 0.880 ms/frame |
+| Interactive frame including Surface presentation | 0.758 ms/frame | 0.977 ms/frame |
 
-Studio opens version 2 and 3 sessions and saves in version 2 format.
+Five paired local `--bench` runs compared 2.3.0 against 2.2.2. Each column reports the median of the five 2.3.0 results for that statistic. Each batch uses 80 EasyEXPERT CSVs and 20 two-sheet XLSX workbooks across all three families, with one warmup and five timed passes. The hidden 1280 × 800 window at 96 DPI receives 100 fit-handle moves and 100 button hover transitions. Timings vary with hardware and load.
 
 ## Build and verify
 
-From an x64 Visual Studio Native Tools prompt with MSVC C++20 and a Windows SDK, run:
+Use an x64 Visual Studio Native Tools prompt with MSVC C++20, the Windows SDK and PowerShell.
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File build\build-cpp.ps1
-.\build\release-version.ps1 -Executable dist\ParamEx.exe
+powershell -NoProfile -ExecutionPolicy Bypass -File build\build-cpp.ps1 -RenderPreviews obj\previews
+powershell -NoProfile -ExecutionPolicy Bypass -File build\release-version.ps1 -Executable dist\ParamEx.exe
+obj\cpp-release\ParamExTests.exe --bench
+python tests/import_conditions.py dist/ParamEx.exe obj/import-check
 ```
 
-The build runs the native tests and checks the Explorer icon and Windows inbox DLL imports. Add `-RenderPreviews obj\previews` to render Studio at 96 and 192 DPI. These images do not qualify physical or mixed-DPI input; the 144-DPI fit-handle replay remains unqualified.
+The build runs native tests, checks the Explorer icon and audits PE imports. The preview suite renders both themes across 96, 144 and 192 DPI views. Physical input and mixed-monitor behavior require separate desktop checks. The optional `tests/scientific_oracle.py` suite uses `device_processing`, NumPy and openpyxl. To regenerate the guide, put `latex` and `dvisvgm` on PATH or set `TEX_BIN`, then run `python build/generate_guide_latex.py`.
 
-For CLI regression tests, run `python tests/import_conditions.py dist/ParamEx.exe obj/import-check` with a fresh output folder. The optional `tests/scientific_oracle.py` checks Transfer, Output and TLM results against `device_processing`, NumPy and openpyxl. See [the architecture](ARCHITECTURE.md) for the data flow and extraction contracts.
+## Installation and existing sessions
 
-ParamEx is licensed under the [MIT License](LICENSE). Display-equation glyph outlines in `src/ui/guide_latex.h` are derived from AMS Computer Modern Type 1 fonts under SIL OFL 1.1; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). To regenerate `src/ui/guide_latex.h`, put `latex` and `dvisvgm` on `PATH` (or set `TEX_BIN`) and run `python build/generate_guide_latex.py`.
+A normal launch installs for the current user and registers `.paramex`. Studio verifies the SHA-256 digest before applying a stable update in a writable directory. The batch CLI skips installation and update checks.
+
+Moving from 2.1.5 requires a one-time manual download from [TTomGuo/ParamEx releases](https://github.com/TTomGuo/ParamEx/releases). The older updater checks a different repository. Save and close Studio first. Keep the old executable and back up the session with its inputs and relative paths intact. Verify the new binary’s digest before opening a working copy. ParamEx reads version 2 and 3 sessions and saves version 2.
+
+[MIT License](LICENSE) · [Computer Modern font notices and SIL OFL 1.1](THIRD_PARTY_NOTICES.md)

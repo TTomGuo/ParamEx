@@ -19,6 +19,7 @@ public:
     void stroke(float x, float y, float w, float h, uint32_t color, float thickness = 1, float radius = 0, bool dashed = false);
     void line(float x1, float y1, float x2, float y2, uint32_t color, float thickness = 1);
     void path(std::span<const Point>, uint32_t color, float width, bool dashed);
+    // Paths and offsets must be immutable static tables. Placements may change between draws.
     void glyphs(float x, float y, float scale, uint32_t color, std::span<const uint8_t> paths,
                 std::span<const uint16_t> offsets, std::span<const GlyphPlacement> placements);
     void dot(float x, float y, float radius, uint32_t color);

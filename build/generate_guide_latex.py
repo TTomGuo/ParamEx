@@ -11,15 +11,17 @@ import xml.etree.ElementTree as ET
 
 EQUATIONS = [
     r"|I_{\mathrm{D}}|^{1/2} = m V_{\mathrm{GS}} + b \qquad V_{\mathrm{TH}} = -\dfrac{b}{m} \qquad \mu_{\mathrm{sat}} = \dfrac{2m^2}{C_{\mathrm{ox}}(W/L)}",
-    r"V_{\mathrm{TH}} = -\dfrac{b}{m} \mp \dfrac{|V_{\mathrm{DS}}|}{2} \qquad \mu_{\mathrm{lin}} = \dfrac{g_{\mathrm{m}}}{C_{\mathrm{ox}}(W/L)|V_{\mathrm{DS}}|}",
+    r"|I_{\mathrm{D}}| = m V_{\mathrm{GS}} + b \qquad V_{\mathrm{TH}} = -\dfrac{b}{m} \mp \dfrac{|V_{\mathrm{DS}}|}{2} \qquad \mu_{\mathrm{lin}} = \dfrac{|m|}{C_{\mathrm{ox}}(W/L)|V_{\mathrm{DS}}|}",
     r"\log_{10}|I_{\mathrm{D}}| = s V_{\mathrm{GS}} + c \qquad \mathrm{SS} = \dfrac{1000}{|s|}\;\mathrm{mV/dec} \qquad |I_{\mathrm{D}}| \ge 3|I_{\mathrm{G}}|",
     r"\Delta V_{\mathrm{TH}} = \operatorname{median}_{\log I}\!\left[V_{\mathrm{GS}}^{\mathrm{rev}} - V_{\mathrm{GS}}^{\mathrm{fwd}}\right]",
     r"C_{\mathrm{ox}}^{-1} = \sum_i \dfrac{t_i}{\varepsilon_0 \varepsilon_{\mathrm{r},i}}",
-    r"g_{\mathrm{ohmic}} = \dfrac{\mathrm{d}|I_{\mathrm{D}}|}{\mathrm{d}|V_{\mathrm{DS}}|} \qquad |V_{\mathrm{DS}}| \le 0.2\;\mathrm{V} \qquad R_{\mathrm{on}} = \dfrac{1}{g_{\mathrm{ohmic}}}",
+    r"|I_{\mathrm{D}}| = g_{\mathrm{ohmic}}|V_{\mathrm{DS}}| + I_0 \qquad |V_{\mathrm{DS}}| \le 0.2\;\mathrm{V} \qquad R_{\mathrm{on}} = \dfrac{1}{g_{\mathrm{ohmic}}}",
     r"|I_{\mathrm{D}}| = g_{\mathrm{ds}}|V_{\mathrm{DS}}| + I_0 \qquad r_{\mathrm{o}} = \dfrac{1}{|g_{\mathrm{ds}}|} \qquad V_{\mathrm{A}} = \dfrac{I_0}{g_{\mathrm{ds}}} \qquad \lambda = \dfrac{g_{\mathrm{ds}}}{I_0}",
-    r"R_{\mathrm{tot}}\cdot W = (10^{-4}\,R_{\mathrm{sh}})\,L + 2 R_{\mathrm{c}}\cdot W",
-    r"R_{\mathrm{sh}} = 10^{4}\,m \qquad R_{\mathrm{c}}\cdot W = \dfrac{b}{2} \qquad L_{\mathrm{T}}\;[\mu\mathrm{m}] = \dfrac{10^{4}\,R_{\mathrm{c}}\cdot W}{R_{\mathrm{sh}}}",
+    r"R_{\mathrm{tot}}\cdot W = m L + b \qquad R_{\mathrm{sh}} = 10^{4}\,m \qquad R_{\mathrm{c}}\cdot W = \dfrac{b}{2}",
+    r"L_{\mathrm{T}}\;[\mu\mathrm{m}] = \dfrac{10^{4}\,R_{\mathrm{c}}\cdot W}{R_{\mathrm{sh}}}",
     r"\mu_0 = \dfrac{1}{C_{\mathrm{ox}}}\left|\dfrac{\mathrm{d}(1/R_{\mathrm{sh}})}{\mathrm{d}V_{\mathrm{GS}}}\right|",
+    r"r_{\mathrm{lin}} = 100\,\dfrac{I_{\mathrm{on}}-I_0}{|V_{\mathrm{pk}}\,m_{\mathrm{lin}}|}\qquad r_{\mathrm{sat}} = 100\left(\dfrac{\sqrt{I_{\mathrm{on}}}-\sqrt{I_0}}{|V_{\mathrm{pk}}\,m_{\mathrm{sat}}|}\right)^2",
+    r"\mathrm{SD} = \sqrt{\dfrac{\sum_i(x_i-\bar x)^2}{n-1}} \qquad \mathrm{CoV} = 100\,\dfrac{\mathrm{SD}}{\bar x} \qquad \mathrm{GSD} = \exp\!\left(\mathrm{SD}(\ln x)\right)",
 ]
 ROOT = Path(__file__).resolve().parents[1]
 SVG = "{http://www.w3.org/2000/svg}"
@@ -126,7 +128,7 @@ def outline(path):
 
 def generate(work):
     glyphs, placements, rules, rows = {}, [], [], []
-    for file in sorted(work.glob("row-*.svg")):
+    for file in sorted(work.glob("row-*.svg"), key=lambda p: int(p.stem[4:])):
         root = ET.parse(file).getroot()
         x, y, width, height = map(float, root.attrib["viewBox"].split())
         defs = {p.attrib["id"]: p.attrib["d"] for p in root.find(SVG + "defs")}
@@ -174,10 +176,10 @@ def generate(work):
     array("Rule rules", records(rules), 4)
     array("Row rows", records(rows), 2)
     lines.extend(["static_assert(sizeof(paths) + sizeof(offsets) + sizeof(placements) +",
-                  "              sizeof(rules) + sizeof(rows) < 10000);", "} // namespace px::latex", ""])
+                  "              sizeof(rules) + sizeof(rows) < 16384);", "} // namespace px::latex", ""])
     size = len(paths) + 2 * len(offsets) + 6 * len(placements) + 8 * len(rules) + 12 * len(rows)
     print(f"{len(rows)} rows, {len(glyphs)} glyphs, {len(placements)} placements, {len(rules)} rules, {size} bytes")
-    if size >= 10000:
+    if size >= 16384:
         raise ValueError("Guide equation data exceeds its budget")
     (ROOT / "src/ui/guide_latex.h").write_bytes("\n".join(lines).encode("ascii"))
 

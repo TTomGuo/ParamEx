@@ -1,4 +1,4 @@
-# ParamEx 2.1 Architecture
+# ParamEx 2.3.0 architecture
 
 ParamEx is a portable Windows x64 scientific desktop application and CLI for thin-film transistor (TFT) and contact (TLM) characterization. Written in pure C++20 with Win32, Direct2D, DirectWrite, DirectComposition, and WIC, linking only inbox `ucrt.lib` and Windows OS DLLs.
 
@@ -6,21 +6,23 @@ ParamEx is a portable Windows x64 scientific desktop application and CLI for thi
 
 - **Distribution:** One x64 executable. The build reports its unpacked size and verifies every PE import against the Windows inbox DLL allowlist. Zero `.NET`, zero VC++ Redistributable (`libucrt.lib` replaced by inbox `ucrt.lib`), zero WebView2, zero third-party DLLs.
 - **Compile & link discipline:** MSVC `/std:c++20 /O1 /Oi /Os /Ob1 /GL /Gy /Gw /MT /EHsc /GR- /W4 /WX /utf-8 /Zc:throwingNew /Zc:threadSafeInit-` and `/LTCG /OPT:REF /OPT:ICF=10`.
-- **Performance:** Cold first-frame paint **< 10 ms**; parsing + full cohort extraction of 100 multi-sweep B1500A files **< 5 ms**; interactive fit-window dragging at **120+ Hz** with zero heap churn on steady frames.
+- **Performance measurement** uses the deterministic mixed 100-file workload and a 200-event Studio replay in `tests/bench.cpp`. The [README](README.md) records the measured scope and [manual](docs/manual.md) describes user-visible behavior.
 - **Non-destructive transparency:** Invalid files, missing channels, weak fits, and leakage-limited windows stay visible in session state, UI badges, and exported tables with explicit status + diagnostic reason. Nothing is silently dropped.
 
 ## One-Way Layer Topology
 
 ```mermaid
 flowchart TD
-    App["src/app (WinMain & CLI entry)"]
-    UI["src/ui (3-zone Direct2D Studio: device rail, fit-window review, numeric results)"]
+    App["src/app (wmain, desktop and CLI entry)"]
+    UI["src/ui (Studio: command sidebar, plot stage, results drawer)"]
     Platform["src/platform (Win32 Window, D2D/DWrite/DComp Surface, WIC PNG, Workers, Dialogs)"]
-    Physics["src/physics (Transfer Lin/Sat + SS + mu(Vg), Output, TLM, House v2 Stats)"]
+    Physics["src/physics (Transfer Lin/Sat + SS + mu(Vg), Output, TLM, Cohort Stats)"]
     IO["src/io (Keysight B1500A EasyEXPERT CSV, TSV/CSV, ZIP+XML .xlsx, .paramex JSON)"]
     Core["src/core (Types, IEEE-754 Numerics/OLS, UTF-8, JSON, RFC 1951 Inflate/ZIP)"]
 
     App --> UI
+    App --> Platform
+    UI --> Physics
     UI --> Platform
     UI --> IO
     Platform --> Core
@@ -32,6 +34,12 @@ flowchart TD
 `src/core`, `src/io`, and `src/physics` reject Windows headers at compile time. DirectWrite text layout lives in `src/platform`. The guide generator supplies equation geometry because DirectWrite lacks a TeX layout engine.
 
 ## Layer Responsibilities
+
+The host selects the Studio or extraction entry point declared in `src/app/entry.h`.
+Both use `src/platform/files.h` for file operations and SHA-256 fingerprints.
+`src/platform/win32.h` declares kernel handle ownership without exposing Windows SDK headers to file clients.
+The installation and Shell registration contracts share `src/platform/updater.h`.
+ASCII tag matching and UTF-8 layout boundaries live in `src/core/utf.h`.
 
 ### 1. `src/core` — Zero-Dependency Primitives
 - `std::string` owns UTF-8 text and binary buffers. `std::vector` stores ordered samples and `std::map` keeps metadata, ZIP entries and bias groups in key order. Parsers and exporters return diagnostics as values.
@@ -86,7 +94,7 @@ flowchart TD
   - Computes width-normalized total resistance $R_\text{tot} W(L) = m_W L + 2 R_\text{c} W$: reports $2R_\text{c}$ ($\Omega$), $R_\text{c}/\text{contact}$ ($\Omega$), width-normalized **$R_\text{c} W$** ($\Omega\cdot\text{cm}$), sheet resistance **$R_\text{sh}$** ($\Omega/\square$), transfer length **$L_\text{T}$** ($\mu\text{m}$), $R^2$, and across-$V_\text{G}$ sweep intrinsic contact-corrected mobility **$\mu_0(V_\text{G})$**.
   - A declared drain hold stays fixed when all readbacks fit its bounded noise window, regardless of acquisition order. A programmed drain sweep needs compatible signed endpoints and direction. Without either declaration, a monotone sequence of three distinct drain levels (or an excursion larger than the noise tolerance along one direction) supports a sweep; ambiguous motion and conflicting setup are diagnosed.
   - Each gate retains the signed fixed hold or low-bias sweep endpoints used for its length fit. Within a lot and gate, Studio and exports combine substrates only when the whole population still meets the fit's drain tolerance, including the neighboring gates used for a valid mobility. A read range in `Condition` is the population's observed range; `Mixed VDS` and `Unknown VDS` are not known-bias populations.
-- **House Standard v2 Cohort Statistics:**
+- **Cohort Statistics:**
   - All stored/exported statistics are strictly numeric (never `mean ± std` text strings): `Mean`, sample `SD` (`ddof = 1`), valid `n`, **`CoV (%)`** strictly on ratio-scale metrics ($\mu_\text{sat}, \mu_\text{lin}, \mu_0, SS, K, I_\text{on}, R_\text{c} W, R_\text{sh}$), **`GSD`** ($\exp(\text{SD}(\ln x))$) on log-scale metrics ($I_\text{off}, I_\text{on}/I_\text{off}$), and **`Mean`/`SD` only** (blank spread) on offset/signed metrics ($V_\text{T}, V_\text{on}, \Delta V_\text{T}$).
 
 ### 4. `src/platform` & `src/ui` — Modern Direct2D / DirectComposition Studio
@@ -95,16 +103,17 @@ flowchart TD
 - Interactive launches install and forward their arguments to `%LOCALAPPDATA%\Programs\ParamEx\ParamEx.exe`, which owns the Start Menu shortcut and per-user `.paramex` association.
   `--portable`, build checkouts and the batch CLI skip installation. If the per-user home is unavailable, Studio opens in place.
 - Interactive Studio schedules release checks on a cancellable worker separate from measurement I/O. Inbox WinHTTP fetches bounded HTTPS responses from the ParamEx GitHub release. The updater matches the tag and asset URL, then checks the executable's size, PE prefix and BCrypt SHA-256 against the release digest or the exact entry in `SHA256SUMS.txt`. It flushes a sibling `.new` file, renames the running executable to `.old`, and restores it if the final rename fails. Interactive startup cleans up stale siblings. The CLI and preview renderer never schedule checks.
-- **Surface & Palette:** Premultiplied-alpha DirectComposition + Direct2D swap chain (layered fallback when composition is unavailable), per-monitor DPI v2 scaling, precision-instrument palette, zero flicker on resize (`SWP_NOREDRAW` + synchronous commit).
-- **Split-Shell Studio Layout:**
-  1. **Left Device Rail & Parameters Inspector:** Collapsible TLM group/device list, Output companion tags, status pills (`Auto`, `Warn`, `Corrupt`), empty-state drop target, and device/global geometry ($W, L, C_{\mathrm{ox}}$ with direct entry or a dielectric stack calculator).
-  2. **Center Canvas (I–V and TLM datasets, three analysis views):**
-     - **I–V · Transfer:** Review forward/reverse transfer fits.
-     - **I–V · Output:** Select a gate bias to review drain sweeps and ohmic/saturation fits.
-     - **TLM:** Inspect width-normalized resistance against length or compare contact parameters across gate biases.
-  3. **Bottom Summary Drawer:** Scrollable device/sweep metric table with a pinned House Standard v2 summary for the active lot, condition and branch/gate, with per-metric populations. Plots and summary columns follow the selected result. Axis titles rotate the same scripted DirectWrite runs as horizontal labels; table order and display units do not change stored or exported metrics.
-- **Keyboard-First Controls:** `J`/`K` or `Up`/`Down` step devices, `1`/`2` switch datasets, `F`/`B` switch sweep branch, `Ctrl+O` open files/session, `Ctrl+Shift+O` open folder, `Ctrl+S` save `.paramex`, `Ctrl+E` export bundle.
-- **Technical Guide:** `?` opens the active analysis view. The pinned header switches between **I–V** and **TLM**; the pinned **Transfer | Output** switch appears only on I–V. Guide navigation is independent of the workspace: `1` selects I–V Transfer, `2` selects TLM, and Left / Right cycle Transfer, Output, and TLM.
+- **Surface and lifetime** — Direct2D draws to a DirectComposition swap chain. The desktop converts client coordinates to DIPs and applies per-monitor scaling. The offscreen test renderer uses WIC. Painter holds separate 32-entry circular caches for curve paths and equation rows. Keys compare complete point or glyph bytes, including breaks and equation transforms. Entries own their input snapshots and COM references. Attaching a target clears both caches.
+- **Text** — DirectWrite uses Segoe UI with tabular figures. The measurer selects one of 256 four-entry buckets by text, DIP size and weight, then checks the complete key. Reset releases the cached layouts. Plain labels share a single lookup for alignment and drawing. Inline math splits scripts into smaller runs.
+- **Scene lifetime** — A rebuild repopulates reusable item, hit, band and trace buffers. Each active plot records its screen frame, primary trace index and source curve index. Ordinary button hover recolors its existing item range. Plot motion requests presentation without invalidating axes or cohort statistics. The transient overlay is removed after presentation. Replacing data or changing a selection invalidates the scene.
+- **Studio Shell & Themes** — `Studio` owns the window theme. `Studio::Impl` resolves colors through two palettes when building the scene. The sidebar uses dark controls in either theme. Native EDIT backgrounds follow their host surfaces. Theme, plot focus and split ratio are presentation state and do not enter the session or CLI.
+  1. The full-height command sidebar holds document identity, dataset switching, two-line device and group summaries, independent diagnostic scrolling and the geometry dock. Without results, Studio shows the split launchpad and Recent list.
+  2. The stage ribbon and readout tiles follow the active device, branch or gate. Focus rebuilds a single full-width chart from the same source arrays. Only displayed charts contribute fit bands and hit targets. Marker labels use the projected fit intercept and measured turn-on sample.
+  3. The divider maps pointer position below the readouts to a bounded 32–74% plot share. Double-click restores 54%. The drawer computes visible row capacity after reserving its header and Overall footer. The shared `ResultsTable` keeps condition, population, display units and clipboard values consistent.
+- **Review** — Pointer distance is measured after projecting to screen coordinates. Readouts use the original finite sample, including acquisition index for repeated gate voltages. TLM mobility is matched by gate because the two traces can have different breaks. Dragging suppresses inspection. The draft fit uses the same extraction functions and resolved geometry as a saved review. Transfer reuses the selected branch’s current arrays unless a legacy override requires full model selection. Mouse release applies the review, Escape discards it and double-click resets the corresponding manual window.
+- **Exclusion and diagnostics** — X and the ribbon control call `Workspace::setExcluded` on the selected device. Recomputing the workspace preserves its sources and omits them from TLM input and device averages. Notices wrap at measured widths with scrolling for long messages. A rejected source without curves uses the stage for the reason.
+- **Clipboard** — The drawer traverses the same family, branch and condition for display and TSV. Copy bypasses viewport filtering, serializes numbers with round-trip precision in drawer units and appends per-metric Overall statistics. The desktop transfers UTF-16 text to the Windows clipboard and times the success badge. File exports remain independent.
+- **Technical Guide** — The active view determines the initial page. A fixed 188 DIP navigation column sits beside the scrolling body. The palette supplies the ink for both glyphs and fraction rules. Guide targets replace workspace targets while open. Keys 1–4 and the arrows select I–V Transfer, I–V Output, TLM and Stats & Reference. Escape closes the guide. The build-time generator converts 13 Computer Modern equation rows from LaTeX through dvisvgm into `src/ui/guide_latex.h`. The runtime draws those outlines without a TeX dependency.
 - **Headless CLI & Test/Preview Modes:**
   - `ParamEx.exe --extract <input...> --out <dir>` writes the same numeric workbook, CSV tables and session as Studio's Export Bundle.
-  - `ParamExTests.exe --render-previews <dir>` renders deterministic 96 and 192 DPI Studio snapshots covering Transfer, Output, TLM, compact layouts, and all Technical Guide LaTeX pages.
+  - `ParamExTests.exe --render-previews <dir>` renders deterministic 96, 144 and 192 DPI Studio snapshots covering Transfer, Output, TLM, compact layouts, and all Technical Guide LaTeX pages.

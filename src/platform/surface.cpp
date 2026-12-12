@@ -50,11 +50,14 @@ struct Surface::Buffers {
         desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
         desc.SampleDesc.Count = 1;
         desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+        // The composition visual consumes a flip-model chain. Two single-sample BGRA
+        // buffers let Direct2D draw on the D3D11 device while DXGI presents the other.
         desc.BufferCount = 2;
         desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
         desc.AlphaMode = DXGI_ALPHA_MODE_PREMULTIPLIED;
         if (SUCCEEDED(hr)) hr = dxFactory->CreateSwapChainForComposition(device.Get(), &desc, nullptr, &chain);
         if (SUCCEEDED(hr)) hr = DCompositionCreateDevice(dxgi.Get(), IID_PPV_ARGS(&composition));
+        // FALSE places the visual below child HWNDs so the native editor stays visible.
         if (SUCCEEDED(hr)) hr = composition->CreateTargetForHwnd(hwnd, FALSE, &window);
         if (SUCCEEDED(hr)) hr = composition->CreateVisual(&visual);
         if (SUCCEEDED(hr)) hr = visual->SetContent(chain.Get());
@@ -70,6 +73,7 @@ struct Surface::Buffers {
             screen->SetDpi(dpi, dpi);
             return S_OK;
         }
+        // ResizeBuffers requires every reference to the old back buffer to be released.
         releaseTarget();
         auto props = D2D1::RenderTargetProperties();
         props.dpiX = props.dpiY = dpi;
@@ -79,6 +83,8 @@ struct Surface::Buffers {
         else {
             hr = connect(hwnd, w, h, D3D_DRIVER_TYPE_HARDWARE);
             if (FAILED(hr)) {
+                // WARP keeps the same presentation path without a usable GPU.
+                // Discard partially connected hardware objects before switching drivers.
                 releaseDevice();
                 hr = connect(hwnd, w, h, D3D_DRIVER_TYPE_WARP);
             }
@@ -110,6 +116,8 @@ bool Surface::paint(HWND hwnd, float dpi, PaintFn draw, void* context, Text& err
         ~Guard() { active = false; }
     } guard{b.painting};
     b.painting = true;
+    // Device loss invalidates the whole chain. Replay only recoverable failures
+    // and bound retries so the window can process messages during a reset.
     for (int attempt = 0; attempt < 3; ++attempt) {
         bool changed = b.width != UINT(rect.right) || b.height != UINT(rect.bottom);
         HRESULT hr = b.resize(hwnd, UINT(rect.right), UINT(rect.bottom), dpi);
@@ -131,6 +139,9 @@ bool Surface::paint(HWND hwnd, float dpi, PaintFn draw, void* context, Text& err
             if (SUCCEEDED(hr)) hr = b.chain->Present(0, 0);
             if (SUCCEEDED(hr) && (changed || sync)) {
                 hr = b.composition->Commit();
+                // WM_SIZE paints synchronously. Commit alone queues the visual and can
+                // leave the previous buffer stretched when control returns to the window.
+                // Pointer frames can present without waiting on the compositor.
                 if (SUCCEEDED(hr) && sync) hr = b.composition->WaitForCommitCompletion();
             }
         }

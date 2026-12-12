@@ -1,5 +1,6 @@
 #pragma once
 #include "core/types.h"
+#include "win32.h"
 #include <string_view>
 namespace px {
 Text environmentPath(const wchar_t* name);
@@ -22,15 +23,14 @@ bool flushFile(const Text& path,Text& error);
 bool renameFile(const Text& from,const Text& to,Text& error);
 Text createStagingDirectory(const Text& out,Text& error);
 bool discardStaging(const Text& directory,Text& error);
+// Hold the delete-on-close lock through the last promotion or rollback.
 class PublicationLock {
 public:
     PublicationLock(const Text& directory,Text& error);
-    ~PublicationLock();
-    PublicationLock(const PublicationLock&)=delete;
-    PublicationLock& operator=(const PublicationLock&)=delete;
 private:
-    void* handle;
+    UniqueHandle handle;
 };
+Text sha256(std::string_view bytes, Text& error);
 Text readBytes(const Text& path,Text& error);
 bool writeBytes(const Text& path,std::string_view bytes,Text& error);
 }

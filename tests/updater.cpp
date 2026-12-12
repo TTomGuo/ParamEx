@@ -1,8 +1,7 @@
 #include "test.h"
 #include "core/version.h"
-#include "platform/fingerprint.h"
+#include "platform/files.h"
 #include "platform/dialogs.h"
-#include "platform/registration.h"
 #include "platform/updater.h"
 #include <shellapi.h>
 #include <shobjidl.h>

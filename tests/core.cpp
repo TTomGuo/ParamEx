@@ -2,7 +2,7 @@
 #include "core/numeric.h"
 #include "core/utf.h"
 #include "io/session.h"
-#include "platform/fingerprint.h"
+#include "platform/files.h"
 #include <clocale>
 #include <cmath>
 #include <limits>
@@ -10,6 +10,17 @@ using namespace px;
 
 void test_core() {
     px::Text error;
+    CHECK(asciiLower(Text("MµA_Ω.CSV")) == "mµa_Ω.csv");
+    CHECK(asciiEqual("DataName", "dATAnAME") && !asciiEqual("Id", "Ids") && !asciiEqual("µ", "μ"));
+    constexpr std::string_view sample = "aµ界😀";
+    CHECK(validUtf8("sheet1: µA, 42 界 😀 end"));
+    CHECK(!validUtf8("sheet1: µA, 42 \x80") && !validUtf8("sheet1: \xe2\x82"));
+    for (size_t boundary : {0u, 1u, 3u, 6u, 10u}) {
+        CHECK(utf8Floor(sample, boundary) == boundary && utf8Ceil(sample, boundary) == boundary);
+    }
+    CHECK(utf8Floor(sample, 2) == 1 && utf8Ceil(sample, 2) == 3);
+    CHECK(utf8Floor(sample, 5) == 3 && utf8Ceil(sample, 4) == 6);
+    CHECK(utf8Floor(sample, 9) == 6 && utf8Ceil(sample, 7) == sample.size());
     double d=0;
     CHECK(parseNumber("  +1.2345678901234567 \n",d) && d==1.2345678901234567);
     CHECK(parseNumber(number(d),d) && d==1.2345678901234567);
@@ -52,6 +63,20 @@ void test_core() {
     auto fit=regress(xy);
     CHECK(fit.slope==2 && fit.intercept==1 && fit.r2==1 && fit.variance==0);
     CHECK(std::abs(regress(xy,true).slope-34.0/14)<1e-12);
+    RegressionPrefix prefix;
+    Vector<Point> offset;
+    offset.reserve(80);
+    for (int i=0; i<80; ++i) {
+        offset.push_back({1e8 + .003*i, 1e-7*(i + (i%3)*.01)});
+        const auto grown = prefix.extend(offset);
+        if (i < 2) continue;
+        const auto single = regress(offset);
+        CHECK(grown.slope == single.slope && grown.intercept == single.intercept &&
+              grown.r2 == single.r2 && grown.variance == single.variance);
+    }
+    const auto copy = offset;
+    CHECK(!std::isfinite(prefix.extend(copy).slope));
+    CHECK(prefix.extend(offset).slope == regress(offset).slope);
     CHECK(quantile({2,0,3,1},0.25)==0.75 && quantile({2,0,3,1},0.75)==2.25);
     CHECK(utf8(utf16("試料 µ Φ 🧪",error),error)=="試料 µ Φ 🧪");
     CHECK(utf16("\xed\xa0\x80",error).empty() && error==invalidUnicode);

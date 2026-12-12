@@ -1,6 +1,5 @@
 #include "workspace.h"
 #include "platform/files.h"
-#include "platform/fingerprint.h"
 #include <map>
 
 namespace px {

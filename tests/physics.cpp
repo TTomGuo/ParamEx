@@ -43,6 +43,23 @@ Sweep saturation(bool both) {
 void transferTests() {
     auto s = saturation(true);
     auto a = transfer(s,geom());
+    auto checkPreview = [](const Sweep& sweep, const Override& draft) {
+        const auto live = previewTransfer(sweep, geom(), transfer(sweep,geom()), draft);
+        const auto& preview = result(live,draft.metric,draft.branch);
+        auto committed = transfer(sweep,geom(),{&draft,1});
+        const auto& fit = result(committed,draft.metric,draft.branch);
+        for (const auto& m : live.metrics) {
+            const auto& saved = result(committed,m.key,m.branch);
+            CHECK(m.value == saved.value || (!std::isfinite(m.value) && !std::isfinite(saved.value)));
+        }
+        CHECK(fit.manual && preview.manual && preview.n == fit.n && preview.status == fit.status &&
+              preview.reason == fit.reason && preview.xMin == fit.xMin && preview.xMax == fit.xMax);
+        if (fit.status == "Err") CHECK(!std::isfinite(preview.value));
+        else CHECK(preview.value == fit.value && preview.r2 == fit.r2 && preview.intercept == fit.intercept);
+    };
+    checkPreview(s,{"VT","Reverse",-9,-4,{}});
+    checkPreview(s,{"SS","Forward",0,2.5,{}});
+    checkPreview(s,{"VT","Forward",0,.01,{}});
     const auto& vt = result(a,"VT","Forward");
     CHECK(std::abs(vt.value) < 1e-9 && near(vt.r2,1));
     CHECK(near(result(a,"K","Forward").value,1e-7));
@@ -88,6 +105,7 @@ void transferTests() {
         if (t > 7) kink.columns[1].values[i] = -1e-7 * std::pow(7+2*(t-7),2);
     }
     const Override kinkWindow{"VT","Forward",-10,-4,"Inspect slope break"};
+    checkPreview(kink,kinkWindow);
     auto automatic = result(transfer(kink,geom()),"VT");
     CHECK(automatic.status == "Auto" && (automatic.xMin >= -7 || automatic.xMax <= -7));
     auto kinkFit = transfer(kink,geom(),{&kinkWindow,1});
@@ -107,6 +125,7 @@ void transferTests() {
         smallBias.columns[1].values.push_back(v > 0 ? 1e-7*v*v : 1e-12);
     }
     CHECK(has(transfer(smallBias,geom()),"mu_sat"));
+    checkPreview(smallBias,{"VT","Forward",.25,.75,{}});
     for (auto key : {"VT", "mu_sat"}) {
         const Override smallWindow{key,"Forward",.25,.75,"Review saturation at small drain bias"};
         auto reviewedSmall = transfer(smallBias,geom(),{&smallWindow,1});
@@ -440,9 +459,12 @@ void tlmTests() {
         auto narrower = scope(.05,.14,missing,true);
         auto ambiguous = scope(.05,.05,missing), unique = scope(-.05,-.05,missing);
         TlmGate unknown{"Ohmic",{},"Unknown VDS"};
-        Vector<TlmGate*> gates{&a,&b,&c,&closeHold,&negative,&sweep,&shifted,&narrower,&unknown,&ambiguous,&unique};
+        auto other = scope(.0501,.0501,.05);
+        other.branch = "VGS=2 V";
+        Vector<TlmGate*> gates{&other,&a,&b,&c,&closeHold,&negative,&sweep,&shifted,&narrower,&unknown,&ambiguous,&unique};
         if (reverse) std::ranges::reverse(gates);
         labelTlmPopulations(gates);
+        CHECK(other.condition != a.condition);
         CHECK(a.condition == b.condition && a.condition != c.condition && b.condition != closeHold.condition);
         CHECK(negative.condition == "VDS=-0.05 V" && sweep.condition == shifted.condition);
         CHECK(sweep.condition.starts_with("Sweep VDS=") && sweep.condition != narrower.condition);
