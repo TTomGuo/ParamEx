@@ -167,28 +167,4 @@ Vector<Sheet> resultTables(std::span<const Result> results) {
     }
     return sheets;
 }
-
-Text writeCsv(const Grid& rows, Text& error) {
-    if (!error.empty()) return {};
-    Text out;
-    for (auto& row:rows) {
-        for (size_t i=0;i<row.size();++i) {
-            if (i) out+=',';
-            if (auto v=std::get_if<double>(&row[i])) {
-                appendNumber(out,*v,error);
-                if (!error.empty()) return {};
-            }
-            if (auto text=std::get_if<Text>(&row[i])) {
-                bool quote=text->find_first_of(",\"\r\n")!=text->npos;
-                if (quote) out+='"';
-                if (text->find_first_of("=+-@")==0) out+='\'';
-                if (!quote) { out+=*text; continue; }
-                for (char c:*text) { if (c=='"') out+='"'; out+=c; }
-                out+='"';
-            }
-        }
-        out+="\r\n";
-    }
-    return out;
-}
 }

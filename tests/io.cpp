@@ -612,6 +612,13 @@ void test_io() {
         {"Notes",{{"Operator notes"},{"Repeated after settling."}}}
     };
     CHECK(writeWorkbook({{"X",{{missing}}}},error).empty() && error == "non-finite number");
+    const Grid repeatedCells{{0., " a ", 1., {}}, {-0., " a ", {}, {}}, {0., " a ", 1., {}}};
+    auto encoded = writeWorkbook({{"Repeated", repeatedCells}}, error);
+    CHECK(error.empty());
+    const auto decoded = readWorkbook(encoded, error);
+    CHECK(error.empty() && decoded.at(0).rows == repeatedCells);
+    CHECK(std::signbit(std::get<double>(decoded.at(0).rows[1][0])));
+    CHECK(writeCsv(repeatedCells, error) == "0, a ,1,\r\n-0, a ,,\r\n0, a ,1,\r\n");
     CHECK(writeWorkbook({{"Cell text",{{Text("caf\xe9")}}}},error).empty() && error == "invalid Unicode sequence");
     CHECK(readMeasurement("latin.csv","SetupTitle,caf\xe9\nDataName,VG,ID\nDataValue,1,2\n",error).empty() &&
           error == "Line 1: invalid Unicode sequence");

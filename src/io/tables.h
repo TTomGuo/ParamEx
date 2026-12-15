@@ -28,5 +28,4 @@ struct DeviceAverage {
 Vector<DeviceAverage> deviceAverages(std::span<const Result> results);
 // The Results and Diagnostics sheets retain source identity. Summary counts physical devices.
 Vector<Sheet> resultTables(std::span<const Result> results);
-Text writeCsv(const Grid& rows, Text& error);
 }

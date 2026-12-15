@@ -3,6 +3,7 @@
 #include "../core/utf.h"
 #include "../core/zip.h"
 #include <algorithm>
+#include <bit>
 #include <charconv>
 #include <type_traits>
 
@@ -291,6 +292,85 @@ Vector<Worksheet<Text>> readMeasurementRows(std::string_view bytes,Text& error) 
     return readSheets<Text>(bytes,error);
 }
 
+namespace {
+void csvText(Text& out, View text) {
+    const bool quote = text.find_first_of(",\"\r\n") != View::npos;
+    if (quote) out += '"';
+    if (!text.empty() && View("=+-@").find(text.front()) != View::npos) out += '\'';
+    if (quote) {
+        for (char c : text) {
+            if (c == '"') out += '"';
+            out += c;
+        }
+        out += '"';
+    } else out += text;
+}
+
+// Result rows repeat identity, bounds and fit statistics down each column.
+// Reuse just the previous encoding, keeping memory independent of row count.
+struct EncodedColumn {
+    Text prefix, data;
+    const Cell* last = nullptr;
+
+    void encode(const Cell& cell, bool xml, Text& error) {
+        const auto* value = std::get_if<double>(&cell);
+        if (last && last->index() == cell.index()) {
+            if (value ? std::bit_cast<uint64_t>(*value) == std::bit_cast<uint64_t>(std::get<double>(*last))
+                      : cell == *last) return;
+        }
+        last = &cell;
+        data.clear();
+        if (value) {
+            if (xml) data += "\"><v>";
+            appendNumber(data, *value, error);
+            if (xml) data += "</v></c>";
+        } else if (const auto* text = std::get_if<Text>(&cell)) {
+            if (!xml) csvText(data, *text);
+            else {
+                data += "\" t=\"inlineStr\"><is><t";
+                if (trimWhitespace(*text).size() != text->size()) data += " xml:space=\"preserve\"";
+                data += ">";
+                data += escapeXml(*text, error);
+                data += "</t></is></c>";
+            }
+        } else if (xml) data += "\"/>";
+    }
+};
+
+void emitRows(Text& out, const Grid& rows, bool xml, Text& error) {
+    Vector<EncodedColumn> columns;
+    if (xml && rows.size() > 1048576) { error = "Worksheet row limit exceeded"; return; }
+    for (size_t j = 0; j < rows.size(); ++j) {
+        const auto& row = rows[j];
+        if (xml && row.size() > 16384) { error = "Worksheet column limit exceeded"; return; }
+        while (columns.size() < row.size()) {
+            auto& col = columns.emplace_back();
+            if (xml) col.prefix = "<c r=\"" + columnName(columns.size());
+        }
+        const auto r = xml ? std::to_string(j+1) : Text{};
+        if (xml) appendParts(out, {"<row r=\"", r, "\">"});
+        for (size_t k = 0; k < row.size(); ++k) {
+            auto& col = columns[k];
+            if (xml) {
+                if (std::holds_alternative<std::monostate>(row[k]) && k+1 < row.size()) continue;
+                out.append(col.prefix).append(r);
+            } else if (k) out += ',';
+            col.encode(row[k], xml, error);
+            if (!error.empty()) return;
+            out += col.data;
+        }
+        out += xml ? "</row>" : "\r\n";
+    }
+}
+}
+Text writeCsv(const Grid& rows, Text& error) {
+    if (!error.empty()) return {};
+    Text out;
+    emitRows(out, rows, false, error);
+    if (!error.empty()) return {};
+    return out;
+}
+
 Text writeWorkbook(const Vector<Sheet>& sheets,Text& error) {
     error.clear();
     if (sheets.empty()) { error = "Workbook requires a worksheet"; return {}; }
@@ -321,29 +401,8 @@ Text writeWorkbook(const Vector<Sheet>& sheets,Text& error) {
         if (!error.empty()) return {};
         auto& xml = parts["xl/"+path];
         appendParts(xml,{"<worksheet xmlns=\"",mainNs,"\"><sheetData>"});
-        if (sheet.rows.size() > 1048576) { error = "Worksheet row limit exceeded"; return {}; }
-        for (size_t j = 0; j < sheet.rows.size(); ++j) {
-            const auto r = std::to_string(j+1);
-            appendParts(xml,{"<row r=\"",r,"\">"});
-            const auto& row = sheet.rows[j];
-            if (row.size() > 16384) { error = "Worksheet column limit exceeded"; return {}; }
-            for (size_t k = 0; k < row.size(); ++k) {
-                const bool blank = std::holds_alternative<std::monostate>(row[k]);
-                if (blank && k+1 < row.size()) continue;
-                appendParts(xml,{"<c r=\"",columnName(k+1),r,"\""});
-                if (blank) xml += "/>";
-                else if (const auto* v = std::get_if<double>(&row[k])) {
-                    xml += "><v>";
-                    appendNumber(xml,*v,error);
-                    if (!error.empty()) return {};
-                    xml += "</v></c>";
-                }
-                else appendParts(xml,{" t=\"inlineStr\"><is><t xml:space=\"preserve\">",
-                    escapeXml(std::get<Text>(row[k]),error),"</t></is></c>"});
-            }
-            if (!error.empty()) return {};
-            xml += "</row>";
-        }
+        emitRows(xml, sheet.rows, true, error);
+        if (!error.empty()) return {};
         xml += "</sheetData></worksheet>";
     }
     appendParts(parts["_rels/.rels"],{relationships,"<Relationship Id=\"rId1\" Type=\"",relNs,
