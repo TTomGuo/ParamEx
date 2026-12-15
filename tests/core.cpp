@@ -39,11 +39,12 @@ void test_core() {
         CHECK(parseNumber(number(v),d) && d==v && std::signbit(d)==std::signbit(v));
         Text serialized;
         appendNumber(serialized, v, error);
+        CHECK(serialized == number(v));
         CHECK(error.empty() && parseNumber(serialized,d) && d==v && std::signbit(d)==std::signbit(v));
     };
     for (double v : {std::numeric_limits<double>::denorm_min(), std::numeric_limits<double>::max(),
                      std::nextafter(1.,0.), std::nextafter(1.,2.), std::numeric_limits<double>::min(),
-                     std::nextafter(std::numeric_limits<double>::min(),0.), 0.}) {
+                     std::nextafter(std::numeric_limits<double>::min(),0.), .2, 0.}) {
         roundTrip(v);
         roundTrip(-v);
     }

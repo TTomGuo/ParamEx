@@ -204,6 +204,8 @@ Text middle(DirectWriteMeasurer&, Str, float width, float size, bool bold);
 Text diagnosticText(Str);
 Str metricName(Str key);
 Str metricUnit(Str key);
+struct DisplayUnit { Str label; double scale = 1; };
+DisplayUnit displayUnit(Str key);
 const Metric* findMetric(const Result& r, Str key, Str branch);
 // A key can occur on multiple branches. Keep every match in acquisition order.
 inline auto curvesFor(const Result& result, Str key) {
@@ -305,6 +307,7 @@ struct Studio::Impl {
     Metric preview;
     Text previewLabel;
     Metric previewDerived;
+    double currentValue(const Metric* metric, bool selected) const;
     size_t lastSelected = Str::npos;
     size_t lastFetRow = Str::npos, lastTlmRow = Str::npos;
     int lastTableRow = -1;

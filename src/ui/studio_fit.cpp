@@ -8,6 +8,14 @@ R ui::itemRect(const R& r, BoxOffset b, bool right) {
 R ui::insetRect(const R& r, BoxOffset m) {
     return {r.x + m.x, r.y + m.y, r.w - m.x - m.w, r.h - m.y - m.h};
 }
+double Studio::Impl::currentValue(const Metric* metric, bool selected) const {
+    if (!metric) return missing;
+    if (selected && dragging >= 0 && dragMoved && metric->branch == draft.branch) {
+        if (metric->key == preview.key) return preview.value;
+        if (metric->key == previewDerived.key) return previewDerived.value;
+    }
+    return metric->value;
+}
 void Studio::Impl::stage(Workspace& w) {
     // Refill the previous frame's sample and point buffers in plot order.
     traceCount = bandCount = 0;
@@ -55,15 +63,8 @@ void Studio::Impl::stage(Workspace& w) {
                     if (len) centerText(top, tag, {11, muted, false, 2});
                 }
             }
-            double number = m ? m->value : missing;
-            if (dragging >= 0 && dragMoved && m && m->branch == draft.branch) {
-                if (m->key == preview.key) number = preview.value;
-                if (m->key == previewDerived.key) number = previewDerived.value;
-            }
-            Str unit = metricUnit(key);
-            if (key == "gds" || key == "g_ohmic") { number *= 1e6; unit = "µS"; }
-            if (key == "ro") { number *= 1e-6; unit = "MΩ"; }
-            if (key == "Ron") { number *= 1e-3; unit = "kΩ"; }
+            auto [unit, factor] = displayUnit(key);
+            const double number = currentValue(m, true) * factor;
             if (!std::isfinite(number)) unit = {};
             const Text value = fmt(number, 3, true);
             const float size = pitch < 110 ? 15.f : 19.f;

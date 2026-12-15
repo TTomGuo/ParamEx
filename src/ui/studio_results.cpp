@@ -66,11 +66,11 @@ ResultsTable::ResultsTable(const Studio::Impl& view, const Workspace& w) {
     constexpr const char* group[]{"Group", "V_{GS}", "RcW", "Rsh", "LT", "mu0", "Rc", "2Rc"};
     const auto* keys = tr ? transfer : out ? drain : group;
     // The clipboard uses drawer units. File exports have their own unit columns.
-    constexpr double outputScale[]{1, 1, 1e-3, 1e6, 1e-6, 1e6, 1, 1};
-    constexpr Str outputUnit[]{"", "V", "kΩ", "µS", "MΩ", "µS", "V", "V⁻¹"};
     firstMetric = tr ? 1 : 2;
-    for (int k = 0; k < 8; ++k)
-        columns[k] = {keys[k], out ? outputUnit[k] : metricUnit(keys[k]), out ? outputScale[k] : 1, {}};
+    for (int k = 0; k < 8; ++k) {
+        const auto [unit, scale] = displayUnit(keys[k]);
+        columns[k] = {keys[k], unit, scale, {}};
+    }
 
     for (size_t i = 0; i < w.results.size(); ++i) {
         const auto& a = w.results[i];
@@ -100,11 +100,7 @@ ResultsTable::ResultsTable(const Studio::Impl& view, const Workspace& w) {
             for (int k = firstMetric; k < 8; ++k) {
                 const auto& col = columns[k];
                 const auto* m = findMetric(a, col.key, col.key == "DeltaVT" ? Str(pair) : br);
-                entry.cells[k] = m ? m->value * col.scale : missing;
-                if (m && &a == active && view.dragging >= 0 && view.dragMoved && m->branch == view.draft.branch) {
-                    if (m->key == view.preview.key) entry.cells[k] = view.preview.value * col.scale;
-                    if (m->key == view.previewDerived.key) entry.cells[k] = view.previewDerived.value * col.scale;
-                }
+                entry.cells[k] = view.currentValue(m, &a == active) * col.scale;
                 if (m && col.key == "SS" && m->status == "Err")
                     entry.pill = m->reason.starts_with("Insufficient leakage-qualified") ? "SS leakage-limited" : "SS rejected";
             }

@@ -1,6 +1,5 @@
 #include "core/utf.h"
 #include "studio_impl.h"
-#include <cstdio>
 
 namespace px {
 using namespace ui;
@@ -110,9 +109,7 @@ Text boundValue(double v) {
 Text quality(double r2) {
     if (!std::isfinite(r2)) return "R² —";
     if (r2 >= .99995) return "R² >0.9999";
-    char buf[40];
-    std::snprintf(buf, sizeof(buf), "R² %.4f", r2);
-    return buf;
+    return "R² " + formatNumber(r2, 4, NumberStyle::fixed);
 }
 Text branchName(Str raw) {
     const char* suffix = "";
@@ -204,6 +201,12 @@ Str metricName(Str k) {
 Str metricUnit(Str k) {
     auto q = quantity(k);
     return q ? Str(q->unit) : Str{};
+}
+DisplayUnit displayUnit(Str key) {
+    if (key == "gds" || key == "g_ohmic") return {"µS", 1e6};
+    if (key == "ro") return {"MΩ", 1e-6};
+    if (key == "Ron") return {"kΩ", 1e-3};
+    return {metricUnit(key)};
 }
 const Metric* findMetric(const Result& r, Str key, Str branch) {
     for (auto& m : r.analysis.metrics)
@@ -1238,7 +1241,7 @@ bool Studio::move(Workspace& w, float x, float y) {
             const auto* live = item.metric == u.preview.key ? &u.preview :
                                item.metric == u.previewDerived.key ? &u.previewDerived : nullptr;
             if (live) {
-                item.text = fmt(live->value * (item.metric == "gds" ? 1e6 : 1), 3, true);
+                item.text = fmt(live->value * displayUnit(item.metric).scale, 3, true);
                 if (u.measure.advance(item.text, item.size, item.flags & 1) > item.r.w + .1f) u.touch();
             }
         }

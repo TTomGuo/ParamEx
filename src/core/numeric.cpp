@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdio>
 #include <memory>
+#include <type_traits>
 
 namespace px {
 bool parseNumber(std::string_view text, double& value) {
@@ -51,18 +52,9 @@ Text number(double value) {
 
 void appendNumber(Text& out, double value, Text& error) {
     if (!error.empty()) return;
-    if (!std::isfinite(value)) { error = "non-finite number"; return; }
-    // A single max_digits10 conversion guarantees binary64 round trips.
-    // User-facing labels retain the shorter spelling used in branch IDs.
-    if (value == std::trunc(value) && std::abs(value) < 1e15) {
-        out += number(value);
-        return;
-    }
-    char digits[32];
-    const int n = decimalLocale ? _snprintf_s_l(digits, sizeof digits, _TRUNCATE, "%.*g", decimalLocale.get(),
-                                                std::numeric_limits<double>::max_digits10, value) : -1;
-    if (n > 0) out.append(digits, size_t(n));
-    else error = "number conversion failed";
+    const auto text = number(value);
+    if (text.empty()) error = std::isfinite(value) ? "number conversion failed" : "non-finite number";
+    else out += text;
 }
 
 namespace {
