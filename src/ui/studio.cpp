@@ -403,11 +403,10 @@ Color Studio::Impl::hoverFill(float amount) const {
     return mix(colors[selectedFill], colors[accent], std::max(0.f, amount - 1) * .4f);
 }
 void Studio::Impl::themeButton(R r, Ink background) {
-    const float amount = feedback(r, Act::theme);
-    const auto fill = mix(colors[background], hoverFill(amount), std::min(amount, 1.f));
-    if (amount > 0) add(Mark::fill, r, fill, Tokens::control);
-    add(Mark::theme, r, fill);
-    hit(r, Act::theme);
+    const auto first = items.size();
+    box(r, background, Tokens::control);
+    add(Mark::theme, r, colors[background], 0, int(background));
+    control({r, Act::theme, 0}, first, {}, Feedback::command);
 }
 void Studio::Impl::hoverBox(R r, Act act, size_t index, bool active, bool lift) {
     const float amount = feedback(r, act, index, active);
@@ -419,13 +418,33 @@ void Studio::Impl::hoverBox(R r, Act act, size_t index, bool active, bool lift) 
     add(Mark::fill, r, hoverFill(amount), radius);
     fadeItems(first, std::min(amount, 1.f));
 }
-void Studio::Impl::tint(const Control& control) {
-    const auto& [target, first, end, style, segmented] = control;
-    const auto amount = feedback(target.r, target.act, target.index, segmented && style.active);
+void Studio::Impl::tint(const Target& target) {
+    auto marks = std::span(items).subspan(target.first, target.end - target.first);
+    if (target.feedback == Feedback::input) {
+        marks.front().color = colors[target.r.contains(pointerX, pointerY) ? gray : edge];
+        return;
+    }
+    const auto& style = target.style;
+    const bool segmented = target.feedback == Feedback::segment;
+    const auto amount = feedback(target.r, target.act, target.index, target.feedback != Feedback::button && style.active);
     const float hot = std::min(1.f, amount);
+    if (target.feedback == Feedback::command) {
+        const auto plate = hot ? target.r : R{};
+        if (marks.front().mark == Mark::elevation) {
+            marks.front().r = plate;
+            marks.front().color = fade(colors[shadow], hot);
+            marks = marks.subspan(1);
+        }
+        marks.front().r = plate;
+        if (target.act == Act::theme) {
+            auto& icon = marks.back();
+            marks.front().color = icon.color = mix(colors[icon.flags], hoverFill(amount), hot);
+        } else marks.front().color = fade(hoverFill(amount), hot);
+        return;
+    }
     const Color ink = segmented ? mix(colors[muted], colors[primary], hot) : style.active ? colors[actionInk] :
                       mix(colors[primary], colors[shade], style.expanded ? 1.f : hot);
-    for (auto& item : std::span(items).subspan(first, end - first)) {
+    for (auto& item : marks) {
         if (item.mark == Mark::fill)
             item.color = style.active ? mix(colors[actionFill], colors[actionHover], hot) :
                                         mix(colors[surface], colors[selectedFill], hot);
@@ -434,15 +453,20 @@ void Studio::Impl::tint(const Control& control) {
         else if (item.mark != Mark::elevation) item.color = ink;
     }
 }
-void Studio::Impl::control(Target target, size_t first, ButtonStyle style, bool segmented) {
+void Studio::Impl::control(Target target, size_t first, ButtonStyle style, Feedback kind) {
     if (target.act == Act::none) return;
+    target.first = first;
+    target.end = items.size();
+    target.style = style;
+    target.feedback = kind;
+    tint(target);
     const auto panel = s.layout.inspector;
-    target.interactive = !compactInspector || !panel.w || first >= inspectorStart ||
-                         target.r.y < Tokens::commandH || target.r.x + target.r.w <= panel.x - 16;
+    if (compactInspector && panel.w && first < inspectorStart &&
+        target.r.y >= Tokens::commandH && target.r.x + target.r.w > panel.x - 16)
+        target.feedback = Feedback::none;
+    else
+        for (auto& item : std::span(items).subspan(first)) item.interactive = true;
     targets.push_back(target);
-    for (auto& item : std::span(items).subspan(first)) item.interactive = target.interactive;
-    controls.push_back({target, first, items.size(), style, segmented});
-    tint(controls.back());
 }
 void Studio::Impl::button(R r, Str title, Act act, ButtonStyle style, size_t index) {
     const auto first = items.size();
@@ -482,7 +506,7 @@ void Studio::Impl::segment(R r, Str title, Act act, size_t index, bool active) {
     }
     const auto first = items.size();
     centerText(r, title, {Tokens::body, gray, active, 1});
-    control({r, act, index}, first, {.active = active}, true);
+    control({r, act, index}, first, {.active = active}, Feedback::segment);
 }
 float Studio::Impl::badge(R r, State state, Str title, bool right) {
     struct Pill {
@@ -605,14 +629,14 @@ void Studio::Impl::build(Workspace& w) {
     ++feedbackFrame;
     moving = false;
     if (!rebuild) {
-        for (const auto& button : controls) tint(button);
+        for (const auto& target : targets)
+            if (target.feedback != Feedback::none) tint(target);
         tintOnly = moving;
         return;
     }
     tintOnly = false;
     ++revision;
     items.clear();
-    controls.clear();
     inspectorStart = Str::npos;
     plots.clear();
     targets.clear();
@@ -972,7 +996,7 @@ bool Studio::hover(float x, float y) {
     bool recolor = false;
     for (const auto& t : u.targets) {
         if (savePrompt != (t.act == Act::confirm) || !crossed(t.r)) continue;
-        if (t.interactive) {
+        if (t.feedback != Feedback::none) {
             recolor = true;
             continue;
         }

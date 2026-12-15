@@ -483,15 +483,15 @@ R Studio::Impl::notice(R area, Str text, Ink fill, Ink ink, NoticeScroll* scroll
 Studio::Impl::R Studio::Impl::inspectorInput(Target target, Str unit, bool enabled) {
     const auto cell = target.r;
     const bool editable = enabled && !s.readOnly;
-    plate(cell, editable ? raised : bg, editable && cell.contains(pointerX, pointerY) ? gray : edge, Tokens::pill);
+    plate(cell, editable ? raised : bg, edge, Tokens::pill);
+    if (!unit.empty()) target.suffix = measure.advance(unit, 11) + 12;
+    if (editable) control(target, items.size() - 1, {}, Feedback::input);
     if (!unit.empty()) {
-        target.suffix = measure.advance(unit, 11) + 12;
         const auto digits = measure.layout("0", 12, true);
         const float baseline = centeredLine(cell, digits).y + digits.baseline;
         baselineText({cell.x + cell.w - target.suffix, cell.y, target.suffix - 9, cell.h},
                      baseline, unit, {11, muted, false, 2});
     }
-    if (editable) targets.push_back(target);
     return target.editorRect();
 }
 void Studio::Impl::inspector(Workspace& w) {

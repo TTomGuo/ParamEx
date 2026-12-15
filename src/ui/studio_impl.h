@@ -23,6 +23,11 @@ R itemRect(const R&, BoxOffset, bool right = false);
 R insetRect(const R&, BoxOffset margins);
 using Str = std::string_view;
 using Color = uint32_t;
+inline Color fade(Color color, float opacity) {
+    if (opacity >= 1) return color;
+    const unsigned alpha = color >> 24 ? color >> 24 : 255;
+    return (color & 0xffffff) | (std::max(1u, unsigned(alpha * opacity)) << 24);
+}
 struct Tokens {
     static constexpr float caption = 11, small = 11, body = 12, title = 13, brand = 14;
     static constexpr float pill = 4, control = 6, card = 6;
@@ -137,6 +142,7 @@ struct Item {
     bool live = false, inspectorBound = false, interactive = false;
     Str metric; // Static metric key for retained numeric readouts during a fit drag.
 };
+enum class Feedback { none, button, segment, command, input };
 struct Target {
     R r;
     Act act;
@@ -144,7 +150,10 @@ struct Target {
     size_t series = 0;
     float valueInset = 0; // Parameter cells remain clickable across their full width.
     float suffix = 0;
-    bool interactive = false;
+    // A retained control owns its mark range until the next layout.
+    Feedback feedback = Feedback::none;
+    size_t first = 0, end = 0;
+    ButtonStyle style;
     R editorRect() const;
 };
 struct Band {
@@ -248,18 +257,10 @@ struct Studio::Impl {
         uint64_t seen;
     };
     Vector<Interaction> interactions;
-    // Buttons and segments change ink without changing geometry or hit order.
-    struct Control {
-        ui::Target target;
-        size_t first, end;
-        ui::ButtonStyle style;
-        bool segment;
-    };
-    Vector<Control> controls;
     bool tintOnly = false;
     uint64_t feedbackFrame = 0;
-    void control(ui::Target, size_t first, ui::ButtonStyle, bool segment = false);
-    void tint(const Control&);
+    void control(ui::Target, size_t first, ui::ButtonStyle, ui::Feedback = ui::Feedback::button);
+    void tint(const ui::Target&);
     float feedback(R, ui::Act, size_t index = 0, bool active = false);
     ui::Color hoverFill(float amount) const;
     void themeButton(R, ui::Ink background);

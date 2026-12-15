@@ -62,11 +62,17 @@ void Studio::Impl::drawCaption(Painter& p) const {
 }
 void Studio::Impl::header(Workspace& w) {
     box(s.layout.bar, surface);
+    auto command = [&](R r, bool lift = false) {
+        const auto first = items.size();
+        if (lift) elevate(r, Tokens::control);
+        box(r, selectedFill, Tokens::control);
+        return first;
+    };
     auto pane = [&](float x, Act act, bool active, float offset) {
         R r{x, 8, 28, 28};
-        hoverBox(r, act, 0, active);
+        const auto first = command(r);
         add(Mark::pane, r, colors[active ? accent : primary], offset);
-        hit(r, act);
+        control({r, act, 0}, first, {.active = active}, Feedback::command);
     };
     pane(Tokens::pad, Act::toggleRail, railClosed, 12);
     const R logo{48, 11, 22, 22};
@@ -85,19 +91,19 @@ void Studio::Impl::header(Workspace& w) {
     pane(x -= 28 + gap, Act::toggleInspector, compactInspector ? overlayOpen : !inspectorClosed, 16);
     const R help{x -= 28 + gap, 8, 28, 28};
     const R theme{x -= 28 + gap, 8, 28, 28};
-    hoverBox(help, Act::guide);
+    const auto helpStart = command(help);
     centerText(help, "?", {14, primary, true, 1});
-    hit(help, Act::guide);
+    control({help, Act::guide, 0}, helpStart, {}, Feedback::command);
     themeButton(theme, surface);
     const R compare{x -= 80 + gap, 8, 80, 28};
-    hoverBox(compare, Act::compare, 0, comparing, true);
+    const auto compareStart = command(compare, true);
     for (float dy : {0.f, 3.f}) {
         line(x + 6, 23 + dy, x + 10, 18 + dy, shade);
         line(x + 10, 18 + dy, x + 14, 21 + dy, shade);
         line(x + 14, 21 + dy, x + 18, 16 + dy, shade);
     }
     centerText({x + 23, 8, 56, 28}, "Compare", {12, comparing ? shade : primary, true});
-    hit(compare, Act::compare);
+    control({compare, Act::compare, 0}, compareStart, {.active = comparing}, Feedback::command);
 
     const Result* data = s.selected < w.results.size() ? &w.results[s.selected] : nullptr;
     const bool transfer = data && data->family == "Transfer";
@@ -126,9 +132,8 @@ void Studio::Impl::header(Workspace& w) {
         const auto name = middle(measure, device, deviceW, 12, true);
         const float used = lotW + measure.advance(name, 12, true);
         const R save{crumb, 8, nameW, 28};
-        hoverBox(save, Act::save);
+        const auto first = command(save);
         if (lotW) centerText({crumb, 0, lotW, s.layout.bar.h}, middle(measure, lot, lotW - 16, 12, false) + "  /", {12, muted});
-        hit(save, Act::save);
         if (menu == Act::save) menuBox = save;
         centerText({crumb + lotW, 0, deviceW, s.layout.bar.h}, name, {12, primary, true});
         if (pill) {
@@ -136,6 +141,7 @@ void Studio::Impl::header(Workspace& w) {
             box(tag, raised, 4);
             centerText(tag, middle(measure, bias, pill - 10, 11, false), {11, muted, false, 1});
         }
+        control({save, Act::save, 0}, first, {}, Feedback::command);
     }
     x = start;
     auto tab = [&](Str label, float span, Act act, size_t index, bool active) {

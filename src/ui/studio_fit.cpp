@@ -156,11 +156,7 @@ void Studio::Impl::dropdown() {
 void Studio::Impl::fadeItems(size_t first, float opacity) {
     if (opacity == 0) items.resize(first);
     else if (opacity < 1) {
-        for (size_t i = first; i < items.size(); ++i) {
-            auto& color = items[i].color;
-            const unsigned alpha = color >> 24 ? color >> 24 : 255;
-            color = (color & 0xffffff) | (std::max(1u, unsigned(alpha * opacity)) << 24);
-        }
+        for (auto& item : std::span(items).subspan(first)) item.color = fade(item.color, opacity);
     }
 }
 } // namespace px

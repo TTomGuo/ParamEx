@@ -1872,6 +1872,20 @@ void checkWorkbench(Workspace& w) {
                 CHECK(view.animating() == (step < 140.));
             }
         }
+        view.animationsEnabled = false;
+        for (auto action : {ui::Act::toggleRail, ui::Act::guide, ui::Act::theme, ui::Act::compare, ui::Act::save, ui::Act::edit}) {
+            const auto r = target(view, w, action);
+            CHECK(view.hover(r.x + 4, r.y + 4));
+            scene.build(w);
+            const auto control = std::ranges::find(scene.targets, action, &ui::Target::act);
+            CHECK(control != scene.targets.end() && control->feedback != ui::Feedback::none);
+            const auto& plate = scene.items[control->first + (action == ui::Act::compare)];
+            CHECK(plate.r.w == r.w && plate.color == scene.colors[action == ui::Act::edit ? ui::gray : ui::selectedFill]);
+            CHECK(view.hover(-1, -1));
+            scene.build(w);
+            CHECK(scene.revision == revision && !view.animating());
+            CHECK(action == ui::Act::edit ? plate.color == scene.colors[ui::edge] : !plate.r.w);
+        }
         view.invalidate();
         scene.build(w);
         CHECK(scene.revision != revision);
