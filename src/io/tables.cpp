@@ -175,7 +175,7 @@ Text writeCsv(const Grid& rows, Text& error) {
         for (size_t i=0;i<row.size();++i) {
             if (i) out+=',';
             if (auto v=std::get_if<double>(&row[i])) {
-                out+=number(*v,error);
+                appendNumber(out,*v,error);
                 if (!error.empty()) return {};
             }
             if (auto text=std::get_if<Text>(&row[i])) {

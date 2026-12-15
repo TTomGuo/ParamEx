@@ -1,5 +1,4 @@
 #include "studio_impl.h"
-#include <charconv>
 #include <map>
 
 namespace px {
@@ -362,9 +361,7 @@ void Drawer::overall(float bottom) {
             }
             const auto point = mantissa.find('.');
             const int decimals = point == Text::npos ? 0 : int(mantissa.size() - point - 1);
-            char digits[320]; // fixed-format double (at most 309 integer digits)
-            auto end = std::to_chars(std::begin(digits), std::end(digits), sd, std::chars_format::fixed, decimals);
-            spread = "± " + Text(digits, end.ptr) + suffix;
+            spread = "± " + formatNumber(sd, decimals, NumberStyle::fixed) + suffix;
         }
         auto rect = cellRect(k, bottom);
         const Text partial = stat.n && stat.n < n ? " (" + std::to_string(stat.n) + ")" : "";

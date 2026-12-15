@@ -36,6 +36,9 @@ void test_core() {
     CHECK(parseNumber("1.7976931348623157e308",d) && d==std::numeric_limits<double>::max());
     auto roundTrip = [&](double v) {
         CHECK(parseNumber(number(v),d) && d==v && std::signbit(d)==std::signbit(v));
+        Text serialized;
+        appendNumber(serialized, v, error);
+        CHECK(error.empty() && parseNumber(serialized,d) && d==v && std::signbit(d)==std::signbit(v));
     };
     for (double v : {std::numeric_limits<double>::denorm_min(), std::numeric_limits<double>::max(),
                      std::nextafter(1.,0.), std::nextafter(1.,2.), std::numeric_limits<double>::min(),
@@ -55,6 +58,10 @@ void test_core() {
     CHECK(std::string_view(std::localeconv()->decimal_point)==",");
     CHECK(parseNumber("+12.5",d) && d==12.5 && !parseNumber("12,5",d));
     CHECK(number(d)=="12.5" && formatNumber(d,3)=="12.5");
+    CHECK(formatNumber(d, 4, NumberStyle::padded) == "12.50");
+    CHECK(formatNumber(d, 3, NumberStyle::fixed) == "12.500");
+    CHECK(formatNumber(2.5, 1) == "2" && formatNumber(3.5, 1) == "4");
+    CHECK(number(-0.) == "-0" && number(999999999999999.) == "999999999999999");
     CHECK(std::setlocale(LC_NUMERIC,previousLocale.c_str()));
     CHECK(number(0.30000000000000004)=="0.30000000000000004");
     CHECK(number(0.0001)=="0.0001" && number(100000)=="100000");

@@ -94,14 +94,7 @@ Text fmt(double v, int precision, bool zeros, int* exponent) {
         suffix += superscript(exp);
     }
     Text out(v < 0 ? "−" : "");
-    auto mantissa = formatNumber(a, precision);
-    if (zeros) {
-        // Table cells keep trailing zeros so a column reads at one precision: 0.600, 4.00, 1.70 × 10⁸.
-        char buf[40];
-        std::snprintf(buf, sizeof(buf), "%#.*g", precision, a);
-        mantissa = buf;
-        if (mantissa.ends_with('.')) mantissa.pop_back();
-    }
+    auto mantissa = formatNumber(a, precision, zeros ? NumberStyle::padded : NumberStyle::general);
     if (mantissa.find('e') != Text::npos) {
         // %g changes 1000 to 1e+03 at three significant digits. Keep the rounded value in decimal.
         double rounded;

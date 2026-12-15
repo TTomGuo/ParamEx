@@ -333,9 +333,10 @@ Text writeWorkbook(const Vector<Sheet>& sheets,Text& error) {
                 appendParts(xml,{"<c r=\"",columnName(k+1),r,"\""});
                 if (blank) xml += "/>";
                 else if (const auto* v = std::get_if<double>(&row[k])) {
-                    auto text = number(*v,error);
+                    xml += "><v>";
+                    appendNumber(xml,*v,error);
                     if (!error.empty()) return {};
-                    appendParts(xml,{"><v>",text,"</v></c>"});
+                    xml += "</v></c>";
                 }
                 else appendParts(xml,{" t=\"inlineStr\"><is><t xml:space=\"preserve\">",
                     escapeXml(std::get<Text>(row[k]),error),"</t></is></c>"});

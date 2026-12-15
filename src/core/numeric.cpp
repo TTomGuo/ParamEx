@@ -1,7 +1,10 @@
 #include "numeric.h"
 #include <algorithm>
 #include <charconv>
+#include <clocale>
 #include <cmath>
+#include <cstdio>
+#include <memory>
 
 namespace px {
 bool parseNumber(std::string_view text, double& value) {
@@ -19,23 +22,47 @@ bool parseNumber(std::string_view text, double& value) {
     return true;
 }
 
-Text formatNumber(double value, int significantDigits) {
+namespace {
+// The inbox UCRT owns the precision tables. Pin its decimal separator even
+// when a host changes LC_NUMERIC, without changing the caller's locale.
+const std::unique_ptr<std::remove_pointer_t<_locale_t>, decltype(&_free_locale)>
+    decimalLocale(_create_locale(LC_NUMERIC, "C"), _free_locale);
+}
+
+Text formatNumber(double value, int precision, NumberStyle style) {
     if (!std::isfinite(value)) return {};
-    char buf[48];
-    auto result = std::to_chars(buf, buf + sizeof buf, value, std::chars_format::general, significantDigits);
-    return result.ec == std::errc{} ? Text(buf, result.ptr) : Text{};
+    char buf[336]; // Fixed format can require 309 integer digits plus sign and fraction.
+    if (!decimalLocale) return {};
+    const char* format = style == NumberStyle::fixed ? "%.*f" : style == NumberStyle::padded ? "%#.*g" : "%.*g";
+    int n = _snprintf_s_l(buf, sizeof buf, _TRUNCATE, format, decimalLocale.get(), precision, value);
+    if (n <= 0) return {};
+    if (buf[n-1] == '.') --n;
+    return Text(buf, size_t(n));
 }
 
 Text number(double value) {
+    // Counts, indices, integer voltages and geometry round-trip directly.
+    if (std::abs(value) < 1e15 && value == std::trunc(value))
+        return value == 0 && std::signbit(value) ? "-0" : std::to_string(static_cast<long long>(value));
     auto text = formatNumber(value, 15);
     double parsed;
     return parseNumber(text, parsed) && parsed == value ? text : formatNumber(value, 17);
 }
 
-Text number(double value,Text& error) {
-    auto text = number(value);
-    if (text.empty() && error.empty()) error = std::isfinite(value) ? "number conversion failed" : "non-finite number";
-    return text;
+void appendNumber(Text& out, double value, Text& error) {
+    if (!error.empty()) return;
+    if (!std::isfinite(value)) { error = "non-finite number"; return; }
+    // A single max_digits10 conversion guarantees binary64 round trips.
+    // User-facing labels retain the shorter spelling used in branch IDs.
+    if (value == std::trunc(value) && std::abs(value) < 1e15) {
+        out += number(value);
+        return;
+    }
+    char digits[32];
+    const int n = decimalLocale ? _snprintf_s_l(digits, sizeof digits, _TRUNCATE, "%.*g", decimalLocale.get(),
+                                                std::numeric_limits<double>::max_digits10, value) : -1;
+    if (n > 0) out.append(digits, size_t(n));
+    else error = "number conversion failed";
 }
 
 namespace {

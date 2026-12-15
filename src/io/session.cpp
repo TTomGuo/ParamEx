@@ -203,7 +203,7 @@ public:
         if (mapPath) text(name,mapPath(value,context,error));
         else text(name,value);
     }
-    void real(View name,double value) { key(name); out+=number(value,error); }
+    void real(View name,double value) { key(name); appendNumber(out,value,error); }
     void list(View name) { key(name); out+='['; }
     void geometry(const Settings& g) {
         key("geometry"); object(g.extra);

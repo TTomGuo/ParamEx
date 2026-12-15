@@ -12,8 +12,9 @@ inline std::string_view trimWhitespace(std::string_view s) {
 }
 bool parseNumber(std::string_view text, double& value);
 Text number(double value);
-Text number(double value,Text& error);
-Text formatNumber(double value,int significantDigits);
+void appendNumber(Text& out, double value, Text& error);
+enum class NumberStyle { general, padded, fixed };
+Text formatNumber(double value, int precision, NumberStyle style = NumberStyle::general);
 struct Fit { double slope = missing, intercept = missing, r2 = missing, variance = missing; };
 // A sequence of growing prefixes of the same finite run. Preserve the
 // one-shot mean's summation order even for large, offset coordinates.

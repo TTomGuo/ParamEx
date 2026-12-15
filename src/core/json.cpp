@@ -148,7 +148,7 @@ void encode(Text& out,const Json& j,Text& error) {
     case Json::Null: out+="null"; break;
     case Json::True: out+="true"; break;
     case Json::False: out+="false"; break;
-    case Json::Number: out+=number(j.scalar,error); break;
+    case Json::Number: appendNumber(out,j.scalar,error); break;
     case Json::String: appendJsonString(out,j.text,error); break;
     case Json::Array:
         out+='[';
