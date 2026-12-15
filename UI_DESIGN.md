@@ -1,4 +1,4 @@
-# ParamEx 2.4.0 Studio design · Orca workbench
+# ParamEx 2.4.1 Studio design · Orca workbench
 
 This specification governs `src/ui/`, `src/platform/`, and `resources/`. The portable engine (`src/core`, `src/io`, `src/physics`) also serves the headless CLI (`--extract`). Studio ships as a single executable and uses Windows inbox graphics libraries.
 

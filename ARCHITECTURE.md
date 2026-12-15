@@ -1,4 +1,4 @@
-# ParamEx 2.4.0 architecture
+# ParamEx 2.4.1 architecture
 
 ParamEx is a portable Windows x64 scientific desktop application and CLI for thin-film transistor (TFT) characterization and contact resistance extraction by the transmission line method (TLM). Written in pure C++20 with Win32, Direct2D, DirectWrite, DirectComposition, and WIC, linking only inbox `ucrt.lib` and Windows OS DLLs.
 
@@ -118,6 +118,6 @@ ASCII tag matching and UTF-8 layout boundaries live in `src/core/utf.h`.
 - **Motion** — Desktop samples the performance counter on paint. During visible transitions the message loop waits on an 8 ms high-resolution timer, with a window timer as fallback. Both stop at rest or on minimize. Studio uses quintic ease-out and keeps fit capture and pointer readouts immediate. Local sessions use the Windows client-area animation setting. Remote sessions read the user's animation preference from UserPreferencesMask because Windows can suppress the local setting over Remote Desktop. Tests and previews default to motion off.
 - **Technical Guide** — The active view determines the initial page. The right-hand Side Peek panel leaves the exposed plots undimmed and keeps navigation and the update footer pinned around a scrolling column. Guide targets replace workspace targets below the command header while open. Keys 1–4 select Transfer, Output, TLM and Shortcuts. The build-time generator converts the Computer Modern equations from LaTeX through dvisvgm into `src/ui/guide_latex.h`. Studio draws the outlines and fraction rules in the active palette.
 - **Headless CLI & Test/Preview Modes:**
-  - `ParamEx.exe --version` or `-V` prints `ParamEx 2.4.0` and returns 0 before Studio startup, installation or registration.
+  - `ParamEx.exe --version` or `-V` prints `ParamEx 2.4.1` and returns 0 before Studio startup, installation or registration.
   - `ParamEx.exe --extract <input...> --out <dir>` writes the same numeric workbook, CSV tables and session as Studio's Export Bundle.
   - `ParamExTests.exe --render-previews <dir>` renders deterministic 96, 144 and 192 DPI Studio snapshots covering Transfer, Output, TLM, compact layouts, and all Technical Guide LaTeX pages.
