@@ -22,6 +22,7 @@ bool Studio::exportView(Workspace& w, StudioAction action, const Text& path, Tex
     }
     // Compose only the analytical figure. Preserve on-screen positions and hit targets.
     Impl page(*this);
+    page.exporting = true;
     page.colors = Impl::themeColors[dark];
     page.branches = impl->branches;
     page.branchIndex = impl->branchIndex;

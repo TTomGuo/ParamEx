@@ -45,13 +45,15 @@ void test_studio() {
         CHECK(!loadDarkTheme(theme));
         saveTheme(theme, true);
         CHECK(loadDarkTheme(theme));
+        Text error;
+        CHECK(writeBytes(theme, "  dark \r\n", error) && loadDarkTheme(theme));
+        CHECK(writeBytes(theme, "dark mode\n", error) && !loadDarkTheme(theme));
         saveTheme(theme, false);
         CHECK(!loadDarkTheme(theme));
         saveTheme({}, true);
         CHECK(!loadDarkTheme({}));
         const Text file = pathText(data.dir / "settings/recent.json");
         Vector<Text> sessions;
-        Text error;
         for (int i = 1; i <= 6; ++i) {
             auto path = pathText(data.dir / ("Lot " + std::to_string(i) + ".paramex"));
             CHECK(writeBytes(path, "{}", error));

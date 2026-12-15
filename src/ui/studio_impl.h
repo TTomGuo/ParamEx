@@ -37,7 +37,7 @@ enum Ink : uint8_t {
     okInk, okFill, warnInk, warnFill, errorInk, errorFill, infoInk, infoFill,
     seriesOne, rose, violet,
     actionInk, selection, brandBg, white,
-    accentBg, reticle, scrim, dropWash, shadow, highlightEdge,
+    accentBg, reticle, scrim, dropWash, shadow,
     inkCount,
     actionFill = accent, actionHover = shade, checkInk = actionInk,
     red = errorInk, green = okInk, divider = edge, mat = raised
@@ -209,7 +209,7 @@ struct Studio::Impl {
     Studio& s;
     explicit Impl(Studio& studio) : s(studio) {}
     float width = 1280, height = 800;
-    bool dirty = true;
+    bool dirty = true, exporting = false;
     int railScroll = 0, tableScroll = 0;
     size_t gate = 0, branchIndex = 0;
     bool railClosed = false, inspectorClosed = false, tableClosed = false, searching = false, comparing = false;
@@ -219,6 +219,7 @@ struct Studio::Impl {
     Vector<size_t> compared;
     Vector<const Result*> overlay;
     void elevate(R, float radius, Elevation level = Elevation::control);
+    void sidePanel(R, bool overlayPanel);
     void floating(R, float radius = 10, Elevation level = Elevation::panel);
     bool compactInspector = false, overlayOpen = false;
     bool overInspector(float x, float y) const { return compactInspector && s.layout.inspector.contains(x, y); }
@@ -246,6 +247,8 @@ struct Studio::Impl {
     };
     Vector<Interaction> interactions;
     float feedback(R, ui::Act, size_t index = 0, bool active = false);
+    ui::Color hoverFill(float amount) const;
+    void themeButton(R, ui::Ink background);
     void hoverBox(R, ui::Act, size_t index = 0, bool active = false, bool lift = false);
     Vector<Tween> handleHeat;
     std::optional<size_t> keyboardFocus;
@@ -371,8 +374,10 @@ struct Studio::Impl {
         ui::Ink color;
         bool bold;
         uint8_t alignment;
-        LabelStyle(float sizeDip, ui::Ink ink = ui::primary, bool strong = false, int align = 0)
-            : size(sizeDip), color(ink), bold(strong), alignment(static_cast<uint8_t>(align)) {}
+        std::optional<ui::Color> overrideColor;
+        LabelStyle(float sizeDip, ui::Ink ink = ui::primary, bool strong = false, int align = 0,
+                   std::optional<ui::Color> tint = {})
+            : size(sizeDip), color(ink), bold(strong), alignment(static_cast<uint8_t>(align)), overrideColor(tint) {}
     };
     void label(R, Str, LabelStyle);
     float centerText(R, Str, LabelStyle); // Returns the baseline for adjacent text.

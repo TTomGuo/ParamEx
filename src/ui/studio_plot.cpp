@@ -340,7 +340,7 @@ void Studio::Impl::chart(const Result& res, R r, Plot kind, Str branch) {
             }
             R pill{leftEdge, frame.y - 31, w, 20};
             if (pill.contains(pointerX, pointerY)) hovered = k;
-            if (hovered == k || k == 0) elevate(pill, 10);
+            if (!exporting && (hovered == k || k == 0)) elevate(pill, 10);
             plate(pill, hovered == k ? selectedFill : surface, edge, 10);
             add(Mark::dot, {pill.x + 9, pill.y + 10}, colors[spectrum[k]], 3);
             centerText({pill.x + 16, pill.y, w - 18, 20}, name, {11, primary, true});

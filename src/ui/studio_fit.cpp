@@ -106,7 +106,8 @@ void Studio::Impl::dropdown() {
         targets.clear();
         box({0, 0, width, height}, scrim);
         constexpr float rowH = 36, cardH = 76 + rowH * std::size(exports);
-        const R card{(width - 388) / 2, (height - cardH) / 2 + 8 * (opacity - 1), 388, cardH};
+        promptBox = {(width - 388) / 2, (height - cardH) / 2 + 8 * (opacity - 1), 388, cardH};
+        const auto card = promptBox;
         floating(card, 12, Elevation::modal);
         centerText(itemRect(card, {24, 0, 240, 56}), "Export", {18, primary, true});
         line(card.x + 16, card.y + 54, card.x + card.w - 16, card.y + 54, edge);

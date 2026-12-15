@@ -46,6 +46,15 @@ def exercise(root, binary, protected_pid):
         def fit():
             return fit_limits(h, scale, client)
 
+        # A 1.2–2 DIP animated stroke can cross the blue threshold on one edge
+        # pixel, moving its sampled center by half a physical pixel.
+        def same_position(a, b):
+            return abs(a - b) * scale <= .5
+
+        def same_fit(expected):
+            live = fit()
+            return live and all(same_position(a, b) for a, b in zip(live, expected))
+
         def pointer(msg, x, y, held=True):
             pt = (round(x*scale) & 65535) | ((round(y*scale) & 65535) << 16)
             assert send(h, msg, int(held), pt, 2, 1000, None)
@@ -94,7 +103,7 @@ def exercise(root, binary, protected_pid):
             pointer(0x200, target, 254)
             def observed():
                 live = fit()
-                return live if live and live[1-i] == base[1-i] and abs(live[i]-target) < 6 else None
+                return live if live and same_position(live[1-i], base[1-i]) and abs(live[i]-target) < 6 else None
             live = wait(observed, f'endpoint {i} did not reach {target} with other limit fixed')
             assert gui().capture == h and not editor()
             print(f'held endpoint={i} target={target} live={live}', flush=True)
@@ -120,17 +129,17 @@ def exercise(root, binary, protected_pid):
             drag(i)
             assert send(h, 0x100, 27, 1, 2, 1000, None)
             assert gui().capture is None, 'Escape retained native capture before button-up'
-            wait(lambda: fit() == base, 'original fit before button-up')
+            wait(lambda: same_fit(base), 'original fit before button-up')
             pointer(0x200, target+20, 254)
             pointer(0x202, target+20, 720, False)
-            assert not editor() and fit() == base and not title(h).startswith('• ')
+            assert not editor() and same_fit(base) and not title(h).startswith('• ')
         print('PASS: Escape released capture before up; delayed move/up preserved both limits')
         end, _ = pan()
         assert not title(h).startswith('• ')
         assert send(h, 0x100, 27, 1, 2, 1000, None)
         assert gui().capture is None
         pointer(0x202, end, 720, False)
-        wait(lambda: fit() == base, 'Escape did not restore a panned range')
+        wait(lambda: same_fit(base), 'Escape did not restore a panned range')
         assert not title(h).startswith('• ')
         print('PASS: Escape restored both panned VT limits without marking the session dirty')
         for i, y in enumerate((448, 720)):  # Below the plot, then outside the client.
@@ -163,13 +172,7 @@ def exercise(root, binary, protected_pid):
         end, panned = pan()
         pointer(0x202, end, 720, False)
         assert gui().capture is None and not editor()
-        # The 2 DIP drag stroke returns to 1.2 DIP on release. A sampled edge can
-        # move by one physical pixel, shifting the inferred center by half a pixel.
-        def committed():
-            limits = fit()
-            return title(h).startswith('• ') and limits and all(abs(a - b) * scale <= .5 for a, b in zip(limits, panned))
-
-        wait(committed, 'outside release did not commit the panned VT range')
+        wait(lambda: title(h).startswith('• ') and same_fit(panned), 'outside release did not commit the panned VT range')
         print(f'PASS: outside release applied both VT limits {base} -> {panned}')
         override = save_override()
         assert 'reason' not in override and override['xMin'] < override['xMax'], override

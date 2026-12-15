@@ -8,11 +8,9 @@ using namespace ui;
 void Studio::Impl::welcomeTools() {
     const R help{width - Tokens::captionW - 44, 8, 28, 28};
     const R theme{help.x - 36, 8, 28, 28};
-    hoverBox(theme, Act::theme);
+    themeButton(theme, bg);
     hoverBox(help, Act::guide);
-    add(Mark::theme, theme, colors[primary]);
     centerText(help, "?", {14, primary, true, 1});
-    hit(theme, Act::theme);
     hit(help, Act::guide);
     line(width - Tokens::captionW, 12, width - Tokens::captionW, 32, divider);
 }
@@ -87,12 +85,10 @@ void Studio::Impl::header(Workspace& w) {
     pane(x -= 28 + gap, Act::toggleInspector, compactInspector ? overlayOpen : !inspectorClosed, 16);
     const R help{x -= 28 + gap, 8, 28, 28};
     const R theme{x -= 28 + gap, 8, 28, 28};
-    hoverBox(theme, Act::theme);
     hoverBox(help, Act::guide);
     centerText(help, "?", {14, primary, true, 1});
     hit(help, Act::guide);
-    add(Mark::theme, theme, colors[primary]);
-    hit(theme, Act::theme);
+    themeButton(theme, surface);
     const R compare{x -= 80 + gap, 8, 80, 28};
     hoverBox(compare, Act::compare, 0, comparing, true);
     for (float dy : {0.f, 3.f}) {

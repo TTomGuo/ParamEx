@@ -75,7 +75,7 @@ void Studio::Impl::guide() {
     const float w = std::min(680.f, width - 64);
     guideBox = {width - w * guideSlide.value, top, w, height - top};
     const float left = guideBox.x + 28, span = w - 56, right = left + span;
-    floating(guideBox, 0);
+    sidePanel(guideBox, true);
 
     const float titleW = measure.advance("Technical Guide", 18, true);
     centerText({left, top, titleW, 56}, "Technical Guide", {18, primary, true});

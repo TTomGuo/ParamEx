@@ -33,7 +33,7 @@ Structural rules are 1 DIP. Rows and fields use a 4 DIP radius, buttons and segm
 
 Cubic ease-out runs on demand for 120–180 ms. Pointer feedback, selected tabs, focus rings, panels and dialogs settle before the frame timer stops. Dragging and sample readouts respond immediately. Studio honors Windows and Remote Desktop animation preferences. WIC previews and tests snap unless a test opts into motion.
 
-**Tab** and **Shift+Tab** move a 2 DIP focus ring. **Enter** or **Space** activates the focused command. Open menus and dialogs limit navigation to their own choices.
+**Tab** and **Shift+Tab** move a 2 DIP focus ring. **Enter** or **Space** activates the focused command. Use **Enter** to start typing in the rail filter. Open menus and dialogs limit navigation to their own choices.
 
 ## Centered welcome hub
 

@@ -900,7 +900,7 @@ struct Desktop {
             return 0;
         case WM_CTLCOLOREDIT: {
             auto dc = reinterpret_cast<HDC>(wp);
-            const auto colors = studio.editorColors();
+            const auto colors = studio.editorColors(inInspector());
             const auto background = colorRef(colors.background);
             SetTextColor(dc, colorRef(colors.foreground));
             SetBkColor(dc, background);

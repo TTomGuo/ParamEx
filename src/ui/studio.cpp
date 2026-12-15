@@ -292,8 +292,9 @@ void Studio::resize(float w, float h) {
         const bool compact = w < 1160;
         if (compact != impl->compactInspector) {
             impl->compactInspector = compact;
-            impl->overlayOpen = compact && impl->field != Field::none &&
-                layout.inspector.contains(editRect.x, editRect.y);
+            const bool editingInspector = impl->field != Field::none && layout.inspector.contains(editRect.x, editRect.y);
+            if (!compact && impl->overlayOpen && editingInspector) impl->inspectorClosed = false;
+            impl->overlayOpen = compact && editingInspector;
             impl->inspectorFold = {-1};
             if (impl->menu == Act::regime) impl->menu = Act::none;
         }
@@ -341,7 +342,7 @@ void Studio::Impl::border(R r, Ink c, float radius) {
 }
 void Studio::Impl::line(float x, float y, float ex, float ey, Ink c, float thick) {
     // Structural rules lie inside the edge of their owning DIP, like the fills.
-    if (thick == 1 && (c == edge || c == grid)) {
+    if (thick == 1 && c == edge) {
         if (x == ex) x = ex = std::floor(x) + .5f;
         if (y == ey) y = ey = std::floor(y) + .5f;
     }
@@ -361,7 +362,8 @@ void Studio::Impl::baselineText(R r, float baselineY, Str value, LabelStyle styl
 }
 void Studio::Impl::label(R r, Str value, LabelStyle style) {
     if (!value.empty() && r.w > 0 && r.h > 0)
-        add(Mark::text, r, colors[style.color], style.size, (style.bold ? 1 : 0) | (style.alignment << 2), value);
+        add(Mark::text, r, style.overrideColor.value_or(colors[style.color]), style.size,
+            (style.bold ? 1 : 0) | (style.alignment << 2), value);
 }
 void Studio::Impl::hit(R r, Act a, size_t i) {
     if (a != Act::none) targets.push_back({r, a, i});
@@ -394,13 +396,25 @@ float Studio::Impl::feedback(R r, Act act, size_t index, bool active) {
     if (it == interactions.end()) {
         if (!hot && !active) return 0;
         const Tween initial = lastSelected == Str::npos ? Tween{-1} : Tween{};
-        interactions.push_back({act, index, initial, {}, revision});
+        interactions.push_back({act, index, initial, {}, revision - 1});
         it = interactions.end() - 1;
     }
-    it->seen = revision;
-    const float hover = animate(it->hover, active || hot, 140);
-    const float down = animate(it->press, hot && pressed, 100);
-    return hover + .35f * down;
+    if (it->seen != revision) {
+        it->seen = revision;
+        animate(it->hover, active || hot, 140);
+        animate(it->press, hot && pressed, 100);
+    }
+    return it->hover.value + .35f * it->press.value;
+}
+Color Studio::Impl::hoverFill(float amount) const {
+    return mix(colors[selectedFill], colors[accent], std::max(0.f, amount - 1) * .4f);
+}
+void Studio::Impl::themeButton(R r, Ink background) {
+    const float amount = feedback(r, Act::theme);
+    const auto fill = mix(colors[background], hoverFill(amount), std::min(amount, 1.f));
+    if (amount > 0) add(Mark::fill, r, fill, Tokens::control);
+    add(Mark::theme, r, fill);
+    hit(r, Act::theme);
 }
 void Studio::Impl::hoverBox(R r, Act act, size_t index, bool active, bool lift) {
     const float amount = feedback(r, act, index, active);
@@ -409,7 +423,7 @@ void Studio::Impl::hoverBox(R r, Act act, size_t index, bool active, bool lift) 
                          act == Act::openRecent ? Tokens::pill : Tokens::control;
     const auto first = items.size();
     if (lift) elevate(r, radius);
-    add(Mark::fill, r, mix(colors[selectedFill], colors[accent], std::max(0.f, amount - 1) * .4f), radius);
+    add(Mark::fill, r, hoverFill(amount), radius);
     fadeItems(first, std::min(amount, 1.f));
 }
 void Studio::Impl::button(R r, Str title, Act act, ButtonStyle style, size_t index) {
@@ -435,10 +449,7 @@ void Studio::Impl::button(R r, Str title, Act act, ButtonStyle style, size_t ind
         add(Mark::folder, {iconX, r.y + (r.h - 10) / 2, 13, 10}, ink);
         labelBox.x = iconX + 19;
     }
-    if (!title.empty()) {
-        centerText(labelBox, title, {style.size, primary, true, 1});
-        items.back().color = ink;
-    }
+    if (!title.empty()) centerText(labelBox, title, {style.size, primary, true, 1, ink});
     if (hasChevron)
         add(style.chevron == Chevron::down ? Mark::downChevron : Mark::rightChevron,
             {r.x + r.w - rightInset, r.y, 12, r.h}, ink);
@@ -459,9 +470,9 @@ void Studio::Impl::segment(R r, Str title, Act act, size_t index, bool active) {
         items[pillItem - 1].r = pill;
     }
     const float amount = feedback(r, act, index, active);
-    centerText(r, title, {Tokens::body, muted, active, 1});
-    items.back().color = act == Act::none ? colors[gray] :
+    const auto ink = act == Act::none ? colors[gray] :
         mix(colors[muted], colors[primary], std::min(amount, 1.f));
+    centerText(r, title, {Tokens::body, muted, active, 1, ink});
     hit(r, act, index);
 }
 float Studio::Impl::badge(R r, State state, Str title, bool right) {
@@ -535,7 +546,7 @@ const Color Studio::Impl::themeColors[2][inkCount] = {
         0x36765a, 0xe5f1ea, 0x8a6415, 0xf5eedc, 0xa23b52, 0xf7e8ec, 0x2c6f9b, 0xe7f0f7,
         0x315ccb, 0xa23b52, 0x716bae,
         0xffffff, 0xffffff, 0x1b2332, 0xffffff,
-        0x14315ccb, 0x901b2332, 0x59131925, 0x28315ccb, 0x12131925, 0x01ffffff,
+        0x14315ccb, 0x901b2332, 0x59131925, 0x28315ccb, 0x12131925,
     },
     { // Studio Stellar Dark
         0x131925, 0x171f2c, 0x1c2533, 0x212c3b, 0x354155, 0x2b3648,
@@ -543,7 +554,7 @@ const Color Studio::Impl::themeColors[2][inkCount] = {
         0x77b99a, 0x263a33, 0xd8b66d, 0x443a28, 0xdb8295, 0x472d38, 0x74b2d6, 0x263947,
         0x8aa4ff, 0xe08ba0, 0xb4a9ed,
         0x131925, 0x354155, 0x131925, 0xffffff,
-        0x227998e8, 0x90e6eaf1, 0x92000000, 0x287998e8, 0x34000000, 0x16ffffff,
+        0x227998e8, 0x90e6eaf1, 0x92000000, 0x287998e8, 0x34000000,
     },
 };
 void Studio::Impl::updatePalette() {
@@ -555,18 +566,29 @@ void Studio::Impl::updatePalette() {
     for (size_t i = 0; i < inkCount; ++i) blended[i] = mix(themeColors[0][i], themeColors[1][i], blend);
     colors = blended;
 }
-Studio::EditorColors Studio::editorColors() const {
+Studio::EditorColors Studio::editorColors(bool inspector) const {
     const auto* palette = Impl::themeColors[dark];
-    return {palette[surface], palette[primary], palette[edge]};
+    return {palette[inspector ? raised : surface], palette[primary], palette[edge]};
 }
 void Studio::Impl::elevate(R r, float radius, Elevation level) {
     add(Mark::elevation, r, colors[shadow], radius, int(level));
 }
+void Studio::Impl::sidePanel(R r, bool overlayPanel) {
+    if (overlayPanel) {
+        add(Mark::clip, {0, r.y, width, r.h});
+        elevate(r, 0, Elevation::panel);
+        add(Mark::endClip, {});
+    }
+    box(r, surface);
+    line(r.x, r.y, r.x, height, edge);
+}
 void Studio::Impl::floating(R r, float radius, Elevation level) {
     elevate(r, radius, level);
     plate(r, surface, edge, radius);
-    if (radius && themeBlend.value > 0)
-        line(r.x + radius, r.y + 1.5f, r.x + r.w - radius, r.y + 1.5f, highlightEdge);
+    if (radius && themeBlend.value > 0) {
+        line(r.x + radius, r.y + 1.5f, r.x + r.w - radius, r.y + 1.5f, white);
+        fadeItems(items.size() - 1, themeBlend.value * (22.f / 255));
+    }
 }
 void Studio::Impl::build(Workspace& w) {
     if (!dirty && themeBlend.to == float(s.dark)) return;
@@ -645,7 +667,7 @@ void Studio::Impl::build(Workspace& w) {
                 if (bound && !inspectorBound)
                     add(Mark::focus, s.editRect, colors[accent], Tokens::pill);
                 else {
-                    box(s.editRect, surface);
+                    box(s.editRect, raised);
                     add(Mark::highlight, target.r, colors[accent], Tokens::pill);
                 }
                 break;
@@ -696,14 +718,14 @@ void Studio::Impl::drawTheme(Painter& p, const Item& i) {
     const auto r = i.r;
     const float x = r.x + r.w / 2, y = r.y + r.h / 2;
     if (s.dark) {
-        p.stroke(x - 4, y - 4, 8, 8, i.color, 1.5f, 4);
+        p.stroke(x - 4, y - 4, 8, 8, colors[primary], 1.5f, 4);
         for (int j = 0; j < 8; ++j) {
             const float a = j * .78539816f, dx = std::cos(a), dy = std::sin(a);
-            p.line(x + 6 * dx, y + 6 * dy, x + 8 * dx, y + 8 * dy, i.color, 1.5f);
+            p.line(x + 6 * dx, y + 6 * dy, x + 8 * dx, y + 8 * dy, colors[primary], 1.5f);
         }
     } else {
-        p.dot(x, y, 7, i.color);
-        p.dot(x + 3, y - 3, 6, colors[surface]);
+        p.dot(x, y, 7, colors[primary]);
+        p.dot(x + 3, y - 3, 6, i.color);
     }
 }
 void Studio::Impl::drawFitWindow(Painter& p, const Item& i) {
@@ -1025,10 +1047,12 @@ StudioAction Studio::down(Workspace& w, float x, float y, bool doubleClick) {
             if (t->r.contains(x, y) && (t->act == Act::choice || t->act == Act::open || t->act == Act::save ||
                                         t->act == Act::exports || t->act == Act::regime || t->act == Act::search))
                 return u.activate(w, *t);
+        if (u.menu == Act::exports && u.promptBox.contains(x, y)) return StudioAction::none;
         u.menu = Act::none;
         u.dirty = true;
         return StudioAction::none;
     }
+    if (u.inspectorFold.to == 1 && layout.inspector.contains(x, y)) return StudioAction::none;
     if (u.overInspector(x, y)) {
         for (const auto& t : u.targets | std::views::reverse)
             if (t.r.contains(x, y)) return u.activate(w, t);
@@ -1262,6 +1286,8 @@ StudioAction Studio::key(Workspace& w, unsigned vk, bool ctrl, bool shift) {
             }
         } else if (u.keyboardFocus && (vk == 13 || vk == 32)) {
             const auto target = u.targets[*u.keyboardFocus];
+            // Space also posts a printable WM_CHAR. Enter starts text input.
+            if (target.act == Act::search && vk == 32) return StudioAction::none;
             u.keyboardFocus.reset();
             u.touch();
             if (target.act == Act::confirm) return static_cast<StudioAction>(target.index);

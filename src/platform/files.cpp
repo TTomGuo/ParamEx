@@ -1,6 +1,7 @@
 #include "files.h"
 #include "dialogs.h"
 #include "core/json.h"
+#include "core/numeric.h"
 #include <windows.h>
 #include <algorithm>
 #include <cerrno>
@@ -78,7 +79,7 @@ void saveRecentSessions(const Text& file, const Vector<Text>& paths) {
 }
 bool loadDarkTheme(const Text& file) {
     Text error;
-    return !file.empty() && readBytes(file, error) == "dark";
+    return !file.empty() && trimWhitespace(readBytes(file, error)) == "dark";
 }
 void saveTheme(const Text& file, bool dark) {
     Text error;

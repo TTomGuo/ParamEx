@@ -1155,6 +1155,40 @@ void checkNavigator(const Workspace& fixture) {
     view.resetWorkspace(w);
     CHECK(!view.tlm && !view.selected && !view.outputView);
 }
+void checkEditorFocus(Workspace& w) {
+    using namespace ui;
+    Studio view;
+    view.dark = true;
+    auto& scene = StudioTestAccess::layout(view, w);
+    press(view, w, Act::toggleInspector);
+    view.resize(1024, 680);
+    view.key(w, 0xdd, false);
+    CHECK(scene.inspectorClosed && scene.overlayOpen);
+    CHECK(press(view, w, Act::edit, size_t(Field::width)) == StudioAction::edit);
+    const auto value = view.editValue;
+    view.resize(1280, 800);
+    scene.build(w);
+    CHECK(!scene.overlayOpen && !scene.inspectorClosed && containsRect(view.layout.inspector, view.editRect));
+    CHECK(scene.field == Field::width && view.editValue == value);
+    CHECK(containsRect(target(view, w, Act::edit, size_t(Field::width)), view.editRect));
+    CHECK(view.editorColors(true).background == scene.colors[raised]);
+    CHECK(std::ranges::any_of(scene.items, [&](const Item& i) {
+        return i.mark == Mark::fill && i.color == view.editorColors(true).background &&
+               containsRect(view.editRect, i.r) && containsRect(i.r, view.editRect);
+    }));
+    view.cancel();
+
+    for (size_t i = 0; i < scene.targets.size(); ++i) {
+        view.key(w, 9, false);
+        if (scene.keyboardFocus && scene.focusTarget.act == Act::search) break;
+    }
+    CHECK(scene.keyboardFocus && scene.focusTarget.act == Act::search);
+    view.key(w, 32, false);
+    CHECK(!view.type(" ") && !view.searchFocused() && scene.query.empty()); // WM_CHAR following Space
+    view.key(w, 13, false);
+    CHECK(view.searchFocused() && scene.query.empty());
+    CHECK(view.type("A B") && scene.query == "A B");
+}
 void checkThemeAndFocus(Workspace& w) {
     using namespace ui;
     constexpr Ink roles[]{bg, railBg, surface, raised, edge, grid, primary, muted, gray, accent, shade, selectedFill,
@@ -1203,13 +1237,25 @@ void checkThemeAndFocus(Workspace& w) {
     view.animationsEnabled = false;
     tick(1271);
     CHECK(view.layout.inspector.w == 268 && !view.animating());
+    const auto field = target(view, w, Act::edit, size_t(Field::width));
+    view.animationsEnabled = true;
     view.key(w, 27, false);
+    tick(1272);
+    CHECK(view.animating() && !scene.overlayOpen);
+    CHECK(click(view, w, field.x + 8, field.y + 8) == StudioAction::none && scene.field == Field::none);
+    view.animationsEnabled = false;
+    tick(1273);
     press(view, w, Act::exports);
     scene.build(w);
     CHECK(std::ranges::all_of(scene.targets, [](const Target& t) { return t.act == Act::choice; }));
     CHECK(std::ranges::any_of(scene.items, [](const Item& i) {
         return i.mark == Mark::elevation && i.flags == int(Elevation::modal);
     }));
+    click(view, w, scene.promptBox.x + 24, scene.promptBox.y + 20);
+    CHECK(scene.menu == Act::exports);
+    click(view, w, scene.promptBox.x - 1, scene.promptBox.y + 20);
+    CHECK(scene.menu == Act::none);
+    press(view, w, Act::exports);
     view.key(w, 9, false);
     CHECK(view.key(w, 32, false) == StudioAction::png && scene.menu == Act::none);
     view.resize(1160, 680);
@@ -1418,7 +1464,7 @@ void checkControls(const Workspace& fixture) {
                item.r.x == after.x && item.r.w == after.w;
     }));
     view.openGuide();
-    CHECK(!view.guideOpen && view.editorColors().background == ui.colors[ui::surface] &&
+    CHECK(!view.guideOpen && view.editorColors(true).background == ui.colors[ui::raised] &&
           view.editorColors().foreground == ui.colors[ui::primary]);
     CHECK(view.editRect.x >= after.x + 10);
     CHECK(view.editRect.x + view.editRect.w == after.x + after.w - ui.measure.advance("µm", 11) - 16);
@@ -1613,6 +1659,7 @@ static void checkThresholdDrag() {
 }
 
 void checkWorkbench(Workspace& w) {
+    checkEditorFocus(w);
     checkThemeAndFocus(w);
     checkContrast(w);
     checkThresholdDrag();

@@ -51,7 +51,7 @@ struct Studio {
     struct EditorColors {
         uint32_t background, foreground, border;
     };
-    EditorColors editorColors() const;
+    EditorColors editorColors(bool inspector = false) const;
     bool animationsEnabled = false;
     void advanceAnimations(double nowMs);
     bool animating() const;

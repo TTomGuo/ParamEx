@@ -498,9 +498,7 @@ void Studio::Impl::inspector(Workspace& w) {
     auto r = s.layout.inspector;
     if (!r.w) return;
     r.w = Tokens::inspectorW;
-    if (compactInspector) elevate(r, 0, Elevation::panel);
-    box(r, surface);
-    line(r.x, r.y, r.x, height, edge);
+    sidePanel(r, compactInspector);
     const float x = r.x + Tokens::inspectorPad, ww = r.w - 2 * Tokens::inspectorPad;
     const float column = (ww - 8) / 2, second = x + column + 8;
     const auto g = geometryAt(w, s.selected);
