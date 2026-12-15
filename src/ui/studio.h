@@ -1,13 +1,12 @@
 #pragma once
 #include <memory>
 #include <optional>
-#include "core/types.h"
+#include "workspace.h"
 #include <string_view>
 
 namespace px {
 class Painter;
 class DirectWriteMeasurer;
-struct Workspace;
 enum class StudioAction {
     none, copy, png, svg, session, tsv, loadFiles, loadFolder, openRecent, removeRecent, save, saveAs, bundle, xlsx, csv, edit, clear, close,
     checkUpdate, restartUpdate,
@@ -21,7 +20,6 @@ struct StudioRect {
     float x = 0, y = 0, w = 0, h = 0;
     bool contains(float px, float py) const;
 };
-enum class RemovalScope { source, device, group };
 struct ContextTarget {
     size_t row;
     RemovalScope scope;

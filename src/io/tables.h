@@ -10,6 +10,11 @@ struct Result {
     double lengthUm = missing; // Effective channel length of this raw TLM input.
     std::optional<Geometry> fitGeometry{}; // Resolved inputs of this sweep, shared by the solver and Studio.
     bool excluded = false;
+    // Stable through workspace copies. Rebuilt with the rows after structural changes.
+    struct Origin {
+        size_t cohort = Text::npos, substrate = Text::npos, device = Text::npos;
+        size_t firstInput = 0, input = Text::npos, sweep = Text::npos;
+    } origin;
     bool inTlmGroup(std::string_view lot, std::string_view sub) const {
         return !excluded && family == "TLM" && !source.empty() && cohort == lot && substrate == sub;
     }

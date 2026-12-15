@@ -194,26 +194,6 @@ Analysis fitMeasurement(const Sweep& sweep, const Result& r, const Device& d,
     if (r.family == "Transfer") return transfer(sweep, *r.fitGeometry, windows);
     return {};
 }
-// Cached inputs use the session's file order. Keep the hierarchy lookup and its offset together.
-struct Located {
-    size_t cohort = 0, substrate = 0, device = 0, offset = 0;
-};
-bool locate(const Session& session, const Result& r, Located& pos) {
-    if (r.source.empty()) return false;
-    for (pos.cohort = 0; pos.cohort < session.cohorts.size(); ++pos.cohort) {
-        const auto& c = session.cohorts[pos.cohort];
-        for (pos.substrate = 0; pos.substrate < c.substrates.size(); ++pos.substrate) {
-            const auto& sub = c.substrates[pos.substrate];
-            const bool matches = c.name == r.cohort && sub.name == r.substrate;
-            for (pos.device = 0; pos.device < sub.devices.size(); ++pos.device) {
-                const auto& d = sub.devices[pos.device];
-                if (matches && d.name == r.device) return true;
-                pos.offset += d.files.size();
-            }
-        }
-    }
-    return false;
-}
 Json extras(const Text& members, Text& error) {
     return parseJson("{" + members + "}", error);
 }
@@ -428,10 +408,14 @@ void Workspace::recompute() {
             Vector<TlmInput> lengths;
             Vector<Override> lengthReviews;
             for (auto& d : sub.devices) {
+                Result::Origin origin{size_t(&c - session.cohorts.data()), size_t(&sub - c.substrates.data()),
+                                      size_t(&d - sub.devices.data()), offset};
                 for (auto& file : d.files) {
                     const auto hint = assignedFamily(file.family);
+                    origin.input = offset;
                     auto addRow = [&]() -> Result& {
                         auto& r = results.emplace_back();
+                        r.origin = origin;
                         r.cohort = c.name;
                         r.substrate = sub.name;
                         r.device = d.name;
@@ -443,6 +427,7 @@ void Workspace::recompute() {
                     auto& input = inputs[offset++];
                     for (auto& sweep : input.sweeps) {
                         auto& r = addRow();
+                        r.origin.sweep = size_t(&sweep - input.sweeps.data());
                         r.sweep = sweep.name;
                         // A family hint must not turn a rejected sheet into a measurement.
                         if (sweep.columns.empty() || sweep.columns.front().values.empty()) {
@@ -458,8 +443,7 @@ void Workspace::recompute() {
                         }
                         r.family = family;
                         if ((r.family == "TLM" || r.family == "Transfer") &&
-                            std::binary_search(input.missingDrain.begin(), input.missingDrain.end(),
-                                               static_cast<size_t>(&sweep - input.sweeps.data()))) {
+                            std::binary_search(input.missingDrain.begin(), input.missingDrain.end(), r.origin.sweep)) {
                             if (fallback.empty()) sweep.meta.erase("VDS");
                             else {
                                 sweep.meta["VDS"] = fallback;
@@ -619,21 +603,31 @@ bool Workspace::setLengthUm(size_t row, double v, Text& error) {
     error = "Select a TLM source and enter a positive channel length.";
     return false;
 }
-void Workspace::remove(size_t row, bool wholeDevice) {
-    Located p;
-    if (row >= results.size() || !locate(session, results[row], p)) return;
-    auto& cohort = session.cohorts[p.cohort];
-    auto& sub = cohort.substrates[p.substrate];
-    auto& d = sub.devices[p.device];
-    const auto& source = results[row].source;
-    for (size_t i = d.files.size(); i-- > 0;) {
-        if (!wholeDevice && d.files[i].path != source) continue;
-        inputs.erase(inputs.begin() + p.offset + i);
-        d.files.erase(d.files.begin() + i);
-    }
-    if (d.files.empty()) sub.devices.erase(sub.devices.begin() + p.device);
-    else d.overrides.erase(std::remove_if(d.overrides.begin(), d.overrides.end(),
-        [&](const Review& review) { return review.source == source; }), d.overrides.end());
+void Workspace::remove(size_t row, RemovalScope scope) {
+    if (row >= results.size()) return;
+    auto erase = [&](size_t i) {
+        auto* d = device(i);
+        if (!d) return;
+        const auto& r = results[i];
+        const auto& p = r.origin;
+        for (size_t k = d->files.size(); k-- > 0;) {
+            if (scope != RemovalScope::device && d->files[k].path != r.source) continue;
+            inputs.erase(inputs.begin() + p.firstInput + k);
+            d->files.erase(d->files.begin() + k);
+        }
+        if (d->files.empty()) {
+            auto& devices = session.cohorts[p.cohort].substrates[p.substrate].devices;
+            devices.erase(devices.begin() + p.device);
+        } else
+            std::erase_if(d->overrides, [&](const Review& review) { return review.source == r.source; });
+    };
+    if (scope == RemovalScope::group) {
+        // Source rows follow file order. Erasing backwards preserves earlier device and input offsets.
+        const auto& group = results[row];
+        for (size_t i = results.size(); i-- > 0;)
+            if (results[i].inTlmGroup(group.cohort, group.substrate)) erase(i);
+    } else
+        erase(row);
     recompute();
 }
 const Cohort* Workspace::cohort(size_t row) const {
@@ -643,9 +637,16 @@ const Cohort* Workspace::cohort(size_t row) const {
     return nullptr;
 }
 const Device* Workspace::device(size_t row) const {
-    Located p;
-    if (row >= results.size() || !locate(session, results[row], p)) return nullptr;
-    return &session.cohorts[p.cohort].substrates[p.substrate].devices[p.device];
+    if (row >= results.size()) return nullptr;
+    const auto& r = results[row];
+    const auto& p = r.origin;
+    if (p.cohort >= session.cohorts.size()) return nullptr;
+    const auto& c = session.cohorts[p.cohort];
+    if (c.name != r.cohort || p.substrate >= c.substrates.size()) return nullptr;
+    const auto& sub = c.substrates[p.substrate];
+    if (sub.name != r.substrate || p.device >= sub.devices.size()) return nullptr;
+    const auto& d = sub.devices[p.device];
+    return d.name == r.device ? &d : nullptr;
 }
 bool Workspace::setLotCi(size_t row, const Geometry& g, Text& error) {
     auto* lot = cohort(row);
@@ -756,18 +757,12 @@ void Workspace::setReview(size_t row, const Override& w, bool remove) {
         recompute();
 }
 Analysis Workspace::refit(size_t row, const Override* draft) const {
-    Located p;
-    if (row >= results.size() || !locate(session, results[row], p)) return {};
+    const auto* d = device(row);
+    if (!d) return {};
     const auto& r = results[row];
-    const auto& c = session.cohorts[p.cohort];
-    const auto& d = c.substrates[p.substrate].devices[p.device];
-    for (auto& f : d.files) {
-        const auto& input = inputs[p.offset++];
-        if (f.path == r.source)
-            for (auto& sweep : input.sweeps)
-                if (sweep.name == r.sweep) return fitMeasurement(sweep, r, d, draft);
-    }
-    return {};
+    const auto& p = r.origin;
+    if (p.input >= inputs.size() || p.sweep >= inputs[p.input].sweeps.size()) return {};
+    return fitMeasurement(inputs[p.input].sweeps[p.sweep], r, *d, draft);
 }
 Text Workspace::sessionAt(const Text& directory, Text& error) const {
     if (directory == base) return writeSession(session, error);

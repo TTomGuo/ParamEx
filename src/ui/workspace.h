@@ -4,6 +4,7 @@
 #include <utility>
 
 namespace px {
+enum class RemovalScope { source, device, group };
 bool containsSession(std::span<const Text> paths);
 bool matchesReview(const Review&, const Result&, std::string_view metric, std::string_view branch);
 struct Workspace {
@@ -21,7 +22,7 @@ struct Workspace {
     bool setLotWL(size_t row, const Geometry&, Text& error);
     bool setLotCi(size_t row, const Geometry&, Text& error);
     static void clearGlobalWL(Device&);
-    void remove(size_t row, bool wholeDevice);
+    void remove(size_t row, RemovalScope scope);
     bool seedFrom(const Workspace& original, Text& error);
     bool load(std::span<const Text> paths, Text& error, const Text& excludeDirectory = {}, Text* importOutcome = nullptr);
     void recompute();

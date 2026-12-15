@@ -761,20 +761,7 @@ void Studio::remove(Workspace& w, size_t row, RemovalScope scope) {
         key = {r.cohort, r.substrate, r.device, r.family, r.source, r.sweep};
     } else
         remembered = Str::npos;
-    if (scope == RemovalScope::group) {
-        // Each removal rebuilds the results; resolve the next member by group identity.
-        const Text group = w.results[row].substrate, lot = w.results[row].cohort;
-        for (;;) {
-            auto it = std::find_if(w.results.begin(), w.results.end(), [&](const Result& a) {
-                return a.inTlmGroup(lot, group);
-            });
-            if (it == w.results.end()) break;
-            size_t before = w.results.size();
-            w.remove(static_cast<size_t>(it - w.results.begin()), false);
-            if (w.results.size() >= before) break;
-        }
-    } else
-        w.remove(row, scope == RemovalScope::device);
+    w.remove(row, scope);
     if (w.results.empty()) return resetWorkspace(w);
     if (remembered != Str::npos) {
         const auto found = std::ranges::find_if(w.results, [&](const Result& r) {

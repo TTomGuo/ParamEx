@@ -101,7 +101,7 @@ void render_previews(const std::filesystem::path& dir) {
     for (bool tlmOnly : {false, true}) {
         auto mixed = w;
         if (tlmOnly) {
-            for (int i = 0; i < 7; ++i) w.remove(0, true);
+            for (int i = 0; i < 7; ++i) w.remove(0, RemovalScope::device);
         } else {
             view.key(w, '2', false);
             view.remove(w, view.selected, RemovalScope::group);

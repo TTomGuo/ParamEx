@@ -216,6 +216,30 @@ void benchmark(const fs::path& fixedInput) {
         work.recompute();
         CHECK(work.results.size() == 121 && !work.results.back().analysis.tlmGates.empty());
     });
+    batch("Copy and remove 20 TLM sources ms", [&] {
+        Workspace copy = work;
+        Studio view;
+        view.remove(copy, copy.results.size() - 1, RemovalScope::group);
+        CHECK(copy.results.size() == 100 && !copy.results.back().source.empty());
+    });
+    Text repeated = "SetupTitle,Transfer\nMeasurement.Bias,VDS,20\n";
+    for (int i = 0; i < 500; ++i)
+        repeated += "DataName,VG [V],ID [A]\nDataValue,1,1e-8\nDataValue,2,2e-8\n";
+    batch("500 same-title sweep blocks ms", [&] {
+        auto blocks = readMeasurement("many.csv", repeated, error);
+        CHECK(error.empty() && blocks.size() == 500 && blocks.back().name == "Transfer [500]");
+    });
+    Session session;
+    auto& lot = session.cohorts.emplace_back();
+    lot.name = "Lot";
+    auto& wafer = lot.substrates.emplace_back();
+    wafer.name = "Wafer";
+    for (int i = 10000; i < 15000; ++i)
+        wafer.devices.emplace_back().name = "Device " + std::to_string(i);
+    batch("Write session 5000 devices ms", [&] {
+        auto text = writeSession(session, error);
+        CHECK(error.empty() && !text.empty());
+    });
     const auto sheets = resultTables(work.results);
     batch("Export XLSX ms", [&] {
         auto bytes = writeWorkbook(sheets, error);

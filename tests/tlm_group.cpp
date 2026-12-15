@@ -90,4 +90,26 @@ void test_tlm_group() {
         CHECK(w.save(path, error) && w.load({&path, 1}, error));
         CHECK(writeSession(w.session, error) == expected && readBytes(packed, error) == bytes);
     }
+    // Multi-sheet sources on both sides of a surviving file must not invalidate its input offset.
+    Session mixed;
+    auto& lot = mixed.cohorts.emplace_back();
+    lot.name = "Lot";
+    auto& sub = lot.substrates.emplace_back();
+    sub.name = "Array";
+    auto& paired = sub.devices.emplace_back();
+    paired.name = "Paired";
+    paired.files = {{"packed.xlsx", {}, "TLM"}, {"A01-transfer.csv", {}, "Transfer"}, {"L20.csv", {}, "TLM"}};
+    auto& excluded = sub.devices.emplace_back();
+    excluded.name = "Excluded";
+    excluded.excluded = true;
+    excluded.files.push_back({"L40.csv", {}, "TLM"});
+    CHECK(writeBytes(path, writeSession(mixed, error), error));
+    Workspace w;
+    CHECK(w.load({&path, 1}, error) && w.results.size() == 6);
+    auto copy = w;
+    copy.remove(0, RemovalScope::group);
+    CHECK(copy.results.size() == 2 && copy.results[0].source == "A01-transfer.csv");
+    CHECK(copy.device(0)->files.size() == 1 && copy.device(1)->excluded);
+    CHECK(copy.results[1].source == "L40.csv" && !copy.results[0].analysis.curves.empty());
+    CHECK(w.device(0)->files.size() == 3 && w.results.size() == 6);
 }
