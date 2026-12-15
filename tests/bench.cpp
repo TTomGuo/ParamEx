@@ -22,7 +22,7 @@ void report(const char* label, Vector<double> times) {
 void batch(const char* label, auto run) {
     run();
     Vector<double> times;
-    for (int i = 0; i < 5; ++i) {
+    for (int i = 0; i < 20; ++i) {
         const auto start = Clock::now();
         run();
         times.push_back(elapsed(start) / 1000);
@@ -124,7 +124,10 @@ void frames(Workspace& work) {
     view.down(work, x, y);
     Vector<double> frame, cpu;
     for (int i = 0; i < 200; ++i) {
-        if (i == 100) view.key(work, 27, false);
+        if (i == 100) {
+            view.key(work, 27, false);
+            view.animationsEnabled = false;
+        }
         const auto start = Clock::now();
         if (i < 100) view.move(work, x + float(i % 25 - 12) * 2, y);
         else CHECK(view.hover(i % 2 ? -1.f : open.x + 4, i % 2 ? -1.f : open.y + 4));
@@ -139,6 +142,42 @@ void frames(Workspace& work) {
     report("Hover us", {cpu.begin()+100, cpu.end()});
     report("Interactive event+build+present us", cpu);
     report("Interactive incl. Surface us", frame);
+    // Measure easing separately from the reduced-motion crossings above.
+    view.animationsEnabled = true;
+    cpu.clear();
+    for (int i = 0; i < 100; ++i) {
+        const auto start = Clock::now();
+        view.advanceAnimations(16. * (i + 1));
+        if (i % 10 == 0) {
+            const bool enter = i % 20 == 0;
+            CHECK(view.hover(enter ? open.x + 4 : -1.f, enter ? open.y + 4 : -1.f));
+        }
+        const auto event = elapsed(start);
+        paint();
+        cpu.push_back(event + scene.drawUs);
+    }
+    report("Hover easing us", cpu);
+    CHECK(!view.animating());
+
+    view.animationsEnabled = false;
+    CHECK(SetWindowPos(window, nullptr, 0, 0, 1080, 800, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE));
+    paint();
+    press(view, work, ui::Act::toggleInspector);
+    paint();
+    CHECK(view.layout.inspector.w > 0);
+    const auto plot = StudioTestAccess::layout(view, work).plots.front().frame;
+    cpu.clear();
+    frame.clear();
+    for (int i = 0; i < 100; ++i) {
+        const auto start = Clock::now();
+        CHECK(view.hover(plot.x + plot.w * (.2f + .001f * i), plot.y + plot.h * .25f));
+        const auto event = elapsed(start);
+        paint();
+        cpu.push_back(event + scene.drawUs);
+        frame.push_back(elapsed(start));
+    }
+    report("Compact readout us", cpu);
+    report("Compact incl. Surface us", frame);
     DestroyWindow(window);
 }
 } // namespace
@@ -169,6 +208,21 @@ void benchmark() {
         Workspace work;
         CHECK(work.load({&dir,1}, error) && work.results.size() == 121);
         CHECK(work.results.back().family == "TLM" && !work.results.back().analysis.tlmGates.empty());
+    });
+    Workspace work;
+    CHECK(work.load({&dir, 1}, error));
+    batch("Recompute 120 sweeps ms", [&] {
+        work.recompute();
+        CHECK(work.results.size() == 121 && !work.results.back().analysis.tlmGates.empty());
+    });
+    const auto sheets = resultTables(work.results);
+    batch("Export XLSX ms", [&] {
+        auto bytes = writeWorkbook(sheets, error);
+        CHECK(error.empty() && !bytes.empty());
+    });
+    batch("Export CSV ms", [&] {
+        for (const auto& sheet : sheets)
+            CHECK(!writeCsv(sheet.rows, error).empty() && error.empty());
     });
     cli(input, fixture.dir / "results");
 }
