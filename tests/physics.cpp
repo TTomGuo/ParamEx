@@ -190,6 +190,21 @@ void transferTests() {
 }
 
 void transferWindowTests() {
+    // The first maximum wins equal-width fits. A repeated endpoint ties
+    // with a shorter window, which must retain priority over the longer fit.
+    for (int distinct : {60, 90}) {
+        Sweep s;
+        s.meta["VDS"] = "200";
+        s.columns = {{Role::VG,"VG",{0}}, {Role::ID,"ID",{1e-12}}};
+        for (int i = 1; i <= 90; ++i) {
+            const double v = 100 + std::min(i, distinct);
+            s.columns[0].values.push_back(v);
+            s.columns[1].values.push_back(v*v);
+        }
+        const auto fit = result(transfer(s,geom()), "VT");
+        CHECK(fit.xMin == 101 && fit.xMax == 100 + std::min(distinct, 80));
+        CHECK(fit.n == size_t(std::min(distinct, 80)) && fit.r2 == 1 && fit.value == 0);
+    }
     struct Channel { double start, stop, vt, vd, step; };
     for (auto [start, stop, vt, vd, step] : {Channel{-4,14,2.5,15,.2}, Channel{-12,8,-4.5,10,.2},
             Channel{6,-14,-2,-20,.2}, Channel{8,-12,3.5,-15,.2}, Channel{.2,-1.5,-.5,-1,.02},

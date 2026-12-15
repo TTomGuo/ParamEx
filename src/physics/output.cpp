@@ -31,10 +31,7 @@ Metric outputFit(std::span<const Point> points, const Text& label, bool high, co
     }
     if (fitPoints.size() < 3) { failedReview(m,w); return m; }
     std::ranges::sort(fitPoints, {}, &Point::x);
-    size_t distinct = 0;
-    double last = noMetric;
-    for (auto p : fitPoints) if (p.x != last) { ++distinct; last = p.x; }
-    if (distinct < 3) { failedReview(m,w); return m; }
+    if (nthDistinctVoltage(fitPoints,3) == fitPoints.size()) { failedReview(m,w); return m; }
     const Fit f = regress(fitPoints);
     const bool constant = high && f.slope == 0 && positive(f.intercept) &&
         std::all_of(fitPoints.begin(),fitPoints.end(),[&](Point p) { return p.y == fitPoints.front().y; });
@@ -96,7 +93,7 @@ Analysis output(const Sweep& s, std::span<const Override> windows) {
             if (pos && neg) {
                 branch += side ? " (+VD)" : " (-VD)";
                 for (auto p : points) if ((side ? p.x >= 0 : p.x <= 0) || !std::isfinite(p.x)) trace.push_back(p);
-            } else trace = points;
+            } else trace = std::move(points);
             auto low = outputFit(trace,branch,false,window(windows,branch,{"g_ohmic","Ron"}));
             auto high = outputFit(trace,branch,true,window(windows,branch,{"gds","ro","VA","lambda"}));
             a.metrics.push_back(low);

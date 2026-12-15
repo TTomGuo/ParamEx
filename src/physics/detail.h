@@ -5,6 +5,14 @@
 
 namespace px::detail {
 
+// Within a monotone branch (or sorted output fit) repeated voltages are adjacent.
+inline size_t nthDistinctVoltage(std::span<const Point> points, size_t n) {
+    if (points.size() >= n)
+        for (size_t i = 0; i < points.size(); ++i)
+            if ((i == 0 || points[i].x != points[i - 1].x) && --n == 0) return i;
+    return points.size();
+}
+
 inline bool positive(double value) { return std::isfinite(value) && value > 0; }
 inline double drainTolerance(double bias) { return (std::max)(.002,.001*std::abs(bias)); }
 inline double cell(const Vector<double>* column, size_t index) {

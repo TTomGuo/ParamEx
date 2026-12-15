@@ -4,39 +4,43 @@ namespace px {
 using namespace detail;
 
 namespace {
-size_t nthDistinctVoltage(std::span<const Point> points, size_t n) {
-    // Each finite run within a branch is monotone, with repeats in adjacent samples.
-    if (points.size() >= n)
-        for (size_t i = 0; i < points.size(); ++i)
-            if ((i == 0 || points[i].x != points[i - 1].x) && --n == 0) return i;
-    return points.size();
+using Run = std::span<const Point>;
+double voltageSpan(Run p) { return std::abs(p.back().x - p.front().x); }
+
+// On a monotone branch every shorter candidate fits inside a window of
+// length n-1. If it can tie for widest, defer to the normal length-first search.
+Run widestWindow(Run run, size_t n) {
+    Run widest = run.first(n);
+    double shorter = 0;
+    for (size_t i = 0; i + n - 1 <= run.size(); ++i) {
+        shorter = std::max(shorter, voltageSpan(run.subspan(i, n - 1)));
+        if (i + n <= run.size() && voltageSpan(run.subspan(i, n)) > voltageSpan(widest))
+            widest = run.subspan(i, n);
+    }
+    return voltageSpan(widest) > shorter ? widest : Run{};
 }
 
 // Physically eligible points must form one contiguous measured interval.
 // A failed row or a leakage crossing splits the candidate rather than bridging it.
-template<class Accept>
-void intervals(std::span<const Point> points, const Override* w, Accept accept) {
+Vector<Run> intervals(Run points, const Override* w = nullptr) {
+    auto finite = [](Point p) { return std::isfinite(p.x) && std::isfinite(p.y); };
     if (w) {
-        if (!validWindow(*w)) return;
-        size_t first = points.size(), last = 0;
-        for (size_t i = 0; i < points.size(); ++i)
-            if (points[i].x >= w->xMin && points[i].x <= w->xMax) {
-                first = (std::min)(first, i);
-                last = i;
-            }
-        if (first > last) return;
-        auto selected = points.subspan(first, last - first + 1);
-        for (auto p : selected) if (!std::isfinite(p.y) || !std::isfinite(p.x)) return;
-        accept(selected);
-        return;
+        if (!validWindow(*w)) return {};
+        auto inside = [w](Point p) { return p.x >= w->xMin && p.x <= w->xMax; };
+        while (!points.empty() && !inside(points.front())) points = points.subspan(1);
+        while (!points.empty() && !inside(points.back())) points = points.first(points.size()-1);
+        if (points.empty() || !std::ranges::all_of(points, finite)) return {};
+        return {points};
     }
-    for (size_t i = 0; i < points.size();) {
-        if (!std::isfinite(points[i].x) || !std::isfinite(points[i].y)) { ++i; continue; }
-        size_t end = i + 1;
-        while (end < points.size() && std::isfinite(points[end].x) && std::isfinite(points[end].y)) ++end;
-        accept(points.subspan(i, end - i));
-        i = end;
+    Vector<Run> runs;
+    while (!points.empty()) {
+        const auto first = std::ranges::find_if(points, finite);
+        if (first == points.end()) break;
+        const auto end = std::find_if_not(first, points.end(), finite);
+        runs.emplace_back(first, end);
+        points = Run(end, points.end());
     }
+    return runs;
 }
 
 Metric threshold(std::span<const Point> amps, const Text& branch, bool linear, double bias, int polarity,
@@ -86,25 +90,33 @@ Metric threshold(std::span<const Point> amps, const Text& branch, bool linear, d
             if (rung <= bestRung) break;
             if (f.r2 >= rung) { bestRung = rung; candidates.clear(); break; }
         }
-        const double span = std::abs(pts.back().x - pts.front().x);
+        const double span = voltageSpan(pts);
         minSpan = candidates.empty() ? span : std::min(minSpan, span);
         maxSpan = candidates.empty() ? span : std::max(maxSpan, span);
         candidates.push_back({pts, span, f.r2});
     };
-    intervals(eligible, w, [&](std::span<const Point> run) {
-        if (w) {
-            const size_t half = run.size()/2;
-            const double difference = linear ? 0 : regress(run.first(half)).slope - regress(run.last(half)).slope;
-            consider(run, regress(run), difference);
-            return;
-        }
+    const auto runs = intervals(eligible, w);
+    for (Run run : runs) {
         const size_t minPts = run.size() < 12 ? (linear ? 3 : 4) : std::clamp<size_t>(run.size()/5, linear ? 5 : 6, 15);
-        if (run.size() < minPts) return;
+        const size_t limit = std::min<size_t>(run.size(), 80);
+        if (!w && run.size() < minPts) continue;
+        // R² cannot exceed one. A perfect widest window that passes every
+        // physical gate wins on both score components, without approximation.
+        const Run direct = w ? run : runs.size() == 1 ? widestWindow(run, limit) : Run{};
+        if (!direct.empty()) {
+            const auto fit = regress(direct);
+            if (w || fit.r2 == 1) {
+                const size_t half = direct.size()/2;
+                const double difference = linear ? 0 : regress(direct.first(half)).slope - regress(direct.last(half)).slope;
+                consider(direct, fit, difference);
+                if (w || !candidates.empty()) break;
+            }
+        }
         // Candidate order breaks score ties. Extend each starting point in that
         // order and share the same half-window slope across both kink checks.
         struct Window { RegressionPrefix full, half; double slope; };
         Vector<Window> windows(run.size());
-        for (size_t n = minPts; n <= std::min<size_t>(run.size(), 80); ++n) {
+        for (size_t n = minPts; n <= limit; ++n) {
             const size_t half = n/2;
             if (!linear && (n == minPts || n % 2 == 0))
                 for (size_t i = 0; i + half <= run.size(); ++i)
@@ -115,7 +127,7 @@ Metric threshold(std::span<const Point> amps, const Text& branch, bool linear, d
                 consider(pts, windows[i].full.extend(pts), difference);
             }
         }
-    });
+    }
     if (!candidates.empty()) {
         const auto* best = &candidates.front();
         double bestScore = 0;
@@ -147,17 +159,17 @@ Metric subthreshold(std::span<const Point> amps, std::span<const Point> leakage,
         return positive(factor) && amps[i].y >= factor * (leakage.empty() ? amps[off].y : leakage[i].y);
     };
     if (w) {
-        intervals(eligible, w, [&](std::span<const Point> pts) {
-            if (nthDistinctVoltage(pts,3) == pts.size() || std::abs(pts.back().x - pts.front().x) <= 1e-9) return;
+        for (Run pts : intervals(eligible, w)) {
+            if (nthDistinctVoltage(pts,3) == pts.size() || voltageSpan(pts) <= 1e-9) continue;
             const auto fit = regress(pts);
-            if (!(fit.slope * polarity > 0)) return;
+            if (!(fit.slope * polarity > 0)) continue;
             ss.value = 1000 / std::abs(fit.slope);
             setFit(ss, fit, pts, w);
             const size_t first = pts.data() - eligible.data();
             for (size_t i = first; !leakage.empty() && i < first + pts.size(); ++i)
                 if (!clearsFloor(i)) { warnFit(ss, "[leakage-limited]"); break; }
             if (fit.r2 < .98) warnFit(ss, "[R2 < 0.98]");
-        });
+        }
         if (!std::isfinite(ss.value)) failedReview(ss, w);
         return ss;
     }
@@ -189,13 +201,11 @@ Metric subthreshold(std::span<const Point> amps, std::span<const Point> leakage,
         }
         enoughQualified = true;
         double bestSpan = 0;
+        const auto runs = intervals(masked);
         for (auto [decades, r2] : {std::pair{1., .99}, {.5, .98}, {.3, .90}}) {
-            auto consider = [&](std::span<const Point> pts) {
-                if (std::abs(pts.back().x - pts.front().x) <= 1e-9) return;
-                auto [lo, hi] = std::minmax_element(pts.begin(), pts.end(), [](Point a, Point b) { return a.y < b.y; });
-                const double span = hi->y - lo->y;
-                if (span < decades) return;
-                const auto fit = regress(pts);
+            auto consider = [&](Run pts, double span, RegressionPrefix& prefix) {
+                if (voltageSpan(pts) <= 1e-9 || span < decades) return;
+                const auto fit = prefix.extend(pts);
                 if (!(fit.slope * polarity > 0 && fit.r2 >= r2)) return;
                 const double slope = std::abs(fit.slope), best = std::abs(ss.slope);
                 if (std::abs(slope - best) <= 1e-6 * std::max(slope, best)) {
@@ -205,16 +215,22 @@ Metric subthreshold(std::span<const Point> amps, std::span<const Point> leakage,
                 ss.value = 1000 / slope;
                 setFit(ss, fit, pts, nullptr);
             };
-            intervals(masked, nullptr, [&](std::span<const Point> run) {
+            for (Run run : runs) {
                 for (size_t i = 0; i + 3 < run.size(); ++i) {
                     const size_t firstEnd = i + nthDistinctVoltage(run.subspan(i),4);
                     if (firstEnd == run.size()) break;
                     size_t end = firstEnd;
                     while (end + 1 < run.size() && std::abs(run[end].y - run[i].y) < decades) ++end;
                     const size_t limit = std::min(run.size(), std::max(i + 8, end + 3));
-                    for (size_t k = firstEnd + 1; k <= limit; ++k) consider(run.subspan(i, k - i));
+                    double low = run[i].y, high = low;
+                    RegressionPrefix prefix;
+                    for (size_t k = i + 1; k < limit; ++k) {
+                        low = std::min(low, run[k].y);
+                        high = std::max(high, run[k].y);
+                        if (k >= firstEnd) consider(run.subspan(i, k + 1 - i), high - low, prefix);
+                    }
                 }
-            });
+            }
             if (std::isfinite(ss.value)) {
                 if (r2 < .98) { ss.status = "Warn"; ss.reason = "Moderate subthreshold fit (R2 < 0.98)."; }
                 return ss;
