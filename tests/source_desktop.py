@@ -98,7 +98,7 @@ def exercise(root, binary):
             c = W.RECT()
             assert rect(h, C.byref(c))
             with client_pixels(h, (c.right, c.bottom)) as pixel:
-                return pixel(round(36 * scale), round(66 * scale)) == 0xff3c00
+                return pixel(round(36 * scale), round(66 * scale)) == 0xcb5c31
 
         for key in ('F', 'K', None):
             if key:
@@ -110,6 +110,13 @@ def exercise(root, binary):
                 finally:
                     assert attach(thread, owner(h, None), False)
             else:
+                click(h, 774, 22)  # Compact inspector
+                def inspector_ready():
+                    c = W.RECT()
+                    assert rect(h, C.byref(c))
+                    with client_pixels(h, (c.right, c.bottom)) as pixel:
+                        return pixel(round(778 * scale), round(110 * scale)) == 0xfcfbfa
+                wait(inspector_ready, 'inspector overlay')
                 click(h, 799, 115)
                 editor = wait(lambda: find(h, None, 'Edit', None), 'Inspector width editor')
                 draft = C.create_unicode_buffer('invalid')
@@ -148,7 +155,7 @@ def exercise(root, binary):
 
         def choose_export(index):
             click(h, 835, 22)
-            click(h, 740, 55 + index * 26)
+            click(h, 425, 298 + index * 36)
 
         def export(index, ext):
             choose_export(index)

@@ -142,6 +142,8 @@ def exercise(root, binary):
             click(h, 85, 624)
 
         def width(value=None):
+            # The inspector is an overlay at the minimum client width.
+            assert post(h, 0x100, 0xdd, 1)  # ]
             def open_editor():
                 e = find(h, None, 'Edit', None)
                 if not e:
@@ -155,6 +157,7 @@ def exercise(root, binary):
                 assert send(e, 0xC, 0, C.addressof(new), 2, 1000, None)
             assert post(e, 0x100, 13 if value is not None else 27, 1)
             wait(lambda: not find(h, None, 'Edit', None), 'editor dismissed')
+            assert post(h, 0x100, 0xdd, 1)
             return float(buf.value)
 
         def answer(choice, close_while_saving=False):

@@ -41,6 +41,14 @@ void test_studio() {
     }
     auto& w = data.work;
     {
+        const auto theme = pathText(data.dir / "settings/theme.txt");
+        CHECK(!loadDarkTheme(theme));
+        saveTheme(theme, true);
+        CHECK(loadDarkTheme(theme));
+        saveTheme(theme, false);
+        CHECK(!loadDarkTheme(theme));
+        saveTheme({}, true);
+        CHECK(!loadDarkTheme({}));
         const Text file = pathText(data.dir / "settings/recent.json");
         Vector<Text> sessions;
         Text error;
@@ -81,11 +89,19 @@ void test_studio() {
         Studio view;
         view.resize(1024, 680);
         auto& ui = StudioTestAccess::layout(view, doc);
+        CHECK(view.layout.inspector.w == 0 && view.layout.rail.w == 244);
+        CHECK(view.layout.stage.w == 780 && view.layout.drawer.w == 780 && view.layout.drawer.h > 34);
+        press(view, doc, Act::toggleInspector);
+        ui.build(doc);
+        CHECK(view.layout.stage.w == 780 && view.layout.inspector.x == 756);
+        CHECK(!view.overSplit(900, view.layout.split.y + 1));
         CHECK(view.layout.inspector.contains(target(view, doc, Act::exclude).x, target(view, doc, Act::exclude).y));
-        CHECK(!view.dark);
+        view.key(doc, 27, false);
+        ui.build(doc);
+        CHECK(!view.layout.inspector.w && !view.dark);
         view.key(doc, 'T', false);
         ui.build(doc);
-        CHECK(view.dark && ui.colors[primary] == 0xf2f7fa && ui.colors[surface] == 0x051333);
+        CHECK(view.dark && ui.colors[primary] == 0xe6eaf1 && ui.colors[surface] == 0x1c2533);
         press(view, doc, Act::theme);
         CHECK(!view.dark);
         view.openGuide();
@@ -125,7 +141,9 @@ void test_studio() {
         CHECK(ui.dirty && ui.items.size() == itemCount && ui.targets.size() == targetCount);
         ui.build(doc);
         CHECK(std::ranges::find(ui.items, "Overall (n = 5)", &Item::text) != ui.items.end());
+        press(view, doc, Act::toggleInspector);
         press(view, doc, Act::exclude);
+        press(view, doc, Act::toggleInspector);
         CHECK(!doc.results[0].excluded && view.resultsTsv(doc) == tsv);
         view.readOnly = true;
         view.key(doc, 'X', false);
@@ -227,7 +245,7 @@ void test_studio() {
                 CHECK(i != layout.items.end());
                 return *i;
             };
-            const R wash = mark(Mark::fill, 0x28000f30).r;
+            const R wash = mark(Mark::fill, 0x28315ccb).r;
             CHECK(wash.x == 0 && wash.y == 0 && wash.w == width && wash.h == height);
             const auto& ring = mark(Mark::highlight, layout.colors[accent]);
             CHECK(ring.size == Tokens::card && ring.r.x == 8 && ring.r.y == 8 &&
@@ -241,7 +259,7 @@ void test_studio() {
             bool scrollbar = false;
             for (const auto& item : layout.items) {
                 if (item.mark == Mark::fill && item.color == layout.colors[gray] && item.r.w == 4) {
-                    CHECK(item.r.x + item.r.w < ring.r.x + ring.r.w);
+                    CHECK(item.r.x + item.r.w < scene.layout.drawer.x + scene.layout.drawer.w);
                     scrollbar = true;
                 }
                 if (item.text == "n=5" || item.text.starts_with("×/÷ "))
@@ -270,7 +288,7 @@ void test_studio() {
                 return mark.mark == ui::Mark::dot && r.contains(mark.r.x, mark.r.y) && mark.color == ink;
             }));
         };
-        for (auto [name, ink] : {std::pair{"TFT A01", 0x144f47u}, {"TFT A03", 0x805b0du}, {"TFT A04", 0xa51e56u}}) {
+        for (auto [name, ink] : {std::pair{"TFT A01", 0x36765au}, {"TFT A03", 0x8a6415u}, {"TFT A04", 0xa23b52u}}) {
             auto row = std::ranges::find(w.results, name, &Result::device);
             CHECK(row != w.results.end());
             checkDot(target(scene, w, ui::Act::device, size_t(row - w.results.begin())), ink);
@@ -280,7 +298,7 @@ void test_studio() {
         states.recompute();
         scene.invalidate();
         CHECK(ui::status(states.results.front()) == ui::State::geometry);
-        checkDot(target(scene, states, ui::Act::device, 0), 0x805b0du);
+        checkDot(target(scene, states, ui::Act::device, 0), 0x8a6415u);
         scene.key(w, '2', false);
         for (bool rejected : {false,true}) {
             if (rejected) {
@@ -290,7 +308,7 @@ void test_studio() {
                 scene.invalidate();
             }
             const auto group = target(scene, rejected ? states : w, ui::Act::group);
-            checkDot(group, rejected ? 0xa51e56u : 0x805b0du);
+            checkDot(group, rejected ? 0xa23b52u : 0x8a6415u);
             CHECK(std::ranges::any_of(layout.items, [&](const auto& mark) {
                 return group.contains(mark.r.x, mark.r.y) && mark.text == (rejected ? "Rejected" : "Warn");
             }));
@@ -353,6 +371,7 @@ void test_studio() {
         CHECK(!std::isfinite(doc.device(0)->geometry.widthUm) && !doc.dirty() && doc.results.size() == 4);
         Studio scene;
         scene.resize(1024,900);
+        press(scene, doc, ui::Act::toggleInspector);
         for (size_t i : {0, 1, 2}) {
             press(scene, doc, ui::Act::row, i);
             const double width = widths[i];
@@ -432,6 +451,7 @@ void test_studio() {
         checkTlm(doc, 210);
         Studio scene;
         scene.resize(1024, 680);
+        press(scene, doc, ui::Act::toggleInspector);
         CHECK(!scene.tlm && doc.results[scene.selected].family == "Transfer");
         for (int width : {320, 480}) {
             const int length = width / 10;
@@ -474,6 +494,7 @@ void test_studio() {
             Studio failed;
             failed.selected = size_t(&r - w.results.data());
             failed.resize(1024, 680);
+            press(failed, w, ui::Act::toggleInspector);
             const auto& scene = StudioTestAccess::layout(failed, w);
             const auto message = ui::diagnosticText(r.analysis.diagnostics.front());
             CHECK(std::ranges::any_of(scene.items, [&](const auto& item) {

@@ -1,50 +1,53 @@
-# ParamEx 2.4.0 Studio design
+# ParamEx 2.4.0 Studio design · Orca workbench
 
 This specification governs `src/ui/`, `src/platform/`, and `resources/`. The portable engine (`src/core`, `src/io`, `src/physics`) also serves the headless CLI (`--extract`). Studio ships as a single executable and uses Windows inbox graphics libraries.
 
 ## Studio Layout
 
-The minimum client size is 1024 × 680 device-independent pixels (DIP). A populated window has four zones. A command header spans the navigator, analytical stage and inspector. The stage includes Lot Summary below the plots. Theme, plot focus and pane geometry belong to the current window.
+The minimum client size is 1024 × 680 device-independent pixels (DIP). A populated window has four zones. A command header spans the navigator, analytical stage and inspector. The stage includes Lot Summary below the plots. Plot focus and split ratio belong to the current window. Below 1160 DIP the inspector collapses first. At 1024 × 680 the 244 DIP navigator leaves 780 DIP for the plots and Lot Summary. **]** or the pane button slides the inspector over the stage without moving the plots. **Esc** closes it. Returning to a wider window restores the previous dock setting.
 
-### Light and dark themes
+### Adapted Studio Stellar
 
-Studio starts in Daylight Lab. Press **T** or click the moon or sun to switch to Observatory Dark. The launchpad keeps its dark brand panel in both themes.
+**T** or the moon/sun switches themes. Installed Studio remembers the choice in `%LOCALAPPDATA%\ParamEx\theme.txt`. A missing or invalid setting defaults to Light. Portable mode keeps preferences in memory. The same palette supplies DWM caption, border and text colors.
 
-| Role | Daylight Lab | Observatory Dark |
+| Role | Light | Dark |
 | --- | --- | --- |
-| Canvas / navigator | #F6F9FC / #ECF2F7 | #000B24 / #00081A |
-| Plot surface / raised controls | #FFFFFF / #F2F6FA | #051333 / #0A1B42 |
-| Primary / muted text | #000F30 / #425574 | #F2F7FA / #CDDEE5 |
-| Active signal and handles | #003CFF | #5288FF |
-| Filled action on hover | #0023A4 | #B0CBFF |
-| Filled action text | #FFFFFF | #000F30 |
-| Accepted | #144F47 | #9BE5D4 |
-| Warning | #805B0D | #F8E7B9 |
-| Rejection and fit lines | #A51E56 | #F47DA9 |
+| Canvas / navigator | #F7F8FA / #F1F3F6 | #131925 / #171F2C |
+| Surface / input | #FFFFFF / #FAFBFC | #1C2533 / #212C3B |
+| Hairline / grid | #D9DEE7 / #E7EAF0 | #354155 / #2B3648 |
+| Text / secondary / disabled | #1B2332 / #596579 / #8791A1 | #E6EAF1 / #A4B0C2 / #68758B |
+| Accent / hover / selection | #315CCB / #264CA8 / #E8EEFF | #7998E8 / #91AAEF / #293A5C |
+| Cyan | #187C91 | #62C4D4 |
+| Success | #36765A / #E5F1EA | #77B99A / #263A33 |
+| Warning | #8A6415 / #F5EEDC | #D8B66D / #443A28 |
+| Error | #A23B52 / #F7E8EC | #DB8295 / #472D38 |
+| Information | #2C6F9B / #E7F0F7 | #74B2D6 / #263947 |
 
-State labels, dashed fits, a ring at turn-on and a strike through excluded names supplement color. Comparison traces and Output sweeps share six series colors. Dual draws the paired Transfer branch in the same color at 36% opacity.
+The approved Hololive adaptations follow the saved Studio Stellar (Suisei) roles. TFT, TLM and Compare use Suisei Blue (#315CCB / #8AA4FF), Suisei Cyan, Raden Green, Miko Rose (#A23B52 / #E08BA0), Towa Lavender (#716BAE / #B4A9ED, from `towa-lavender-main` #A7A2EA) and Kanade Gold, in order. Small error labels use Rose on the error fill for contrast. Status labels, dashed fits, a turn-on ring and struck excluded names supplement color. Dual shows the paired Transfer branch at 36% opacity.
 
 DirectWrite uses Segoe UI with tabular figures. Titles are 13 DIP, body text 12 DIP and labels 11 DIP. Emphasis uses Semibold below 18 DIP and Bold at larger sizes. The Technical Guide renders Computer Modern equations from outlines.
 
-### Motion
+### Elevation and motion
 
-Theme changes and side panels animate over 220 ms. Windows animation preferences also apply to selection highlights, menus and the guide, including over Remote Desktop. The animation timer runs only during transitions. Dragging and sample readouts respond immediately.
+Structural rules are 1 DIP. Rows and fields use a 4 DIP radius, buttons and segment thumbs 6 DIP, floating cards 10–12 DIP. One Direct2D rounded-rectangle falloff provides three shadow levels without bitmap allocation. Thumbs, primary actions, active handles and interactive pills use level 1. The hub, popovers, readouts and panel edges use level 2. Save and Export use level 3 above a theme-aware scrim. Rail and table rows stay flat.
 
-## Launchpad
+Cubic ease-out runs on demand for 120–180 ms. Pointer feedback, selected tabs, focus rings, panels and dialogs settle before the frame timer stops. Dragging and sample readouts respond immediately. Studio honors Windows and Remote Desktop animation preferences. WIC previews and tests snap unless a test opts into motion.
 
-The brand panel occupies 38% of the window, clamped to 300–420 DIP. It contains the TFT mark, product title, release number and keyboard shortcuts. A named session with no records retains its window title and Save menu. The inspector and Lot Summary disappear and the calculator closes.
+**Tab** and **Shift+Tab** move a 2 DIP focus ring. **Enter** or **Space** activates the focused command. Open menus and dialogs limit navigation to their own choices.
 
-The right panel centers the dashed drop card, recent sessions and any status notice as a group. **Open files…** and **Open folder…** launch their pickers immediately. Clicking the rest of the card opens the two-choice menu. Up to five recent sessions appear in 42 DIP rows with separate filename and folder columns. The hover × removes only the recent entry. Studio prunes stale paths, displays a notice under the list and keeps portable-mode recents in memory.
+## Centered welcome hub
+
+A 512 DIP card centers the product mark, opening actions, drop hint, up to five recent sessions, notices and shortcuts in the viewport. **Open folder…** and **Open files…** launch their pickers directly. Clicking the rest of the card opens the two-choice menu. Dragging over it lights the outline. Each 42 DIP recent row shows its filename and folder. The hover × removes only the entry. Studio prunes stale paths. A named empty session keeps its title and Save menu.
 
 Dropping measurements appends them. Dropping a session requests replacement. A full-client wash and inset outline indicate an active drop over a populated workspace. The save prompt blocks drops.
 
 ## Command header
 
-The 44 DIP command header integrates the Windows title bar. On Windows 11 the frame follows the theme and requests rounded corners. Drag an empty area to move the window, double-click to maximize or restore, or right-click for the system menu. The same gestures work across the top of the launchpad. Three 46 DIP caption buttons sit at the right edge in both views.
+The 44 DIP command header integrates the Windows title bar. On Windows 11 the frame follows the theme and requests rounded corners. Drag an empty area to move the window, double-click to maximize or restore, or right-click for the system menu. The same gestures work across the top of the welcome hub. Three 46 DIP caption buttons sit at the right edge in both views.
 
 The header holds the navigator toggle, brand, session and selected device or group. Names shorten in the middle as space narrows. The session area opens Save and Save As. A bullet marks unsaved changes in the session name and window title.
 
-FET offers Transfer and Output. Transfer uses **Forward**, **Backward** and **Dual**. Output selects a gate bias. When space is tight, the sweep selector uses **Fwd**, **Bwd** and **Dual** to leave room for the breadcrumb and the cycle selector. TLM groups show the active bias beside the gate slider. Compare (**C**), theme, guide, the inspector toggle and Export sit on the right with 8 DIP gaps. Export ends 12 DIP before the caption divider. **Export → Session (.paramex)** writes a replayable snapshot.
+FET offers Transfer and Output. Transfer uses **Forward**, **Backward** and **Dual**. Output selects a gate bias. When space is tight, the sweep selector uses **Fwd**, **Bwd** and **Dual** to leave room for the breadcrumb and the cycle selector. TLM groups show the active bias beside the gate slider. Compare (**C**), theme, guide, the inspector toggle and Export sit on the right with 8 DIP gaps. Export ends 12 DIP before the caption divider. **Export → Replayable session (.paramex)** writes a replayable snapshot.
 
 ## Device navigator
 
@@ -88,7 +91,7 @@ Columns share a 12 DIP gap across headers, values and statistics. Overall places
 
 ## Technical Guide and confirmation
 
-**F1** or **?** opens the Technical Guide to the current analysis in a right-hand Side Peek panel up to 680 DIP wide. It slides in below the command header over 240 ms without dimming the plots. Page changes cross-fade over 140 ms. Wheel scrolling reaches its target in 140 ms. A 56 DIP header holds the title, version and close button. Beneath it, a single segmented control selects Transfer, Output, TLM or Shortcuts. Press **1–4** to jump to a page or **←** and **→** to cycle. **Esc**, **F1**, the close button or a click outside dismisses the guide.
+**F1** or **?** opens the Technical Guide to the current analysis in a right-hand Side Peek panel up to 680 DIP wide. It slides in below the command header over 180 ms without dimming the plots. Page changes cross-fade over 140 ms. Wheel scrolling reaches its target in 140 ms. A 56 DIP header holds the title, version and close button. Beneath it, a single segmented control selects Transfer, Output, TLM or Shortcuts. Press **1–4** to jump to a page or **←** and **→** to cycle. **Esc**, **F1**, the close button or a click outside dismisses the guide.
 
 The reading column has 28 DIP side margins. Measurement pages start with a two-column table of inputs and rules. Each formula group has a short explanation and a full-width equation band. Shortcuts groups keycaps by task, followed by summary statistics and supported files. A fixed 48 DIP footer keeps update actions available while scrolling.
 
@@ -96,4 +99,4 @@ The save confirmation sits above all other controls. Save continues after succes
 
 ## Visual verification
 
-Run `build/build-cpp.ps1 -RenderPreviews obj/previews` to exercise the WIC renderer at 96, 144 and 192 DPI. The README uses `preview-qa-light-crosshair-96.png`, `preview-qa-dark-transfer-144.png` and `preview-qa-light-tlm-96.png`. The suite also covers the launchpad, guide pages, plot focus, minimum split, live fit, snapped samples, exclusions, dielectric layers, warnings and corrupt inputs.
+Run `build/build-cpp.ps1 -RenderPreviews obj/previews` to exercise the WIC renderer at 96, 144 and 192 DPI. The README uses `preview-qa-light-crosshair-96.png`, `preview-qa-dark-transfer-144.png` and `preview-qa-light-tlm-96.png`. The suite also covers the welcome hub, guide pages, plot focus, minimum split, live fit, snapped samples, exclusions, dielectric layers, warnings and corrupt inputs.

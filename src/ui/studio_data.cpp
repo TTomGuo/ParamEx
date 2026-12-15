@@ -261,7 +261,7 @@ void Studio::Impl::rail(Workspace& w) {
     if (menu == Act::open) menuBox = open;
     if (!compact) {
         if (showSwitcher()) {
-            box({x, top, ww, Tokens::headerH}, raised, 8);
+            box({x, top, ww, Tokens::headerH}, raised, Tokens::control);
             const float tabW = (ww - 6) / 2;
             beginSegments(workspacePill, x + 3);
             segment({x + 3, top + 3, tabW, 28}, "FET · " + std::to_string(fets.size()), Act::workspace, 0, !s.tlm);
@@ -269,7 +269,8 @@ void Studio::Impl::rail(Workspace& w) {
             top += Tokens::headerH + gap;
         }
         const R search{x, top, ww, Tokens::controlH};
-        plate(search, surface, searching ? accent : edge, 6);
+        plate(search, surface, edge, Tokens::pill);
+        if (searching) add(Mark::highlight, search, colors[accent], Tokens::pill);
         constexpr float pad = 26;
         add(Mark::search, {x, top, pad, search.h}, colors[muted]);
         R input{x + pad, top, ww - 2 * pad, search.h};
@@ -330,8 +331,8 @@ void Studio::Impl::rail(Workspace& w) {
             const bool error = !problem.empty() && status(data, br) == State::error;
             if (!problem.empty() && !s.message.empty()) problem.append("\n").append(s.message);
             notice({x, top + rowH, ww, bottom - top - rowH},
-                   problem.empty() ? Str(s.message) : Str(problem), problem.empty() ? raised : error ? errorFill : warnFill,
-                   problem.empty() ? primary : error ? errorInk : warnInk, &railNotice);
+                   problem.empty() ? Str(s.message) : Str(problem), problem.empty() ? infoFill : error ? errorFill : warnFill,
+                   problem.empty() ? infoInk : error ? rose : warnInk, &railNotice);
             bottom = railNotice.box.y - Tokens::gap;
         }
     }
@@ -346,7 +347,7 @@ void Studio::Impl::rail(Workspace& w) {
     }
     // Reserve the card behind all row labels, including the rows it passes through.
     const size_t card = items.size();
-    box({}, selection, 8);
+    box({}, selectedFill, Tokens::pill);
     if (selectionScroll != railScroll) selectionPill = {-1};
     selectionScroll = railScroll;
     for (int j = 0; j < visible; ++j) {
@@ -360,11 +361,10 @@ void Studio::Impl::rail(Workspace& w) {
             (entry.row == s.selected || (entry.act == Act::device && sameDevice(data, w.results[s.selected])));
         if (active && !items[card].r.w) {
             if (lastSelected == s.selected && selectionPill.to != y) selectionPill = {-1};
-            items[card].r = {x, animate(selectionPill, y, 200), ww, item.h};
+            items[card].r = {x, animate(selectionPill, y, 180), ww, item.h};
         } else if (active) {
-            box(item, selection, 8);
-        } else if (item.contains(pointerX, pointerY))
-            box(item, raised, Tokens::card);
+            box(item, selectedFill, Tokens::pill);
+        } else hoverBox(item, entry.act, entry.row);
         hit(item, entry.act, entry.row);
         if (compact) {
             centerText(item, std::to_string(railScroll + j + 1), {12, active ? shade : muted, active, 1});
@@ -483,7 +483,7 @@ R Studio::Impl::notice(R area, Str text, Ink fill, Ink ink, NoticeScroll* scroll
 Studio::Impl::R Studio::Impl::inspectorInput(Target target, Str unit, bool enabled) {
     const auto cell = target.r;
     const bool editable = enabled && !s.readOnly;
-    plate(cell, editable ? surface : raised, editable && cell.contains(pointerX, pointerY) ? gray : edge, Tokens::control);
+    plate(cell, editable ? raised : bg, editable && cell.contains(pointerX, pointerY) ? gray : edge, Tokens::pill);
     if (!unit.empty()) {
         target.suffix = measure.advance(unit, 11) + 12;
         const auto digits = measure.layout("0", 12, true);
@@ -498,6 +498,7 @@ void Studio::Impl::inspector(Workspace& w) {
     auto r = s.layout.inspector;
     if (!r.w) return;
     r.w = Tokens::inspectorW;
+    if (compactInspector) elevate(r, 0, Elevation::panel);
     box(r, surface);
     line(r.x, r.y, r.x, height, edge);
     const float x = r.x + Tokens::inspectorPad, ww = r.w - 2 * Tokens::inspectorPad;
@@ -562,7 +563,7 @@ void Studio::Impl::inspector(Workspace& w) {
         fieldBox(x, ww, Field::fallback, "Fallback V_{DS}", "V", Tokens::controlH);
         y += 36;
     }
-    const float reveal = animate(stackReveal, stackOpen && !s.tlm, 200);
+    const float reveal = animate(stackReveal, stackOpen && !s.tlm, 180);
     if (reveal > 0 && !s.tlm) {
         const float top = y;
         const auto first = targets.size(), clip = items.size();
@@ -726,7 +727,7 @@ StudioAction Studio::Impl::dataAction(Workspace& w, const Target& t) {
 std::optional<ContextTarget> Studio::contextAt(Workspace& w, float x, float y) {
     if (savePrompt) return {};
     impl->build(w);
-    if (guideOpen || impl->menu != Act::none) return {};
+    if (guideOpen || impl->menu != Act::none || impl->overInspector(x, y)) return {};
     TreeRow entry{Act::member, selected};
     if (x < 0 && y < 0) {
         auto it = std::ranges::find(impl->tree, selected, &TreeRow::row);

@@ -4,6 +4,8 @@
 #include <string_view>
 namespace px {
 Text environmentPath(const wchar_t* name);
+bool loadDarkTheme(const Text& file);
+void saveTheme(const Text& file, bool dark);
 Vector<Text> loadRecentSessions(const Text& file);
 void recordRecentSession(const Text& file, Vector<Text>& sessions, const Text& path);
 void removeRecentSession(const Text& file, Vector<Text>& sessions, const Text& path);

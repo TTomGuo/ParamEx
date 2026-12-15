@@ -6,18 +6,15 @@ namespace px {
 using namespace ui;
 
 void Studio::Impl::welcomeTools() {
-    const R help = itemRect(s.layout.rail, {16, 16, 30, 28}, true);
-    constexpr float w = 76;
-    const R theme{help.x - 6 - w, help.y, w, 28};
-    for (auto r : {help, theme}) {
-        add(Mark::fill, r, themeColors[1][pressed && r.contains(pointerX, pointerY) ? selectedFill : surface], Tokens::control);
-        add(Mark::stroke, r, themeColors[1][r.contains(pointerX, pointerY) ? accent : edge], Tokens::control);
-    }
-    add(Mark::theme, {theme.x, theme.y, 30, 28}, colors[white]);
-    centerText({theme.x + 30, theme.y, 38, 28}, s.dark ? "Light" : "Dark", {12, white, true});
-    centerText(help, "?", {14, white, true, 1});
+    const R help{width - Tokens::captionW - 44, 8, 28, 28};
+    const R theme{help.x - 36, 8, 28, 28};
+    hoverBox(theme, Act::theme);
+    hoverBox(help, Act::guide);
+    add(Mark::theme, theme, colors[primary]);
+    centerText(help, "?", {14, primary, true, 1});
     hit(theme, Act::theme);
     hit(help, Act::guide);
+    line(width - Tokens::captionW, 12, width - Tokens::captionW, 32, divider);
 }
 namespace {
 size_t ivRow(const Workspace& w, size_t selected, Str family) {
@@ -61,7 +58,7 @@ void Studio::Impl::drawCaption(Painter& p) const {
     } else {
         p.stroke(mid - 4.5f, y - 4.5f, 9, 9, ink);
     }
-    const Color cross = closeOver ? 0xffffff : ink;
+    const Color cross = closeOver ? colors[white] : ink;
     p.line(mid + w - 5, y - 5, mid + w + 5, y + 5, cross);
     p.line(mid + w - 5, y + 5, mid + w + 5, y - 5, cross);
 }
@@ -69,15 +66,14 @@ void Studio::Impl::header(Workspace& w) {
     box(s.layout.bar, surface);
     auto pane = [&](float x, Act act, bool active, float offset) {
         R r{x, 8, 28, 28};
-        const bool over = r.contains(pointerX, pointerY);
-        if (active || over) box(r, over && pressed ? accentBg : selectedFill, 6);
+        hoverBox(r, act, 0, active);
         add(Mark::pane, r, colors[active ? accent : primary], offset);
         hit(r, act);
     };
     pane(Tokens::pad, Act::toggleRail, railClosed, 12);
     const R logo{48, 11, 22, 22};
     box(logo, brandBg, 5);
-    add(Mark::tft, logo);
+    add(Mark::tft, logo, colors[white]);
     const float brandW = measure.advance("ParamEx", 14, true);
     centerText({78, 0, brandW, s.layout.bar.h}, "ParamEx", {14, primary, true});
     const float rule = 78 + brandW + 10, crumb = rule + 10;
@@ -87,19 +83,18 @@ void Studio::Impl::header(Workspace& w) {
     line(dividerX, 12, dividerX, 32, divider);
     const R exp{dividerX - Tokens::pad - 78, 8, 78, 28};
     float x = exp.x;
-    button(exp, "Export", Act::exports, {12, Chevron::down, true});
-    if (menu == Act::exports) menuBox = exp;
-    pane(x -= 28 + gap, Act::toggleInspector, !inspectorClosed, 16);
+    button(exp, "Export", Act::exports, {.active = true});
+    pane(x -= 28 + gap, Act::toggleInspector, compactInspector ? overlayOpen : !inspectorClosed, 16);
     const R help{x -= 28 + gap, 8, 28, 28};
     const R theme{x -= 28 + gap, 8, 28, 28};
-    for (auto r : {help, theme}) if (r.contains(pointerX, pointerY)) box(r, pressed ? selectedFill : raised, 6);
+    hoverBox(theme, Act::theme);
+    hoverBox(help, Act::guide);
     centerText(help, "?", {14, primary, true, 1});
     hit(help, Act::guide);
     add(Mark::theme, theme, colors[primary]);
     hit(theme, Act::theme);
     const R compare{x -= 80 + gap, 8, 80, 28};
-    const bool overCompare = compare.contains(pointerX, pointerY);
-    if (comparing || overCompare) box(compare, overCompare && pressed ? accentBg : selectedFill, 6);
+    hoverBox(compare, Act::compare, 0, comparing, true);
     for (float dy : {0.f, 3.f}) {
         line(x + 6, 23 + dy, x + 10, 18 + dy, shade);
         line(x + 10, 18 + dy, x + 14, 21 + dy, shade);
@@ -132,12 +127,12 @@ void Studio::Impl::header(Workspace& w) {
         const Text bias = data && nameW > 190 ? branchName(data->conditionFor(branch)) : "";
         const float pill = !bias.empty() ? std::min(nameW * .38f, measure.advance(bias, 11) + 14) : 0;
         float lotW = nameW > lotThreshold ? std::min((nameW - pill) * .55f, measure.advance(lot, 12) + 20) : 0;
-        if (lotW) centerText({crumb, 0, lotW, s.layout.bar.h}, middle(measure, lot, lotW - 16, 12, false) + "  /", {12, muted});
         const float deviceW = nameW - lotW - pill - (pill ? 7 : 0);
         const auto name = middle(measure, device, deviceW, 12, true);
         const float used = lotW + measure.advance(name, 12, true);
         const R save{crumb, 8, std::min(nameW, std::max(68.f, used + pill + 12)), 28};
-        if (save.contains(pointerX, pointerY)) box(save, pressed ? selectedFill : raised, Tokens::control);
+        hoverBox(save, Act::save);
+        if (lotW) centerText({crumb, 0, lotW, s.layout.bar.h}, middle(measure, lot, lotW - 16, 12, false) + "  /", {12, muted});
         hit(save, Act::save);
         if (menu == Act::save) menuBox = save;
         centerText({crumb + lotW, 0, deviceW, s.layout.bar.h}, name, {12, primary, true});
@@ -153,7 +148,7 @@ void Studio::Impl::header(Workspace& w) {
         x += span;
     };
     if (!s.tlm) {
-        box({x, 5, 136, 34}, raised, 8);
+        box({x, 5, 136, 34}, raised, Tokens::control);
         x += 3;
         beginSegments(viewPill, x);
         for (Str family : {"Transfer", "Output"}) {
@@ -165,7 +160,7 @@ void Studio::Impl::header(Workspace& w) {
     }
     if (transfer) {
         const size_t forward = branchIndex / 2 * 2;
-        box({x, 5, sweepW, 34}, raised, 8);
+        box({x, 5, sweepW, 34}, raised, Tokens::control);
         x += 3;
         beginSegments(branchPill, x);
         tab(compact ? "Fwd" : "Forward", compact ? shortW : forwardW,
@@ -176,7 +171,7 @@ void Studio::Impl::header(Workspace& w) {
         if (pairs) compactButton({x + 11, 8, 60, 28}, "Pair " + std::to_string(branchIndex / 2 + 1),
                                  Act::branch, (forward + 2) % branches.size(), Chevron::right);
     } else if (group) {
-        box({x, 5, 122, 34}, raised, 8);
+        box({x, 5, 122, 34}, raised, Tokens::control);
         x += 3;
         beginSegments(sweepPill, x);
         tab("Gate", 52, Act::sweep, 0, !sweep);
@@ -192,47 +187,40 @@ void Studio::Impl::header(Workspace& w) {
         button({x, 8, 136, 28}, middle(measure, branchName(branches[gate]), 110, 12, true), Act::gate, {.chevron = Chevron::right});
 }
 void Studio::Impl::welcome() {
-    const R stage = s.layout.stage;
-
-    const float x = 32, y = height / 2 - 64, span = stage.x - 2 * x;
-    add(Mark::tft, {x, y, 48, 48});
-    centerText({x, y + 62, 112, 34}, "ParamEx", {24, white, true});
-    add(Mark::fill, {x + 116, y + 68, 60, 23}, themeColors[1][raised], Tokens::control);
-    centerText({x + 116, y + 68, 60, 23}, Text("v").append(appVersion), {11, white, true, 1});
-    centerText({x, y + 102, span, 24}, "TFT & TLM Parameter Extraction", {15, white});
-    line(x, height - 68, x + span, height - 68, railEdge);
-    float shortcutX = x;
-    for (Str text : {"Ctrl+O Open", "·", "T Theme", "·", "? Guide"}) {
-        const float w = measure.advance(text, Tokens::body, true);
-        centerText({shortcutX, height - 64, w, 50}, text, {Tokens::body, white, true});
-        shortcutX += w + Tokens::pad;
-    }
-    const float widthDip = std::min(570.f, stage.w - 96), cx = stage.x + stage.w / 2;
+    const auto first = items.size();
+    const float opacity = animate(hub, 1, 180);
     const size_t rows = std::min<size_t>(5, s.recentSessions.size());
-    const float listH = float(rows) * 42, cardH = 248;
-    const float stackH = cardH + (rows ? 60 + listH : 0) + (s.message.empty() ? 0 : 36);
-    const R card{cx - widthDip / 2, stage.y + (stage.h - stackH) / 2, widthDip, cardH};
-    const bool over = s.dragHover || card.contains(pointerX, pointerY);
-    box(card, over ? selectedFill : surface, 12);
-    add(over ? Mark::highlight : Mark::stroke, card, colors[over ? accent : muted], 12, 1);
+    const float listH = float(rows) * 42, cx = width / 2;
+    const float trim = rows == 5 && height < 700 ? 20.f : 0.f;
+    const float cardH = 314 - trim + (rows ? 48 + listH : 0) + (s.message.empty() ? 0 : 36);
+    const R card{cx - 256, (height - cardH) / 2 + 8 * (1 - opacity), 512, cardH};
+    const float top = card.y;
+    if (s.dragHover) add(Mark::elevation, card, colors[dropWash], 12, int(Elevation::panel));
+    floating(card, 12);
     hit(card, Act::open);
-    add(Mark::folder, {cx - 21, card.y + 38, 42, 34}, colors[accent]);
-    centerText({card.x, card.y + 91, card.w, 30}, s.dragHover ? "Drop to open" : "Drop files, folders, or .paramex sessions",
-               {20, primary, true, 1});
-    centerText({card.x, card.y + 124, card.w, 22}, ".csv · .tsv · .txt · .dat · .xlsx · .paramex",
+    if (s.dragHover) {
+        box(card, selectedFill, 12);
+        add(Mark::highlight, card, colors[accent], 12);
+    }
+    const R logo{cx - 23, top + 30, 46, 46};
+    box(logo, brandBg, 11);
+    add(Mark::tft, logo, colors[white]);
+    centerText({card.x, top + 85, card.w, 34}, s.dragHover ? "Drop to open" : "ParamEx", {25, primary, true, 1});
+    centerText({card.x, top + 121, card.w, 22}, "Extract TFT and TLM parameters from measurement data",
+               {13, muted, false, 1});
+    button({cx - 148, top + 165, 154, 36}, "Open folder…", Act::loadFolder, {.active = true});
+    button({cx + 16, top + 165, 132, 36}, "Open files…", Act::loadFiles);
+    centerText({card.x, top + 209, card.w, 24}, "Or drop files, folders, or a .paramex session here",
                {12, muted, false, 1});
-    button({cx - 132, card.y + 172, 126, 36}, "Open files…", Act::loadFiles, {.active = true});
-    button({cx + 6, card.y + 172, 126, 36}, "Open folder…", Act::loadFolder);
-    const R list{card.x, card.y + card.h + 60, card.w, listH};
+    const R list{card.x + 24, top + 294 - trim, card.w - 48, listH};
     if (rows) {
-        centerText({list.x, list.y - 36, list.w, 26}, "Recent sessions", {15, primary, true});
-        plate(list, surface, edge, Tokens::card);
+        line(list.x, list.y - 46 + trim / 2, list.x + list.w, list.y - 46 + trim / 2, edge);
+        centerText({list.x + 12, list.y - 32, list.w - 24, 30}, "Recent sessions", {13, primary, true});
     }
     for (size_t i = 0; i < rows; ++i) {
         const R row{list.x, list.y + float(i) * 42, list.w, 42};
         const bool rowOver = row.contains(pointerX, pointerY);
-        if (rowOver) box(insetRect(row, {2, 1, 2, 1}), pressed ? selectedFill : raised, Tokens::control);
-        if (i) line(row.x + 10, row.y, row.x + row.w - 10, row.y, divider);
+        hoverBox(insetRect(row, {0, 1, 0, 1}), Act::openRecent, i);
         const R remove{row.x + row.w - 28, row.y + 11, 20, 20};
         const R left{row.x + 12, row.y, row.w * .48f - 16, row.h};
         const R right{row.x + row.w * .48f + 4, row.y, remove.x - (row.x + row.w * .48f + 4) - 6, row.h};
@@ -249,15 +237,25 @@ void Studio::Impl::welcome() {
         }
     }
     if (!s.message.empty()) {
-        const float bottom = rows ? list.y + list.h : card.y + card.h;
-        const R status{card.x, bottom + 12, card.w, 24};
+        const float bottom = rows ? list.y + list.h : top + 246;
+        const R status{list.x, bottom + 6, list.w, 24};
         const auto text = insetRect(status, {10, 0, 10, 0});
         Text notice = s.message;
         std::ranges::replace(notice, '\r', ' ');
         std::ranges::replace(notice, '\n', ' ');
-        box(status, raised, Tokens::control);
-        centerText(text, middle(measure, notice, text.w, Tokens::small, false), {Tokens::small, muted, false, 1});
+        box(status, infoFill, Tokens::pill);
+        centerText(text, middle(measure, notice, text.w, Tokens::small, false), {Tokens::small, infoInk, false, 1});
     }
+    const float footer = top + card.h - 52;
+    line(list.x, footer, list.x + list.w, footer, edge);
+    float x = list.x + 12;
+    for (Str text : {"Ctrl+O Open", "T Theme", "? Guide"}) {
+        const float span = measure.advance(text, Tokens::small);
+        centerText({x, footer, span, 50}, text, {Tokens::small, muted});
+        x += span + 24;
+    }
+    centerText({list.x + list.w - 80, footer, 68, 50}, Text("v").append(appVersion), {11, muted, false, 2});
+    fadeItems(first, opacity);
 }
 void Studio::Impl::dropOverlay() {
     const R workspace{0, 0, width, height};
@@ -306,7 +304,10 @@ StudioAction Studio::Impl::activate(Workspace& w, const Target& t) {
     dirty = true;
     switch (t.act) {
     case Act::toggleRail: railClosed = !railClosed; break;
-    case Act::toggleInspector: inspectorClosed = !inspectorClosed; break;
+    case Act::toggleInspector:
+        if (compactInspector) overlayOpen = !overlayOpen;
+        else inspectorClosed = !inspectorClosed;
+        break;
     case Act::toggleTable: tableClosed = !tableClosed; break;
     case Act::clearSearch:
         query.clear();

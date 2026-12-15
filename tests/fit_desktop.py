@@ -125,7 +125,7 @@ def save_prompt_visible(h):
     with client_pixels(h, (client.right, client.bottom)) as pixel:
         # Sample the blank white card and the primary button above its label.
         return (pixel(round(cx - 160*scale), round(cy + 18*scale)) == 0xffffff and
-                pixel(round(cx + 130*scale), round(cy + 27*scale)) in (0xff3c00, 0xa42300))
+                pixel(round(cx + 130*scale), round(cy + 27*scale)) in (0xcb5c31, 0xa84c26))
 
 
 def fit_limits(h, scale, client):
@@ -133,7 +133,7 @@ def fit_limits(h, scale, client):
         def blue(x, y):
             rgb = pixel(x, round(y * scale))
             b = (rgb >> 16) & 255
-            return b - (rgb & 255) > 120 and b - ((rgb >> 8) & 255) > 100
+            return b - (rgb & 255) > 82 and b - ((rgb >> 8) & 255) > 58
 
         # Three 3-DIP vertical probes separated by > 61 DIP (taller than any
         # floating readout card) and clear of the center grip: a diagonal curve

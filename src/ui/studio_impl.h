@@ -32,46 +32,17 @@ struct Tokens {
     static constexpr float pad = 12, gap = 4, controlH = 28, rowH = 32, headerH = 34;
 };
 enum Ink : uint8_t {
-    bg,
-    raised,
-    edge,
-    grid,
-    primary,
-    muted,
-    accent,
-    accentBg,
-    red,
-    violet,
-    surface,
-    white,
-    deep,
-    shade,
-    gray,
-    green,
-    mat,
-    selectedFill,
-    okFill,
-    okInk,
-    warnFill,
-    warnInk,
-    errorFill,
-    errorInk,
-    divider,
-    railBg,
-    reticle,
-    railEdge,
-    actionFill,
-    actionHover,
-    actionPressed,
-    actionInk,
-    scrim,
-    dropWash,
-    shadow,
-    seriesOne, amber, seriesFive, seriesSix,
-    selection, brandBg, checkInk,
-    inkCount
+    bg, railBg, surface, raised, edge, grid,
+    primary, muted, gray, accent, shade, selectedFill, cyan,
+    okInk, okFill, warnInk, warnFill, errorInk, errorFill, infoInk, infoFill,
+    seriesOne, rose, violet,
+    actionInk, selection, brandBg, white,
+    accentBg, reticle, scrim, dropWash, shadow, highlightEdge,
+    inkCount,
+    actionFill = accent, actionHover = shade, checkInk = actionInk,
+    red = errorInk, green = okInk, divider = edge, mat = raised
 };
-inline constexpr Ink seriesInk[]{seriesOne, green, violet, amber, seriesFive, seriesSix};
+inline constexpr Ink seriesInk[]{seriesOne, cyan, green, rose, violet, warnInk};
 enum class Plot { threshold, log, length, contact, output, input, linear };
 enum class FitRegion { main, subthreshold, none };
 constexpr FitRegion fitRegion(Str metric) {
@@ -129,6 +100,7 @@ struct ButtonStyle {
     bool active = false, expanded = false;
 };
 enum class Mark {
+    elevation,
     fill,
     stroke,
     highlight,
@@ -172,9 +144,6 @@ struct Target {
     size_t series = 0;
     float valueInset = 0; // Parameter cells remain clickable across their full width.
     float suffix = 0;
-    // Hover may retint only [buttonStart, buttonEnd).
-    size_t buttonStart = 0, buttonEnd = 0;
-    bool expanded = false;
     R editorRect() const;
 };
 struct Band {
@@ -249,7 +218,10 @@ struct Studio::Impl {
     Text query;
     Vector<size_t> compared;
     Vector<const Result*> overlay;
-    void floating(R, float radius = 12);
+    void elevate(R, float radius, Elevation level = Elevation::control);
+    void floating(R, float radius = 10, Elevation level = Elevation::panel);
+    bool compactInspector = false, overlayOpen = false;
+    bool overInspector(float x, float y) const { return compactInspector && s.layout.inspector.contains(x, y); }
     bool stackOpen = false, both = false, sweep = false;
     bool inspectorBound = false;
     size_t boundIndex = 0, editLayer = 0, inheritedRows = 0;
@@ -265,7 +237,21 @@ struct Studio::Impl {
     } workspacePill, viewPill, branchPill, filterPill, sweepPill, guidePill;
     double frameMs = 0;
     bool moving = false;
-    Tween guideSlide, railFold, inspectorFold, tableFold, stackReveal, popover;
+    Tween guideSlide, railFold, inspectorFold{-1}, tableFold, stackReveal, popover, hub, modal, focus;
+    struct Interaction {
+        ui::Act act;
+        size_t index;
+        Tween hover, press;
+        uint64_t seen;
+    };
+    Vector<Interaction> interactions;
+    float feedback(R, ui::Act, size_t index = 0, bool active = false);
+    void hoverBox(R, ui::Act, size_t index = 0, bool active = false, bool lift = false);
+    Vector<Tween> handleHeat;
+    std::optional<size_t> keyboardFocus;
+    ui::Target focusTarget{};
+    bool navigable(const ui::Target&) const;
+    void drawFocus();
     Tween themeBlend{-1}, selectionPill{-1}, stageReveal{-1}, guideOffset, guideFade{-1};
     int selectionScroll = 0;
     size_t previousPage = 0;
@@ -394,7 +380,6 @@ struct Studio::Impl {
     void hit(R, ui::Act, size_t index = 0);
     float badge(R, ui::State, Str title = {}, bool right = false);
     void button(R, Str, ui::Act, ui::ButtonStyle = {}, size_t index = 0);
-    void tintButton(const ui::Target&, bool over);
     void compactButton(R r, Str title, ui::Act act, size_t index = 0,
                        ui::Chevron chevron = ui::Chevron::none, bool expanded = false) {
         button(r, title, act, {ui::Tokens::small, chevron, false, expanded}, index);

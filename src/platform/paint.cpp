@@ -136,6 +136,20 @@ bool Painter::backdrop(void* scene, uint64_t revision, void (*draw)(Painter&, vo
 void Painter::fill(float x, float y, float w, float h, uint32_t c, float r) {
     data->target->FillRoundedRectangle(box(x, y, w, h, r), data->ink(c));
 }
+// All distances are DIPs. The target handles scaling, including fractional DPI.
+void Painter::shadow(float x, float y, float w, float h, float radius, uint32_t tint, Elevation level) {
+    if (w <= 0 || h <= 0) return;
+    struct Profile { int passes; float reach, drop, weight; };
+    constexpr Profile profiles[]{{4, 3, 1, .8f}, {10, 16, 4, .45f}, {14, 26, 8, .44f}};
+    const auto [passes, reach, drop, weight] = profiles[static_cast<int>(level)];
+    // Nested passes accumulate near the contact edge. Reuse the target's solid brush.
+    for (int j = passes; j > 0; --j) {
+        const float t = float(j) / passes, d = reach * t * t;
+        const auto alpha = uint32_t((tint >> 24) * weight * (1.1f - t) + .5f);
+        if (alpha) fill(x - d, y - d + drop * t, w + 2 * d, h + 2 * d,
+                        (tint & 0xffffff) | (alpha << 24), radius + d);
+    }
+}
 void Painter::stroke(float x, float y, float w, float h, uint32_t c, float thickness, float r, bool dashed) {
     data->target->DrawRoundedRectangle(box(x, y, w, h, r), data->ink(c), thickness, dashed ? data->pen(true,thickness) : nullptr);
 }
@@ -236,7 +250,7 @@ void Painter::glyphs(float x, float y, float scale, uint32_t color, std::span<co
 void Painter::dot(float x, float y, float r, uint32_t c) {
     data->target->FillEllipse(D2D1::Ellipse({x, y}, r, r), data->ink(c));
 }
-void Painter::tftMark(float x, float y, float size) {
+void Painter::tftMark(float x, float y, float size, uint32_t ink, uint32_t signal) {
     const float scale = size / 100, width = 7 * scale;
     auto pt = [&](float u, float v) { return D2D1::Point2F(x + u * scale, y + v * scale); };
     auto* pen = data->pen(false, width);
@@ -258,9 +272,9 @@ void Painter::tftMark(float x, float y, float size) {
         sink->AddLine(pt(active ? 70.f : 78.f, 24));
         sink->EndFigure(D2D1_FIGURE_END_OPEN);
         if (!checkGraphics(sink->Close(), "Close TFT rail", data->error)) return;
-        data->target->DrawGeometry(rail.Get(), data->ink(active ? 0x38bdf8 : 0x38ffffff), width, pen);
+        data->target->DrawGeometry(rail.Get(), data->ink(active ? signal : (ink & 0xffffff) | ((ink >> 24 ? (ink >> 24) / 4 + 1 : 64) << 24)), width, pen);
     }
-    auto* gate = data->ink(0xffffffff);
+    auto* gate = data->ink(ink);
     data->target->DrawLine(pt(33, 28), pt(33, 72), gate, width, pen);
     data->target->DrawLine(pt(19, 50), pt(33, 50), gate, width, pen);
 }

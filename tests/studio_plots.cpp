@@ -5,8 +5,8 @@ namespace px::test {
 namespace {
 void checkTraceColors() {
     using namespace ui;
-    constexpr Color expected[][6]{{0x0062d2, 0x144f47, 0x7c3aed, 0x895e00, 0x006b8f, 0x001163},
-                                  {0x33a0ff, 0x9be5d4, 0xa78bfa, 0xffe66b, 0xff984d, 0xffffff}};
+    constexpr Color expected[][6]{{0x315ccb, 0x187c91, 0x36765a, 0xa23b52, 0x716bae, 0x8a6415},
+                                  {0x8aa4ff, 0x62c4d4, 0x77b99a, 0xe08ba0, 0xb4a9ed, 0xd8b66d}};
     Fixture data;
     auto& w = data.work;
     for (bool dark : {false, true}) {
@@ -24,7 +24,7 @@ void checkTraceColors() {
             press(view, w, Act::branch, branch);
             press(view, w, Act::branch, 2);
             const auto inks = traces();
-            const auto active = scene.colors[accent];
+            const auto active = expected[dark][0];
             const auto inactive = active | 0x5c000000u;
             CHECK(inks.size() == 5 && inks[branch] == active && inks[1 - branch] == inactive);
             CHECK(inks[0] != inks[1] && std::ranges::count(inks, inactive) == 2);
@@ -230,7 +230,7 @@ void checkPlotGeometry() {
             const auto& fill = *std::prev(ring);
             CHECK(fill.mark == Mark::fill && fill.color == 0xffffff && fill.size == 4 &&
                   fill.r.x == ring->r.x && fill.r.y == ring->r.y && fill.r.w == 8 && fill.r.h == 8);
-            CHECK(ring->color == 0x000f30 && ring->size == 4 && ring->r.w == 8 && ring->r.h == 8);
+            CHECK(ring->color == 0x1b2332 && ring->size == 4 && ring->r.w == 8 && ring->r.h == 8);
             const float cx = ring->r.x + 4, cy = ring->r.y + 4;
             CHECK(near(cx, von == 0 ? frame.x + 4.75f : von == 8 ? right - 4.75f : scene.bands.front().screenX(4)));
             CHECK(near(cy, von == 0 ? bottom - 4.75f : von == 8 ? frame.y + 4.75f : frame.y + frame.h / 2));
@@ -279,7 +279,7 @@ static void checkStudioActions() {
     const float filterX = filter.x + 26;
     const auto count = scene.tree.size();
     press(view, w, Act::exports);
-    press(view, w, Act::search);
+    view.key(w, 'F', true);
     caret(filterX);
     CHECK(scene.menu == Act::none);
     const auto revision = scene.revision;

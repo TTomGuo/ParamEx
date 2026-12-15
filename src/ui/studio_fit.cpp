@@ -36,7 +36,8 @@ void Studio::Impl::stage(Workspace& w) {
             const bool main = key == "mu_sat" || key == "mu_lin" || key == "gds" || key == "RcW";
             if (tr || out) {
                 const auto region = fitRegion(key);
-                if (tile.contains(pointerX, pointerY) || highlight == region) box(tile, raised);
+                hoverBox(insetRect(tile, {4, 4, 4, 4}), Act::kpi, size_t((tile.x - body.x) / pitch + .5f),
+                         highlight == region, true);
                 hit(tile, Act::kpi, size_t(region));
             }
             if (tile.x > body.x) line(tile.x, tile.y, tile.x, tile.y + tile.h, edge);
@@ -91,14 +92,42 @@ void Studio::Impl::dropdown() {
     constexpr Entry open[]{{"Open files or session…", "Ctrl+O", StudioAction::loadFiles},
                            {"Open folder…", "Ctrl+Shift+O", StudioAction::loadFolder}};
     constexpr Entry save[]{{"Save", "Ctrl+S", StudioAction::save}, {"Save As…", "Ctrl+Shift+S", StudioAction::saveAs}};
-    constexpr Entry exports[]{{"PNG · 300 DPI", {}, StudioAction::png}, {"SVG · Vector", {}, StudioAction::svg},
-                              {"Copy TSV", {}, StudioAction::copy}, {"TSV · Lot summary", {}, StudioAction::tsv},
-                              {"Session (.paramex)", {}, StudioAction::session}, {"Export Bundle", {}, StudioAction::bundle},
-                              {"Export Workbook (.xlsx)", {}, StudioAction::xlsx},
-                              {"Export Results (.csv)", {}, StudioAction::csv}};
+    const float opacity = animate(popover, 1, 160);
+    const auto first = items.size();
+    if (menu == Act::exports) {
+        constexpr Entry exports[]{{"Plot image", "PNG · 300 DPI", StudioAction::png},
+                                  {"Vector plot", "SVG", StudioAction::svg},
+                                  {"Copy lot summary", "Ctrl+C", StudioAction::copy},
+                                  {"Lot summary", "TSV", StudioAction::tsv},
+                                  {"Replayable session", ".paramex", StudioAction::session},
+                                  {"Export bundle", "Ctrl+E", StudioAction::bundle},
+                                  {"Workbook", "XLSX", StudioAction::xlsx},
+                                  {"Results", "CSV", StudioAction::csv}};
+        targets.clear();
+        box({0, 0, width, height}, scrim);
+        constexpr float rowH = 36, cardH = 76 + rowH * std::size(exports);
+        const R card{(width - 388) / 2, (height - cardH) / 2 + 8 * (opacity - 1), 388, cardH};
+        floating(card, 12, Elevation::modal);
+        centerText(itemRect(card, {24, 0, 240, 56}), "Export", {18, primary, true});
+        line(card.x + 16, card.y + 54, card.x + card.w - 16, card.y + 54, edge);
+        R row{card.x + 12, card.y + 62, card.w - 24, rowH};
+        for (const auto& entry : exports) {
+            hoverBox(row, Act::choice, size_t(entry.action));
+            const auto baseline = centerText(insetRect(row, {12, 0, 128, 0}), entry.title, {13, primary, true});
+            baselineText(insetRect(row, {220, 0, 12, 0}), baseline, entry.shortcut, {12, muted, false, 2});
+            hit(row, Act::choice, size_t(entry.action));
+            row.y += rowH;
+        }
+        const R close = itemRect(card, {16, 14, 28, 28}, true);
+        hoverBox(close, Act::choice);
+        add(Mark::close, close, colors[muted]);
+        hit(close, Act::choice, size_t(StudioAction::none));
+        fadeItems(first, opacity);
+        return;
+    }
     const std::span<const Entry> entries = menu == Act::open ? std::span<const Entry>(open) :
                                            menu == Act::regime ? std::span<const Entry>(regimes) :
-                                           menu == Act::save ? std::span<const Entry>(save) : std::span<const Entry>(exports);
+                                           std::span<const Entry>(save);
     R r = menuBox;
     r.w = std::min(width, menu == Act::open ? 242.f : menu == Act::regime ? menuBox.w : 202.f);
     r.x = std::clamp(menu == Act::open ? r.x : r.x + menuBox.w - r.w, 0.f, width - r.w);
@@ -106,9 +135,7 @@ void Studio::Impl::dropdown() {
     const bool clear = menu == Act::open && s.layout.bar.h;
     r.h = float(entries.size() + clear) * 26 + 6;
     if (r.y + r.h > height) r.y = menuBox.y - r.h - 4;
-    const float opacity = animate(popover, 1, 160);
     r.y -= 8 * (1 - opacity);
-    const auto first = items.size();
     floating(r);
     if (clear) {
         R a{r.x + 3, r.y + r.h - 29, r.w - 6, 26};

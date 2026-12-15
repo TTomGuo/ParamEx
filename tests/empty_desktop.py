@@ -45,7 +45,7 @@ def check_frame(h, pid):
         for x, code in zip((-1, 500, client.right + 1), row):
             hit(x, y, code)
     cy = round(22*scale)
-    hit(round(358*scale), cy, 1)  # Welcome help
+    hit(round(856*scale), cy, 1)  # Welcome help
     drag = hit(round(600*scale), cy, 2)
     assert post(h, 0xa4, 2, drag) and post(h, 0xa5, 2, drag)  # Right click on HTCAPTION
     popup = wait(lambda: window(pid, '#32768'), 'caption system menu')
@@ -127,17 +127,17 @@ def exercise(root, binary):
         wait(lambda: copy.name in title(h), 'empty copy became current')
         assert copy.read_bytes() == session.read_bytes()
         get_item = api(u, 'GetDlgItem', W.HWND, W.HWND, C.c_int)
-        for x, files in ((640, True), (773, False)):
-            click(h, x, 316)  # Center of the buttons with two recent sessions and the save notice.
+        for x, files in ((596, True), (434, False)):
+            click(h, x, 282)  # Center of the buttons with two recent sessions and the save notice.
             picker = wait(lambda: window(pid, '#32770'), f'hero button at x={x} did not open a picker')
             # Only the files/session picker has a file-type combo box (cmb1).
             assert bool(get_item(picker, 1136)) == files, (x, title(picker))
             assert post(picker, 0x111, 2, 0)
             wait(lambda: not visible(picker), 'picker did not cancel')
         print('PASS: hero buttons opened distinct files/session and folder pickers in one click')
-        click(h, 510, 497)  # Open the second recent session, moving it to the top.
+        click(h, 510, 456)  # Open the second recent session, moving it to the top.
         wait(lambda: session.name in title(h), 'recent row opened original session')
-        click(h, 510, 497)
+        click(h, 510, 456)
         wait(lambda: copy.name in title(h), 'recent row reopened the copy')
         assert recent.read_bytes() == sentinel
         print('PASS: recent rows reopened both sessions; portable and headless modes left recent.json unchanged')
@@ -164,8 +164,10 @@ def exercise(root, binary):
         assert post(h, 0x10, 0, 0)
         wait(exited, 'clean exit')
 
+    theme = recent.with_name('theme.txt')
     protected = int(os.environ['QA_DAEMON_PID'])
     run_private(exe, session, env, replay, protected)
+    assert not theme.exists()
 
     # A temporary build tree runs non-portable without installing or registering Studio.
     (root / 'build').mkdir()
@@ -196,7 +198,7 @@ def exercise(root, binary):
             with client_pixels(h, (width, height)) as pixel:
                 return pixel(round(x * scale), round(y * scale))
 
-        x, y = 958, 476  # Second of three rows, with the session-open notice.
+        x, y = 726, 435  # Second of three rows, with the session-open notice.
         # The workbench test verifies hover paint; this private desktop doesn't own the system cursor.
         pt = round(x * scale) | (round(y * scale) << 16)
         assert post(h, 0x200, 0, pt)
@@ -205,18 +207,35 @@ def exercise(root, binary):
         assert remove.exists() and session.name in title(h) and not window(pid, '#32770')
         print('PASS: hover × removed the Recent row without opening or deleting its session')
         stale.rename(stale.with_suffix('.moved'))
-        wait(lambda: color(462, 542) == 0xfaf6f2, 'session-open notice not centered below the two rows')
-        click(h, 510, 497)  # The stale row is now the second of two rows.
+        wait(lambda: color(295, 495) == 0xf7f0e7, 'session-open notice not centered below the two rows')
+        click(h, 510, 456)  # The stale row is now the second of two rows.
         wait(lambda: recent_is(session), 'clicking the moved session did not prune recent.json')
-        # After removal the centered stack ends at 533 DIP, including the 24 DIP notice.
-        wait(lambda: color(462, 521) == 0xfaf6f2 and color(462, 542) == 0xfcf9f6,
+        # Removing a 42 DIP row moves the centered notice up by 21 DIP.
+        wait(lambda: color(295, 474) == 0xf7f0e7 and color(295, 495) == 0xffffff,
              'missing-session notice did not appear below Recent in the centered stack')
         assert session.name in title(h) and not window(pid, '#32770')
         print('PASS: clicking a moved Unicode session pruned recent.json and displayed the empty-state notice')
+        assert send(h, 0x100, ord('T'), 1, 2, 2000, None)
+        assert theme.read_text() == 'dark'
         assert post(h, 0x10, 0, 0)
         wait(exited, 'non-portable Studio exited')
 
     run_private(build_exe, session, env, recent_replay, protected, portable=False)
+
+    def restored(pid, exited):
+        h = wait(lambda: window(pid, 'ParamEx.Studio'), 'restored Studio')
+        scale, size = size_client(h, 1024, 680)
+        def dark_canvas():
+            with client_pixels(h, size) as pixel:
+                return pixel(round(120 * scale), round(320 * scale)) == 0x251913
+        wait(dark_canvas, 'dark canvas after relaunch')
+        assert send(h, 0x100, ord('T'), 1, 2, 2000, None)
+        assert theme.read_text() == 'light'
+        assert post(h, 0x10, 0, 0)
+        wait(exited, 'restored Studio exited')
+        print('PASS: theme persisted across launches and switched back to light')
+
+    run_private(build_exe, session, env, restored, protected, portable=False)
 
 
 if __name__ == '__main__':

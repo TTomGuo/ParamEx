@@ -80,7 +80,7 @@ The 44 DIP command bar also serves as the Windows title bar. On Windows 11 the f
 
 The navigator shows a quick result below each device or group. Read the signed condition in the header, then check the values and units above the plots. Click a Transfer or Output metric to highlight its fit window. On Transfer plots, the dot labels threshold voltage and the ring labels turn-on voltage when available.
 
-Press **T** or click the moon or sun to switch between light and dark themes. Press **F** over either plot to focus it, or use its corner icon. Press **F** again or **Esc** to restore both plots. Drag the grip above the results to give either region more space. Double-click the grip to restore the default split. Click **Lot Summary** to collapse or reopen the table. These settings leave the session unchanged.
+Press **T** or click the moon or sun to switch between light and dark themes. Installed Studio remembers the choice. Below 1160 DIP, **]** opens the inspector over the plots and **Esc** closes it. Press **F** over either plot to focus it, or use its corner icon. Press **F** again or **Esc** to restore both plots. Drag the grip above the results to give either region more space. Double-click the grip to restore the default split. Click **Lot Summary** to collapse or reopen the table. These settings leave the session unchanged.
 
 - **Transfer** uses the **Forward** or **Backward** sweep. **Dual** overlays its partner. Use **Pair** to step through additional cycles. Older sessions retain the reviewed bounds for each return sweep. The status header identifies the active branch when both are visible.
 - **Output** groups samples by gate voltage. Select the gate button, a legend entry or a result row. Positive and negative drain branches are separate when both occur.
@@ -187,7 +187,7 @@ Scroll over a long notice to see its remaining lines. Check both the metric reas
 
 ## Save a figure or replay a fit
 
-Choose **Export → Session (.paramex)** to save a snapshot without changing the active session. Open the snapshot in Studio or pass it directly to `--extract`. Keep the referenced measurements available.
+Choose **Export → Replayable session (.paramex)** to save a snapshot without changing the active session. Open the snapshot in Studio or pass it directly to `--extract`. Keep the referenced measurements available.
 
 Studio places snapshots, 300 DPI PNGs, SVGs, results CSVs and summary TSVs in `ParamEx exports` under the working directory. Names use the device or lot and local time, for example `TFT A07-20261215-093015.paramex`. Repeated exports in one second add `-2`, `-3` and so on. Folder imports skip these generated CSV and TSV files. The navigator shows the destination. Workbook and bundle exports let you choose a location.
 
@@ -222,6 +222,7 @@ Pass one or more measurement paths or a saved session in place of the input dire
 | Open files or session / folder | Ctrl+O / Ctrl+Shift+O, or drop paths |
 | Save / Save As / export bundle | Ctrl+S / Ctrl+Shift+S / Ctrl+E |
 | Switch themes | T or the sun or moon button |
+| Move focus and activate a command | Tab or Shift+Tab, then Enter or Space |
 | Focus Filter FETs… or Filter TLM… | Ctrl+F or Ctrl+K |
 | Toggle Compare | C |
 | Toggle navigator / inspector | [ / ] |

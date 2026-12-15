@@ -88,7 +88,7 @@ void Studio::Impl::guide() {
 
     const size_t page = s.guideTab;
     constexpr Str tabs[]{"Transfer", "Output", "TLM", "Shortcuts"};
-    box({left, top + 60, span, 34}, raised, 8);
+    box({left, top + 60, span, 34}, raised, Tokens::control);
     const float tabW = (span - 6) / 4;
     beginSegments(guidePill, left + 3);
     for (size_t i = 0; i < std::size(tabs); ++i)
@@ -234,12 +234,14 @@ void Studio::Impl::guideBody(R body, size_t page, bool outgoing) {
 
 void Studio::Impl::savePrompt() {
     targets.clear();
+    const auto first = items.size();
+    const float opacity = animate(modal, 1, 160);
     box({0, 0, width, height}, scrim);
     const float w = std::min(400.f, width - 48.f), h = 152.f;
-    promptBox = {(width - w) / 2, (height - h) / 2, w, h};
+    promptBox = {(width - w) / 2, (height - h) / 2 + 6 * (1 - opacity), w, h};
     const auto r = promptBox;
     constexpr float pad = 24, buttonHeight = 30, gap = 8;
-    plate(r, surface, edge, Tokens::card);
+    floating(r, 12, Elevation::modal);
     centerText({r.x + pad, r.y + pad, w - 2 * pad, 20}, "Save changes?", {Tokens::brand, primary, true});
     centerText({r.x + pad, r.y + pad + 24, w - 2 * pad, 20}, "Your current session has unsaved changes.",
                {Tokens::body, muted});
@@ -253,13 +255,15 @@ void Studio::Impl::savePrompt() {
         const R cell{right - button.width, r.y + h - pad - buttonHeight, button.width, buttonHeight};
         const bool over = cell.contains(pointerX, pointerY);
         const bool save = button.action == confirmSave, discard = button.action == confirmDiscard;
-        if (save)
+        if (save) {
+            elevate(cell, Tokens::control);
             box(cell, over ? actionHover : actionFill, Tokens::control);
-        else
+        } else
             plate(cell, over ? (discard ? errorFill : raised) : surface, over && discard ? errorInk : edge, Tokens::control);
-        centerText(cell, button.label, {Tokens::body, save ? actionInk : discard ? errorInk : primary, save, 1});
+        centerText(cell, button.label, {Tokens::body, save ? actionInk : discard ? rose : primary, save, 1});
         hit(cell, Act::confirm, static_cast<size_t>(button.action));
         right = cell.x - gap;
     }
+    fadeItems(first, opacity);
 }
 } // namespace px

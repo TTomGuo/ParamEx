@@ -113,7 +113,7 @@ struct Desktop {
     Action pendingAction = Action::none;
     Workspace pendingNext;
     std::unique_ptr<Job> job;
-    Text exePath, recentFile;
+    Text exePath, recentFile, themeFile;
     UniqueHandle updateThread, cancelUpdate;
     Text installedVersion;
     UpdateResult updateResult = UpdateResult::Failed;
@@ -181,6 +181,7 @@ struct Desktop {
         if (caretRunning) KillTimer(hwnd, caretTimer);
         caretRunning = false;
     }
+    static COLORREF colorRef(uint32_t rgb) { return RGB(rgb >> 16, rgb >> 8, rgb); }
     void updateFrame() {
         // Keep down-level DWM attributes optional and out of the static import table.
         frameDark = studio.dark;
@@ -193,10 +194,9 @@ struct Desktop {
         }
         if (auto set = std::bit_cast<decltype(&DwmSetWindowAttribute)>(GetProcAddress(dwm, "DwmSetWindowAttribute"))) {
             const BOOL dark = frameDark;
-            const COLORREF caption = dark ? RGB(5, 19, 51) : RGB(255, 255, 255);
-            const COLORREF ink = dark ? RGB(238, 244, 255) : RGB(11, 22, 44);
-            // The translucent Studio edge composited over the command surface.
-            const COLORREF border = dark ? RGB(29, 44, 73) : RGB(227, 229, 232);
+            const auto colors = studio.editorColors();
+            const COLORREF caption = colorRef(colors.background), ink = colorRef(colors.foreground);
+            const COLORREF border = colorRef(colors.border);
             const auto corners = DWMWCP_ROUND;
             set(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof dark);
             set(hwnd, DWMWA_CAPTION_COLOR, &caption, sizeof caption);
@@ -235,7 +235,10 @@ struct Desktop {
         studio.invalidate();
     }
     void refresh() {
-        if (frameDark != studio.dark) updateFrame();
+        if (frameDark != studio.dark) {
+            updateFrame();
+            saveTheme(themeFile, studio.dark);
+        }
         if (caretRunning && !studio.searchFocused()) stopCaret();
         if (titleDirty != data.dirty()) sessionTitle();
         InvalidateRect(hwnd, nullptr, FALSE);
@@ -897,7 +900,6 @@ struct Desktop {
             return 0;
         case WM_CTLCOLOREDIT: {
             auto dc = reinterpret_cast<HDC>(wp);
-            const auto colorRef = [](uint32_t rgb) { return RGB(rgb >> 16, rgb >> 8, rgb); };
             const auto colors = studio.editorColors();
             const auto background = colorRef(colors.background);
             SetTextColor(dc, colorRef(colors.foreground));
@@ -1083,6 +1085,8 @@ int runStudio(Vector<Text> initial, bool portable, Text& error) {
     if (!portable) {
         const auto local = environmentPath(L"LOCALAPPDATA");
         if (!local.empty()) {
+            d.themeFile = local + "/ParamEx/theme.txt";
+            d.studio.dark = loadDarkTheme(d.themeFile);
             d.recentFile = local + "/ParamEx/recent.json";
             d.studio.recentSessions = loadRecentSessions(d.recentFile);
         }

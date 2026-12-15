@@ -35,7 +35,7 @@ void Studio::Impl::inspect(const Result& res, R r) {
         if (reason.empty()) reason = "Check the measurement columns and the selected bias.";
         const float w = std::min(r.w, 560.f);
         const float x = r.x + (r.w - w) / 2;
-        const R stageNotice = notice({x, r.y + 40, w, r.h / 2 - 10}, reason, errorFill, errorInk, nullptr);
+        const R stageNotice = notice({x, r.y + 40, w, r.h / 2 - 10}, reason, errorFill, rose, nullptr);
         centerText({x, stageNotice.y - 32, w, 24}, "No valid curve", {Tokens::brand, errorInk, true});
         return;
     }
@@ -207,7 +207,7 @@ void Studio::Impl::chart(const Result& res, R r, Plot kind, Str branch) {
         for (size_t j = first; j < std::min(first + pageSize, branches.size()); ++j)
             legend(branchName(branches[j]), spectrum[j % std::size(spectrum)], false, j);
     } else if (transferPlot) {
-        legend(currentLabel, comparisons.empty() ? accent : spectrum[0], false);
+        legend(currentLabel, spectrum[0], false);
         if (kind == Plot::linear && hasOther) legend("g_{m}", green, false);
         if (log && hasOther) legend("|I_{G}|", gray, true);
         if (!log) legend("Fit", red, true);
@@ -294,6 +294,7 @@ void Studio::Impl::chart(const Result& res, R r, Plot kind, Str branch) {
             if (std::isfinite(p.x)) b.samples.push_back(p.x);
         if (!std::ranges::is_sorted(b.samples)) std::ranges::sort(b.samples);
         add(Mark::window, frame, std::isfinite(m->xMin) ? colors[accentBg] : 0, 0, idx);
+        if (chip.contains(pointerX, pointerY)) elevate(chip, Tokens::control);
         box(chip, selectedFill, Tokens::control);
         for (int side = 0; side < 2; ++side) {
             R bound{chip.x + 4 + (side ? lowerW + arrowW : 0), chip.y + 2, side ? upperW : lowerW, chip.h - 4};
@@ -339,6 +340,7 @@ void Studio::Impl::chart(const Result& res, R r, Plot kind, Str branch) {
             }
             R pill{leftEdge, frame.y - 31, w, 20};
             if (pill.contains(pointerX, pointerY)) hovered = k;
+            if (hovered == k || k == 0) elevate(pill, 10);
             plate(pill, hovered == k ? selectedFill : surface, edge, 10);
             add(Mark::dot, {pill.x + 9, pill.y + 10}, colors[spectrum[k]], 3);
             centerText({pill.x + 16, pill.y, w - 18, 20}, name, {11, primary, true});
@@ -385,7 +387,7 @@ void Studio::Impl::chart(const Result& res, R r, Plot kind, Str branch) {
                                : length                        ? spectrum[gate % std::size(spectrum)]
                                : tr.dashed                     ? gray
                                : secondary && other            ? green
-                                                               : accent];
+                                                               : spectrum[0]];
             ink = tone(ink, 0, transferPlot && both && c.branch != branch);
             add(Mark::trace, {}, ink, tr.dots ? 3.f : 2.2f, int(traceCount - 1));
             // A lone valid gate beside breaks has no line segment to paint.

@@ -49,7 +49,7 @@ struct Studio {
     StudioRect editRect;
     Text editValue;
     struct EditorColors {
-        uint32_t background, foreground;
+        uint32_t background, foreground, border;
     };
     EditorColors editorColors() const;
     bool animationsEnabled = false;

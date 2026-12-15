@@ -76,6 +76,14 @@ void saveRecentSessions(const Text& file, const Vector<Text>& paths) {
     if (makeDirectories(parentPath(file), error)) writeBytes(file, bytes, error);
 }
 }
+bool loadDarkTheme(const Text& file) {
+    Text error;
+    return !file.empty() && readBytes(file, error) == "dark";
+}
+void saveTheme(const Text& file, bool dark) {
+    Text error;
+    if (!file.empty() && makeDirectories(parentPath(file), error)) writeBytes(file, dark ? "dark" : "light", error);
+}
 Vector<Text> loadRecentSessions(const Text& file) {
     Text error;
     auto bytes = readBytes(file, error);

@@ -57,6 +57,12 @@ void render_previews(const std::filesystem::path& dir) {
     view.dark = false;
     view.message.clear();
     matrix("welcome");
+    view.key(w, 9, false);
+    matrix("welcome-focus");
+    view.cancel();
+    view.dragHover = true;
+    matrix("welcome-drop", 1024, 680);
+    view.dragHover = false;
     view.invalidate();
     press(view, w, open);
     pair("open");
@@ -83,7 +89,14 @@ void render_previews(const std::filesystem::path& dir) {
     for (auto i : {5u, 6u, 7u}) press(view, w, check, i);
     press(view, w, compare);
     matrix("compact-transfer", 1024, 680);
+    CHECK(view.layout.inspector.w == 0 && view.layout.stage.w == 780 && view.layout.drawer.h > 34);
+    press(view, w, toggleInspector);
+    matrix("compact-inspector", 1024, 680);
+    CHECK(view.layout.inspector.w == 268 && view.layout.stage.w == 780);
+    press(view, w, toggleInspector);
     matrix("transfer");
+    const auto activeHandle = view.handle("VT", false);
+    matrix("fit-handle", 1280, 800, activeHandle.x + 6, activeHandle.y + 20);
     for (bool tlmOnly : {false, true}) {
         auto mixed = w;
         if (tlmOnly) {
@@ -161,6 +174,7 @@ void render_previews(const std::filesystem::path& dir) {
     view.sessionName = "• Lot 07.paramex";
     view.savePrompt = true;
     render("compact-save-prompt", 1024, 680, 96);
+    matrix("save-prompt");
     view.savePrompt = false;
     view.sessionName = "Lot 07.paramex";
     render("compact-transfer-hidpi", 1024, 680, 192);
@@ -169,6 +183,7 @@ void render_previews(const std::filesystem::path& dir) {
     render("wide-transfer-hidpi", 1920, 1080, 192);
     press(view, w, exports);
     pair("export");
+    matrix("export");
     view.cancel();
     press(view, w, branch, 1);
     pair("backward");
@@ -180,6 +195,7 @@ void render_previews(const std::filesystem::path& dir) {
     view.invalidate();
     view.key(w, 'J', false);
     pair("review");
+    matrix("fit-review");
     view.key(w, 'J', false);
     pair("warning");
     matrix("warning");
