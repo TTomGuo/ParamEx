@@ -710,13 +710,17 @@ struct TaggedSweeps {
     size_t width = 0;
     bool independentHeader = false;
 
-    Text nextName() const {
+    // Reserve generated names too. A real title can itself end in " [2]".
+    std::map<Text, size_t> nextSuffix;
+    Text nextName() {
         auto it = setup.meta.find("SetupTitle");
         const Text title = it != setup.meta.end() ? it->second : "Sweep "+std::to_string(sweeps.size()+1);
-        Text name = title;
-        for (size_t n = 2; std::ranges::any_of(sweeps, [&](const auto& sweep) { return sweep.name == name; }); ++n)
-            name = title+" ["+std::to_string(n)+"]";
-        return name;
+        auto [entry, fresh] = nextSuffix.try_emplace(title, 2);
+        if (fresh) return title;
+        for (;;) {
+            Text name = title+" ["+std::to_string(entry->second++)+"]";
+            if (nextSuffix.try_emplace(name, 2).second) return name;
+        }
     }
 
     Sweep& openBlock() {

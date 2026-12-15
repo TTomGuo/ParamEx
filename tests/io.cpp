@@ -153,6 +153,12 @@ void test_io() {
         auto runs = readMeasurement("packed.csv","SetupTitle,First\nWidth,.01,mm\n"+head+point+middle+
             "DataValue,1,400\nSetupTitle,First\nWidth,.01,mm\n"+head+"DataValue,1,400\n",error);
         CHECK(error.empty() && runs.size()==3 && runs[0].name=="First" && runs[1].name=="First [2]" && runs[2].name=="First [3]");
+        const auto collisions = readMeasurement("repeated.csv",
+            "SetupTitle,A [2]\nDataName,VG,ID\nDataValue,1,1\n"
+            "SetupTitle,A\nDataName,VG,ID\nDataValue,2,2\nDataName,VG,ID\nDataValue,3,3\n"
+            "SetupTitle,A [3]\nDataName,VG,ID\nDataValue,4,4\n", error);
+        CHECK(error.empty() && collisions.size() == 4 && collisions[0].name == "A [2]" &&
+              collisions[1].name == "A" && collisions[2].name == "A [3]" && collisions[3].name == "A [3] [2]");
         CHECK(*runs[0].get(Role::ID)==Vector<double>{4e-12} && runs[0].meta.at("W_um")=="10" &&
               !runs[1].diagnostics.empty() && runs[1].columns.empty() && runs[2].get(Role::ID)->front()==4e-10);
     }

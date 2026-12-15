@@ -2,6 +2,7 @@
 #include "core/types.h"
 #include "win32.h"
 #include <filesystem>
+#include <set>
 #include <string_view>
 namespace px {
 Text environmentPath(const wchar_t* name);
@@ -17,6 +18,14 @@ Text parentPath(const Text& path);
 Text fileName(const Text& path);
 Text relativePath(const Text& path,const Text& base,Text& error,bool preserveCase=false);
 bool samePath(const Text& a,const Text& b,Text& error);
+class PathSet {
+    struct Less {
+        bool operator()(const std::filesystem::path&, const std::filesystem::path&) const;
+    };
+    std::set<std::filesystem::path, Less> paths;
+public:
+    bool insert(const Text& path, Text& error);
+};
 std::filesystem::file_status fileStatus(const Text& path,Text& error);
 inline bool exists(const Text& path,Text& error) { return std::filesystem::exists(fileStatus(path,error)); }
 Vector<Text> listFiles(const Text& directory,Text& error,bool recursive=false,const Text& exclude={});

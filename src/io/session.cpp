@@ -2,6 +2,7 @@
 #include "core/numeric.h"
 #include "core/utf.h"
 #include <cmath>
+#include <set>
 #include <span>
 
 namespace px {
@@ -24,11 +25,11 @@ bool validate(const Override& r, Text& error) {
     return true;
 }
 template<class T> bool checkNames(const Vector<T>& siblings,Text& error) {
-    for (size_t i=0; i<siblings.size(); ++i) {
-        const auto& name=siblings[i].name;
-        if (name.find_first_not_of(" \r\n\t")==name.npos) { error = "Missing or empty session field name"; return false; }
-        for (size_t j=0; j<i; ++j) if (siblings[j].name==name)
-            { error = "Duplicate session name within parent: "+name; return false; }
+    std::set<View> seen;
+    for (const auto& item : siblings) {
+        const auto& name = item.name;
+        if (trimWhitespace(name).empty()) { error = "Missing or empty session field name"; return false; }
+        if (!seen.insert(name).second) { error = "Duplicate session name within parent: "+name; return false; }
     }
     return true;
 }

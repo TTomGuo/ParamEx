@@ -137,6 +137,13 @@ bool samePath(const Text& a, const Text& b, Text& error) {
     auto left = nativePath(a, error), right = nativePath(b, error);
     return error.empty() && equalPath(left, right);
 }
+bool PathSet::Less::operator()(const fs::path& a, const fs::path& b) const {
+    return CompareStringOrdinal(a.c_str(), -1, b.c_str(), -1, TRUE) == CSTR_LESS_THAN;
+}
+bool PathSet::insert(const Text& path, Text& error) {
+    auto key = nativePath(path, error);
+    return error.empty() && paths.insert(std::move(key)).second;
+}
 Text relativePath(const Text& path, const Text& base, Text& error, bool preserveCase) {
     auto target = resolve(nativePath(path, error), error);
     auto from = resolve(nativePath(base, error), error);

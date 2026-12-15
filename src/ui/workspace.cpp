@@ -327,16 +327,16 @@ bool Workspace::load(std::span<const Text> paths, Text& error, const Text& exclu
         if (base.empty()) base = parentPath(absolutePath(paths.front(), error));
         if (!error.empty()) return false;
         auto& c = firstCohort(session);
-        Vector<Text> seen;
+        PathSet seen;
+        Vector<Text> existing;
         for (auto& co : session.cohorts)
             for (auto& sub : co.substrates)
                 for (auto& d : sub.devices)
-                    for (auto& file : d.files) seen.push_back(joinPath(base, file.path, error));
-        const size_t existing = seen.size();
+                    for (auto& file : d.files)
+                        seen.insert(existing.emplace_back(joinPath(base, file.path, error)), error);
         std::map<std::pair<Text,Text>,Vector<Text>> candidates;
         auto add = [&](const Text& path, Text problem = {}) {
-            if (std::any_of(seen.begin(), seen.end(), [&](auto& old) { return samePath(old, path, error); })) return;
-            seen.push_back(path);
+            if (!seen.insert(path, error)) return;
             auto& files = candidates[{parentPath(path),companionBase(stem(path))}];
             auto& ref = files.emplace_back(relativePath(path,base,error,/*preserveCase=*/true));
             fresh.emplace(ref,Import{readInput({},path,std::move(problem))});
@@ -370,7 +370,7 @@ bool Workspace::load(std::span<const Text> paths, Text& error, const Text& exclu
                 if (stem(files[1]) == key.second) std::swap(files[0],files[1]);
                 if (stem(files[0]) == key.second && stem(files[1]) != key.second &&
                     onlyFamily(files[0],"Transfer") && onlyFamily(files[1],"Output") &&
-                    std::none_of(seen.begin(),seen.begin()+existing,[&](const Text& p){
+                    std::ranges::none_of(existing,[&](const Text& p){
                         return companionBase(stem(p)) == key.second && samePath(parentPath(p),key.first,error);
                     })) {
                     auto& d = addDevice(c,fresh.at(files[0]).input.path,base,error);
