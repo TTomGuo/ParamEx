@@ -1,0 +1,406 @@
+#pragma once
+#include "studio.h"
+#include "workspace.h"
+#include "platform/paint.h"
+#include "platform/dwrite_measurer.h"
+#include <algorithm>
+#include <cmath>
+#include <optional>
+#include <ranges>
+
+namespace px {
+namespace ui {
+using R = StudioRect;
+inline R centeredLine(R box, const MeasuredText& line) {
+    box.y += (box.h - line.height) / 2;
+    box.h = line.height;
+    return box;
+}
+struct BoxOffset {
+    short x, y, w, h;
+};
+R itemRect(const R&, BoxOffset, bool right = false);
+R insetRect(const R&, BoxOffset margins);
+using Str = std::string_view;
+using Color = uint32_t;
+struct Tokens {
+    static constexpr float caption = 11, small = 11, body = 12, title = 13, brand = 14;
+    static constexpr float pill = 4, control = 6, card = 6;
+    static constexpr float commandH = 44, railW = 244, collapsedRailW = 52, inspectorW = 268;
+    static constexpr float captionButtonW = 46, captionW = 3 * captionButtonW;
+    static constexpr float inspectorPad = 14, splitHalf = 5;
+    static constexpr float pad = 12, gap = 4, controlH = 28, rowH = 32, headerH = 34;
+};
+enum Ink : uint8_t {
+    bg,
+    raised,
+    edge,
+    grid,
+    primary,
+    muted,
+    accent,
+    accentBg,
+    red,
+    violet,
+    surface,
+    white,
+    deep,
+    shade,
+    gray,
+    green,
+    mat,
+    selectedFill,
+    okFill,
+    okInk,
+    warnFill,
+    warnInk,
+    errorFill,
+    errorInk,
+    divider,
+    railBg,
+    reticle,
+    railEdge,
+    actionFill,
+    actionHover,
+    actionPressed,
+    actionInk,
+    scrim,
+    dropWash,
+    shadow,
+    seriesOne, amber, seriesFive, seriesSix,
+    selection, brandBg, checkInk,
+    inkCount
+};
+inline constexpr Ink seriesInk[]{seriesOne, green, violet, amber, seriesFive, seriesSix};
+enum class Plot { threshold, log, length, contact, output, input, linear };
+enum class FitRegion { main, subthreshold, none };
+constexpr FitRegion fitRegion(Str metric) {
+    return metric == "SS" || metric == "Ion/Ioff" ? FitRegion::subthreshold : FitRegion::main;
+}
+enum class Act {
+    none,
+    toggleRail, toggleInspector, toggleTable, search, clearSearch, filter, compare, check, legend,
+    kpi, resetAll,
+    theme,
+    zoom,
+    open,
+    loadFiles,
+    loadFolder,
+    openRecent,
+    removeRecent,
+    save,
+    workspace,
+    ivView,
+    guide,
+    guideTab,
+    copy,
+    exclude,
+    checkUpdate,
+    restartUpdate,
+    exports,
+    sweep,
+    device,
+    member,
+    row,
+    group,
+    fold,
+    branch,
+    gate,
+    gateStep,
+    reset,
+    resetLengths,
+    edit,
+    apply,
+    applyLotCi,
+    regime,
+    source,
+    addLayer,
+    removeLayer,
+    choice,
+    confirm,
+    remove,
+    bound
+};
+enum class Field { none, width, length, ci, layerLabel, epsilon, thickness, lower, upper, gateValue, fallback };
+enum class Chevron { none, right, down };
+struct ButtonStyle {
+    float size = Tokens::body;
+    Chevron chevron = Chevron::none;
+    bool active = false, expanded = false;
+};
+enum class Mark {
+    fill,
+    stroke,
+    highlight,
+    focus,
+    line,
+    dot,
+    text,
+    verticalText,
+    clip,
+    endClip,
+    window,
+    trace,
+    fit,
+    fitDot,
+    pin,
+    fitText,
+    boundText,
+    equation,
+    pane, search, caret, tft,
+    theme,
+    zoom,
+    folder,
+    downChevron,
+    rightChevron,
+    close
+};
+struct Item {
+    Mark mark;
+    R r;
+    Color color;
+    float size;
+    int flags;
+    Text text;
+    bool live = false, inspectorBound = false;
+    Str metric; // Static metric key for retained numeric readouts during a fit drag.
+};
+struct Target {
+    R r;
+    Act act;
+    size_t index;
+    size_t series = 0;
+    float valueInset = 0; // Parameter cells remain clickable across their full width.
+    float suffix = 0;
+    // Hover may retint only [buttonStart, buttonEnd).
+    size_t buttonStart = 0, buttonEnd = 0;
+    bool expanded = false;
+    R editorRect() const;
+};
+struct Band {
+    R frame;
+    double left, right, lo, hi;
+    Text metric, branch;
+    double slope = missing, intercept = missing, yLo = 0, yHi = 1, scale = 1;
+    double value = missing;
+    bool absX = false;
+    Vector<double> samples;
+    float screenX(double rawX) const;
+    void pan(double startLeft, double startRight, double fraction);
+};
+struct Trace {
+    Vector<Point> points;
+    bool dots = false, dashed = false;
+};
+struct PlotArea {
+    R frame;
+    Plot kind;
+    size_t trace, curve;
+    R manualWindow;
+    Act resetAct = Act::none;
+    size_t resetIndex = 0;
+};
+struct DeviceRow {
+    size_t first, end;
+};
+struct TreeRow {
+    Act act;
+    size_t row;
+    size_t output = Str::npos;
+};
+struct Range {
+    double lo = missing, hi = missing;
+    void add(double v);
+    void finish();
+    double f(double v) const { return (v - lo) / (hi - lo); }
+};
+Text fmt(double v, int precision = 4, bool zeros = false, int* exponent = nullptr);
+Text quality(double);
+Text superscript(int);
+Text branchName(Str);
+Text pairName(size_t branchIndex);
+Text boundValue(double);
+Text middle(DirectWriteMeasurer&, Str, float width, float size, bool bold);
+Text diagnosticText(Str);
+Str metricName(Str key);
+Str metricUnit(Str key);
+const Metric* findMetric(const Result& r, Str key, Str branch);
+// A key can occur on multiple branches. Keep every match in acquisition order.
+inline auto curvesFor(const Result& result, Str key) {
+    return result.analysis.curves | std::views::filter([key](const Curve& c) { return c.key == key; });
+}
+bool sameDevice(const Result& a, const Result& b);
+bool canCompare(const Result& active, const Result& candidate);
+enum class State { ok, warn, error, geometry, manual, excluded };
+State status(const Result&, Str branch = {});
+} // namespace ui
+struct Studio::Impl {
+    using R = StudioRect;
+    using Str = std::string_view;
+    Studio& s;
+    explicit Impl(Studio& studio) : s(studio) {}
+    float width = 1280, height = 800;
+    bool dirty = true;
+    int railScroll = 0, tableScroll = 0;
+    size_t gate = 0, branchIndex = 0;
+    bool railClosed = false, inspectorClosed = false, tableClosed = false, searching = false, comparing = false;
+    size_t filter = 0;
+    ui::FitRegion highlight = ui::FitRegion::none;
+    Text query;
+    Vector<size_t> compared;
+    Vector<const Result*> overlay;
+    void floating(R, float radius = 12);
+    bool stackOpen = false, both = false, sweep = false;
+    bool inspectorBound = false;
+    size_t boundIndex = 0, editLayer = 0, inheritedRows = 0;
+    float pointerX = -1, pointerY = -1;
+    bool pressed = false;
+    R guideBox{}, promptBox{};
+    struct Tween {
+        float value = 0, from = 0, to = 0;
+        double startMs = 0;
+    };
+    struct Pill {
+        Tween offset{-1}, width{-1};
+    } workspacePill, viewPill, branchPill, filterPill, sweepPill, guidePill;
+    double frameMs = 0;
+    bool moving = false;
+    Tween guideSlide, railFold, inspectorFold, tableFold, stackReveal, popover;
+    Tween themeBlend{-1}, selectionPill{-1}, stageReveal{-1}, guideOffset, guideFade{-1};
+    int selectionScroll = 0;
+    size_t previousPage = 0;
+    float previousOffset = 0;
+    float animate(Tween&, float target, float durationMs);
+    void fadeItems(size_t first, float opacity);
+    void beginSegments(Pill&, float origin);
+    Pill* track = nullptr;
+    size_t pillItem = 0;
+    int wheelRemainder = 0;
+    int* wheelTarget = nullptr;
+    int nearestHandle(float x, float y, bool& high) const;
+    float guideScroll = 0, guideScrollMax = 0;
+    ui::Act menu = ui::Act::none;
+    ui::Field field = ui::Field::none;
+    int dragging = -1;
+    static constexpr float splitOrigin = 120;
+    static constexpr float defaultSplit = .70f;
+    float split = defaultSplit, splitOffset = 0;
+    bool splitting = false;
+    int zoom = -1;
+    float dragStartX = 0;
+    double dragStartLeft = missing, dragStartRight = missing;
+    bool upper = false, wholeRange = false, scrubbing = false, dragMoved = false;
+    bool manipulating() const { return dragging >= 0 || splitting || scrubbing; }
+    Override draft;
+    Metric preview;
+    Text previewLabel;
+    Metric previewDerived;
+    size_t lastSelected = Str::npos;
+    size_t lastFetRow = Str::npos, lastTlmRow = Str::npos;
+    int lastTableRow = -1;
+    Vector<size_t> folded;
+    // Build replaces the retained command stream and matching hit targets together.
+    // Trace and band indices survive replay, never a rebuild. The readout appends
+    // a transient tail which paint discards before the next pointer event.
+    Vector<ui::Item> items;
+    Vector<ui::Target> targets;
+    Vector<ui::Trace> traces;
+    Vector<ui::PlotArea> plots;
+    Vector<ui::Band> bands;
+    size_t traceCount = 0, bandCount = 0;
+    Vector<ui::DeviceRow> fets, tlmGroups;
+    std::span<const ui::DeviceRow> devices;
+    bool showSwitcher() const { return !fets.empty() && !tlmGroups.empty(); }
+    Vector<ui::TreeRow> tree;
+    Vector<Str> branches;
+    // Both rows follow Ink order. A zero high byte means opaque RGB in Painter.
+    static const ui::Color themeColors[2][ui::inkCount];
+    ui::Color blended[ui::inkCount];
+    void updatePalette();
+    const ui::Color* colors = themeColors[0];
+    DirectWriteMeasurer measure;
+    R scrub{}, menuBox{};
+    struct NoticeScroll {
+        R box{};
+        int offset = 0, max = 0;
+    } railNotice;
+    R notice(R area, Str text, ui::Ink fill, ui::Ink ink, NoticeScroll* scroll = nullptr);
+    size_t activeDevice = 0;
+    int railCapacity = 0, tableCapacity = 0;
+    void geometry(const Workspace&);
+    void build(Workspace&);
+    void lists(Workspace&);
+    void rail(Workspace&);
+    void header(Workspace&);
+    void drawCaption(Painter&) const;
+    void welcome();
+    void welcomeTools();
+    void dropOverlay();
+    void selectGuidePage(size_t page);
+    void guide();
+    void guideBody(R body, size_t page, bool outgoing);
+    void savePrompt();
+    void drawEquation(Painter&, const ui::Item&);
+    R guideClose() const { return ui::itemRect(guideBox, {28, 14, 28, 28}, true); }
+    void selectDevice(Workspace&, size_t);
+    void selectTarget(Workspace&, ui::Act, size_t row, size_t series);
+    void enterTab(bool tlm, size_t row);
+    void setTab(Workspace&, bool toTlm);
+    StudioAction dataAction(Workspace&, const ui::Target&);
+    bool commitData(Workspace&, Str, Text&);
+    void inspector(Workspace&);
+    R inspectorInput(ui::Target, Str unit, bool enabled);
+    void inspectorFits(Workspace&, float y);
+    void drawer(const Workspace&);
+    void readout(const Result&);
+    void stage(Workspace&);
+    void inspect(const Result&, R);
+    void chart(const Result&, R, ui::Plot kind, Str branch);
+    void dropdown();
+    Text svg(Text& error) const;
+    size_t fitPath(int index, Point (&path)[3]) const;
+    void drawTheme(Painter&, const ui::Item&);
+    void drawFitWindow(Painter&, const ui::Item&);
+    void drawFit(Painter&, const ui::Item&);
+    uint64_t revision = 0;
+    enum class Layer { all, background, live };
+    void present(Painter&, Layer = Layer::all);
+    std::optional<Point> thresholdIntercept(int bandIndex) const;
+    void select(size_t row);
+    void scrollSelection();
+    void touch() {
+        dirty = true;
+    }
+    void change();
+    ui::Item& add(ui::Mark, R, ui::Color = 0, float size = 0, int flags = 0);
+    void add(ui::Mark mark, R r, ui::Color c, float size, int flags, Str value) {
+        add(mark, r, c, size, flags).text = value;
+    }
+    void plate(R, ui::Ink fill, ui::Ink outline, float radius);
+    void box(R, ui::Ink, float radius = 0);
+    void border(R, ui::Ink, float radius = 0);
+    void line(float x, float y, float ex, float ey, ui::Ink, float thickness = 1);
+    struct LabelStyle {
+        float size;
+        ui::Ink color;
+        bool bold;
+        uint8_t alignment;
+        LabelStyle(float sizeDip, ui::Ink ink = ui::primary, bool strong = false, int align = 0)
+            : size(sizeDip), color(ink), bold(strong), alignment(static_cast<uint8_t>(align)) {}
+    };
+    void label(R, Str, LabelStyle);
+    float centerText(R, Str, LabelStyle); // Returns the baseline for adjacent text.
+    void baselineText(R, float baselineY, Str, LabelStyle);
+    void hit(R, ui::Act, size_t index = 0);
+    float badge(R, ui::State, Str title = {}, bool right = false);
+    void button(R, Str, ui::Act, ui::ButtonStyle = {}, size_t index = 0);
+    void tintButton(const ui::Target&, bool over);
+    void compactButton(R r, Str title, ui::Act act, size_t index = 0,
+                       ui::Chevron chevron = ui::Chevron::none, bool expanded = false) {
+        button(r, title, act, {ui::Tokens::small, chevron, false, expanded}, index);
+    }
+    void segment(R, Str, ui::Act, size_t index, bool active);
+    void setField(ui::Field, R, Text value);
+    StudioAction activate(Workspace&, const ui::Target&);
+};
+} // namespace px

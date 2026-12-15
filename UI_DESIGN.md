@@ -1,0 +1,99 @@
+# ParamEx 2.4.0 Studio design
+
+This specification governs `src/ui/`, `src/platform/`, and `resources/`. The portable engine (`src/core`, `src/io`, `src/physics`) also serves the headless CLI (`--extract`). Studio ships as a single executable and uses Windows inbox graphics libraries.
+
+## Studio Layout
+
+The minimum client size is 1024 × 680 device-independent pixels (DIP). A populated window has four zones. A command header spans the navigator, analytical stage and inspector. The stage includes Lot Summary below the plots. Theme, plot focus and pane geometry belong to the current window.
+
+### Light and dark themes
+
+Studio starts in Daylight Lab. Press **T** or click the moon or sun to switch to Observatory Dark. The launchpad keeps its dark brand panel in both themes.
+
+| Role | Daylight Lab | Observatory Dark |
+| --- | --- | --- |
+| Canvas / navigator | #F6F9FC / #ECF2F7 | #000B24 / #00081A |
+| Plot surface / raised controls | #FFFFFF / #F2F6FA | #051333 / #0A1B42 |
+| Primary / muted text | #000F30 / #425574 | #F2F7FA / #CDDEE5 |
+| Active signal and handles | #003CFF | #5288FF |
+| Filled action on hover | #0023A4 | #B0CBFF |
+| Filled action text | #FFFFFF | #000F30 |
+| Accepted | #144F47 | #9BE5D4 |
+| Warning | #805B0D | #F8E7B9 |
+| Rejection and fit lines | #A51E56 | #F47DA9 |
+
+State labels, dashed fits, a ring at turn-on and a strike through excluded names supplement color. Comparison traces and Output sweeps share six series colors. Dual draws the paired Transfer branch in the same color at 36% opacity.
+
+DirectWrite uses Segoe UI with tabular figures. Titles are 13 DIP, body text 12 DIP and labels 11 DIP. Emphasis uses Semibold below 18 DIP and Bold at larger sizes. The Technical Guide renders Computer Modern equations from outlines.
+
+### Motion
+
+Theme changes and side panels animate over 220 ms. Windows animation preferences also apply to selection highlights, menus and the guide, including over Remote Desktop. The animation timer runs only during transitions. Dragging and sample readouts respond immediately.
+
+## Launchpad
+
+The brand panel occupies 38% of the window, clamped to 300–420 DIP. It contains the TFT mark, product title, release number and keyboard shortcuts. A named session with no records retains its window title and Save menu. The inspector and Lot Summary disappear and the calculator closes.
+
+The right panel centers the dashed drop card, recent sessions and any status notice as a group. **Open files…** and **Open folder…** launch their pickers immediately. Clicking the rest of the card opens the two-choice menu. Up to five recent sessions appear in 42 DIP rows with separate filename and folder columns. The hover × removes only the recent entry. Studio prunes stale paths, displays a notice under the list and keeps portable-mode recents in memory.
+
+Dropping measurements appends them. Dropping a session requests replacement. A full-client wash and inset outline indicate an active drop over a populated workspace. The save prompt blocks drops.
+
+## Command header
+
+The 44 DIP command header integrates the Windows title bar. On Windows 11 the frame follows the theme and requests rounded corners. Drag an empty area to move the window, double-click to maximize or restore, or right-click for the system menu. The same gestures work across the top of the launchpad. Three 46 DIP caption buttons sit at the right edge in both views.
+
+The header holds the navigator toggle, brand, session and selected device or group. Names shorten in the middle as space narrows. The session area opens Save and Save As. A bullet marks unsaved changes in the session name and window title.
+
+FET offers Transfer and Output. Transfer uses **Forward**, **Backward** and **Dual**. Output selects a gate bias. When space is tight, the sweep selector uses **Fwd**, **Bwd** and **Dual** to leave room for the breadcrumb and the cycle selector. TLM groups show the active bias beside the gate slider. Compare (**C**), theme, guide, the inspector toggle and Export sit on the right with 8 DIP gaps. Export ends 12 DIP before the caption divider. **Export → Session (.paramex)** writes a replayable snapshot.
+
+## Device navigator
+
+The 244 DIP navigator collapses to 52 DIP with **[**. Press **Ctrl+F** or **Ctrl+K** to dismiss popovers, reopen the navigator and focus **Filter FETs…** or **Filter TLM…**. The caret stays visible while typing and follows the Windows blink setting when idle. Only mixed lots show **FET · N** and **TLM · M** above search. Each count covers the whole lot. Switching clears search and status filters and restores the selected sweep or array. Single-family lots put search at the top. The **All · Auto · Manual · Flagged** filters sit below search. Their widths follow the labels with equal horizontal padding. **Open Lot** stays at the bottom.
+
+- FET and TLM rows share a 50 DIP pitch and 10 DIP side insets. The active row has a filled background. Compare exposes checkboxes for compatible traces, up to six including the active device.
+- Expand a group to inspect members. Right-click for source identity, location, inclusion and removal. Removing a record leaves its file intact.
+- Long notices above Open Lot scroll independently of the device list. A rejected source without curves shows a reason in the stage.
+
+## Inspector and gate capacitance
+
+The 268 DIP inspector toggles with **]**. Device Geometry uses labeled fields with a native editor. Enter or Tab commits a valid value, Escape cancels and an invalid explicit commit retains focus. Clicking outside commits valid text or discards an invalid draft.
+
+**Apply W/L → All** applies dimensions across the current cohort. **Cₒₓ → All** applies normalization independently. Individual edits remain local. The Transfer **Regime** menu offers Auto, Sat and Lin. The **Cₒₓ calculator** supports up to four dielectric layers with optional labels, relative permittivity and thickness in nm. Complete layers combine in series. Blank rows have no effect and partial layers cannot supply capacitance. TLM exposes gate voltage or individual length, width, capacitance and fallback drain bias.
+
+Numeric fields keep the value on the left and pin the muted unit 9 DIP from the right edge. Unset values, Ohmic and dimensionless εᵣ have no suffix. Clicking anywhere in a field focuses the whole box. The native editor covers only the number, keeping the unit and any layer prefix visible.
+
+The inspector pairs equal-width fit bounds across a 22 DIP gutter. Each bound has its own fixed V suffix. **Reset to Auto** clears the displayed fit windows together. **Reset** on a plot clears only that window.
+
+## Measurement stage
+
+The 68 DIP readout strip appears for Transfer, Output and fitted TLM groups with curves. Vertical rules separate the values. Each metric shows its available quality or review information above a value and unit on a shared baseline. A dash indicates a missing value.
+
+| Analysis | Selection | Plots |
+| --- | --- | --- |
+| Transfer | Forward, Backward, Dual and the active pair | Threshold and mobility alongside subthreshold swing and leakage |
+| Output | Gate button, legend or table row | Drain sweeps and the active high-field tangent |
+| TLM | Selected gate or sweep, slider and group members | Length regression, gate-bias sweep or a raw source |
+
+The threshold dot and turn-on ring carry voltage tags. **F** or **Z** focuses the Transfer plot under the pointer, defaulting to the first plot. Use the same key or **Esc** to return. In a TLM group, the corner control switches between length and gate-bias plots.
+
+Hover snaps to the nearest measured sample in screen space. Drag a handle to change one endpoint or move the shaded band to pan. Release commits and Escape discards the draft. Click a bound for exact entry. Double-click inside a manual window to restore Auto.
+
+The divider above Lot Summary has a 32 × 3 DIP grip. Dragging sets the plot share to 32–74%, subject to minimum pane heights. Double-click restores the 70% default.
+
+### Lot Summary
+
+The 34 DIP title bar toggles the table and provides **Copy TSV**. A 31 DIP column header and 34 DIP Overall footer stay pinned around scrolling 32 DIP rows. **X** toggles exclusion for the selected device. Exclusion removes its contribution to aggregate statistics and TLM fits. **Ctrl+C** copies all rows and statistics at full precision in display units.
+
+Columns share a 12 DIP gap across headers, values and statistics. Overall places means, spreads and available sample counts on a single baseline. A parenthesized count identifies a partial population. Narrow columns omit the spread first. Signed voltages and reliability use SD, mobility and swing use CoV, and the on/off ratio uses multiplicative GSD.
+
+## Technical Guide and confirmation
+
+**F1** or **?** opens the Technical Guide to the current analysis in a right-hand Side Peek panel up to 680 DIP wide. It slides in below the command header over 240 ms without dimming the plots. Page changes cross-fade over 140 ms. Wheel scrolling reaches its target in 140 ms. A 56 DIP header holds the title, version and close button. Beneath it, a single segmented control selects Transfer, Output, TLM or Shortcuts. Press **1–4** to jump to a page or **←** and **→** to cycle. **Esc**, **F1**, the close button or a click outside dismisses the guide.
+
+The reading column has 28 DIP side margins. Measurement pages start with a two-column table of inputs and rules. Each formula group has a short explanation and a full-width equation band. Shortcuts groups keycaps by task, followed by summary statistics and supported files. A fixed 48 DIP footer keeps update actions available while scrolling.
+
+The save confirmation sits above all other controls. Save continues after success. Discard proceeds without saving. Cancel, Escape and the backdrop preserve the current session.
+
+## Visual verification
+
+Run `build/build-cpp.ps1 -RenderPreviews obj/previews` to exercise the WIC renderer at 96, 144 and 192 DPI. The README uses `preview-qa-light-crosshair-96.png`, `preview-qa-dark-transfer-144.png` and `preview-qa-light-tlm-96.png`. The suite also covers the launchpad, guide pages, plot focus, minimum split, live fit, snapped samples, exclusions, dielectric layers, warnings and corrupt inputs.
