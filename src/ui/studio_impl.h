@@ -147,7 +147,7 @@ struct Target {
     R editorRect() const;
 };
 struct Band {
-    R frame;
+    R frame, chip;
     double left, right, lo, hi;
     Text metric, branch;
     double slope = missing, intercept = missing, yLo = 0, yHi = 1, scale = 1;
@@ -267,6 +267,12 @@ struct Studio::Impl {
     int wheelRemainder = 0;
     int* wheelTarget = nullptr;
     int nearestHandle(float x, float y, bool& high) const;
+    struct FitHit {
+        int index = -1;
+        bool upper = false, whole = false;
+    };
+    FitHit fitAt(float x, float y) const;
+    const ui::Target* targetAt(float x, float y) const;
     float guideScroll = 0, guideScrollMax = 0;
     ui::Act menu = ui::Act::none;
     ui::Field field = ui::Field::none;

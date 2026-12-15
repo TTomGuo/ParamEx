@@ -139,6 +139,9 @@ struct Desktop {
     int hitTest(LPARAM lp) const {
         POINT pt{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
         ScreenToClient(hwnd, &pt);
+        return clientHit(pt);
+    }
+    int clientHit(POINT pt) const {
         if (!IsZoomed(hwnd)) {
             RECT client{};
             GetClientRect(hwnd, &client);
@@ -156,6 +159,35 @@ struct Desktop {
         case CaptionButton::close: return HTCLOSE;
         default: return studio.isCaptionDrag(x, y) ? HTCAPTION : HTCLIENT;
         }
+    }
+    static void setCursor(Cursor cursor) {
+        static const HCURSOR cursors[]{
+            LoadCursorW(nullptr, IDC_ARROW), LoadCursorW(nullptr, IDC_IBEAM),
+            LoadCursorW(nullptr, IDC_SIZEWE), LoadCursorW(nullptr, IDC_SIZENS), LoadCursorW(nullptr, IDC_HAND)
+        };
+        SetCursor(cursors[size_t(cursor)]);
+    }
+    void refreshCursor() const {
+        // A new frame can move targets under a stationary pointer. Leave other
+        // windows, system resize loops and OLE drag feedback alone.
+        POINT p{};
+        if (studio.dragHover || !IsWindowEnabled(hwnd) || !GetCursorPos(&p)) return;
+        if (const HWND capture = GetCapture()) {
+            if (capture != hwnd || !pressed) return;
+        } else {
+            const HWND under = WindowFromPoint(p);
+            if (editor && under == editor) return setCursor(Cursor::ibeam);
+            if (under != hwnd) return;
+        }
+        if (!ScreenToClient(hwnd, &p)) return;
+        if (!pressed) {
+            const int hit = clientHit(p);
+            if (hit != HTCLIENT) {
+                DefWindowProcW(hwnd, WM_SETCURSOR, reinterpret_cast<WPARAM>(hwnd), MAKELPARAM(hit, WM_MOUSEMOVE));
+                return;
+            }
+        }
+        setCursor(studio.cursorAt(dip(p.x), dip(p.y)));
     }
     static CaptionButton captionButton(WPARAM hit) {
         return hit == HTMINBUTTON ? CaptionButton::minimize : hit == HTMAXBUTTON ? CaptionButton::maximize :
@@ -423,6 +455,7 @@ struct Desktop {
         }
         animationTimer(studio.animating() && !IsIconic(hwnd));
         if (editor) placeEditor();
+        refreshCursor();
     }
     void start(Action action, Vector<Text> paths, Action afterSave = Action::none, Workspace next = {}) {
         auto task = std::make_unique<Job>();
@@ -770,6 +803,7 @@ struct Desktop {
         pressed = !studio.savePrompt;
         if (pressed) SetCapture(hwnd);
         const auto a = studio.down(data, x, y, doubleClick);
+        if (pressed) setCursor(studio.cursorAt(x, y));
         if (a != Action::none) {
             if (pressed) {
                 pressed = false;
@@ -926,14 +960,16 @@ struct Desktop {
             }
             return 0;
         case WM_SETCURSOR: {
-            POINT p{};
-            if (reinterpret_cast<HWND>(wp) == hwnd && LOWORD(lp) == HTCLIENT &&
-                GetCursorPos(&p) && ScreenToClient(hwnd, &p)) {
-                const LPCWSTR cursors[]{IDC_ARROW, IDC_IBEAM, IDC_SIZEWE, IDC_SIZENS, IDC_HAND};
-                SetCursor(LoadCursorW(nullptr, cursors[size_t(studio.cursorAt(dip(p.x), dip(p.y)))]));
+            if (LOWORD(lp) != HTCLIENT) return DefWindowProcW(hwnd, msg, wp, lp);
+            const HWND target = reinterpret_cast<HWND>(wp);
+            if (editor && target == editor) {
+                setCursor(Cursor::ibeam);
                 return TRUE;
             }
-            break;
+            POINT p{};
+            if (target != hwnd || !GetCursorPos(&p) || !ScreenToClient(hwnd, &p)) break;
+            setCursor(studio.cursorAt(dip(p.x), dip(p.y)));
+            return TRUE;
         }
         case WM_CONTEXTMENU:
             if (editor && reinterpret_cast<HWND>(wp) == editor) break;
@@ -948,7 +984,11 @@ struct Desktop {
         case WM_MOUSEMOVE:
             if (captionPress != CaptionButton::none) {
                 hoverCaption(capturedButton(x, y) == captionPress ? captionPress : CaptionButton::none);
-            } else if (pressed) {
+                return 0;
+            }
+            // Windows does not send WM_SETCURSOR during mouse capture.
+            setCursor(studio.cursorAt(x, y));
+            if (pressed) {
                 if (studio.move(data, x, y)) refresh();
             } else {
                 TRACKMOUSEEVENT tracking{sizeof(tracking), TME_LEAVE, hwnd, 0};
@@ -981,6 +1021,7 @@ struct Desktop {
                 studio.cancel();
                 refresh();
             }
+            if (!lp) refreshCursor();
             return 0;
         case WM_MOUSEWHEEL: {
             if (studio.savePrompt) return 0;
@@ -1096,7 +1137,7 @@ int runStudio(Vector<Text> initial, bool portable, Text& error) {
     wc.style = CS_DBLCLKS;
     wc.lpfnWndProc = procedure;
     wc.hInstance = module;
-    wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    wc.hCursor = nullptr; // The window owns its client cursor, including during capture.
     wc.hIcon = LoadIconW(module, MAKEINTRESOURCEW(101));
     wc.lpszClassName = L"ParamEx.Studio";
     if (!RegisterClassW(&wc)) {

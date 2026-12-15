@@ -989,22 +989,50 @@ int Studio::Impl::nearestHandle(float x, float y, bool& high) const {
     }
     return chosen;
 }
+Studio::Impl::FitHit Studio::Impl::fitAt(float x, float y) const {
+    if (s.readOnly) return {};
+    FitHit hit;
+    hit.index = nearestHandle(x, y, hit.upper);
+    if (hit.index >= 0) return hit;
+    for (size_t i = 0; i < bands.size(); ++i) {
+        const auto& b = bands[i];
+        if (y >= b.frame.y && y <= b.frame.y + b.frame.h && b.left < b.right &&
+            x > b.screenX(b.left) && x < b.screenX(b.right))
+            return {static_cast<int>(i), false, true};
+    }
+    return {};
+}
+const Target* Studio::Impl::targetAt(float x, float y) const {
+    for (const auto& t : targets | std::views::reverse) {
+        if (!t.r.contains(x, y)) continue;
+        if (s.savePrompt != (t.act == Act::confirm)) continue;
+        if (s.savePrompt || menu == Act::none || t.act == Act::choice) return &t;
+        if (menu == Act::exports) return nullptr;
+        if (t.act == Act::open || t.act == Act::save || t.act == Act::exports ||
+            t.act == Act::regime || t.act == Act::search) return &t;
+    }
+    return nullptr;
+}
 Cursor Studio::cursorAt(float x, float y) const {
     const auto& u = *impl;
     if (u.dragging >= 0 || u.scrubbing) return Cursor::sizeWE;
-    if (u.splitting || overSplit(x, y)) return Cursor::sizeNS;
-    if (!savePrompt && !guideOpen && u.menu == Act::none && !u.overInspector(x, y)) {
-        bool high = false;
-        if (u.scrub.contains(x, y) || (!readOnly && u.nearestHandle(x, y, high) >= 0)) return Cursor::sizeWE;
+    if (u.splitting) return Cursor::sizeNS;
+    if (!savePrompt && !guideOpen && u.menu == Act::none) {
+        // Closing panels still cover the underlying hits until they slide away.
+        if ((u.guideSlide.value > 0 && u.guideBox.contains(x, y)) ||
+            (u.inspectorFold.to == 1 && layout.inspector.contains(x, y))) return Cursor::arrow;
+        if (!u.overInspector(x, y)) {
+            if (layout.split.contains(x, y)) return Cursor::sizeNS;
+            if (u.scrub.contains(x, y) || u.fitAt(x, y).index >= 0) return Cursor::sizeWE;
+            for (const auto& b : u.bands)
+                if (b.chip.contains(x, y)) return readOnly ? Cursor::arrow : Cursor::hand;
+        }
     }
     if (guideOpen && !savePrompt && u.guideClose().contains(x, y)) return Cursor::hand;
-    for (const auto& t : u.targets | std::views::reverse) {
-        if (!t.r.contains(x, y)) continue;
-        if (u.menu != Act::none && t.act != Act::choice && t.act != Act::open && t.act != Act::save &&
-            t.act != Act::exports && t.act != Act::regime && t.act != Act::search) continue;
-        switch (t.act) {
+    if (const auto* t = u.targetAt(x, y)) {
+        switch (t->act) {
+        case Act::none: return Cursor::arrow;
         case Act::search: case Act::edit: case Act::bound: return Cursor::ibeam;
-        case Act::device: case Act::member: case Act::row: case Act::group: return Cursor::arrow;
         default: return Cursor::hand;
         }
     }
@@ -1043,10 +1071,7 @@ StudioAction Studio::down(Workspace& w, float x, float y, bool doubleClick) {
         return StudioAction::none;
     }
     if (u.menu != Act::none) {
-        for (auto t = u.targets.rbegin(); t != u.targets.rend(); ++t)
-            if (t->r.contains(x, y) && (t->act == Act::choice || t->act == Act::open || t->act == Act::save ||
-                                        t->act == Act::exports || t->act == Act::regime || t->act == Act::search))
-                return u.activate(w, *t);
+        if (const auto* t = u.targetAt(x, y)) return u.activate(w, *t);
         if (u.menu == Act::exports && u.promptBox.contains(x, y)) return StudioAction::none;
         u.menu = Act::none;
         u.dirty = true;
@@ -1054,8 +1079,7 @@ StudioAction Studio::down(Workspace& w, float x, float y, bool doubleClick) {
     }
     if (u.inspectorFold.to == 1 && layout.inspector.contains(x, y)) return StudioAction::none;
     if (u.overInspector(x, y)) {
-        for (const auto& t : u.targets | std::views::reverse)
-            if (t.r.contains(x, y)) return u.activate(w, t);
+        if (const auto* t = u.targetAt(x, y)) return u.activate(w, *t);
         return StudioAction::none;
     }
     if (overSplit(x, y)) {
@@ -1077,35 +1101,19 @@ StudioAction Studio::down(Workspace& w, float x, float y, bool doubleClick) {
         for (const auto& a : u.plots)
             if (a.manualWindow.contains(x, y)) return u.activate(w, {{}, a.resetAct, a.resetIndex});
     }
-    bool high = false;
-    int chosen = u.nearestHandle(x, y, high);
-    if (!readOnly) {
-        const bool wholeRange = chosen < 0;
-        if (wholeRange) {
-            for (size_t i = 0; i < u.bands.size(); ++i) {
-                const auto& b = u.bands[i];
-                if (y >= b.frame.y && y <= b.frame.y + b.frame.h && b.left < b.right &&
-                    x > b.screenX(b.left) && x < b.screenX(b.right)) {
-                    chosen = static_cast<int>(i);
-                    break;
-                }
-            }
-        }
-        if (chosen >= 0) {
-            const auto& b = u.bands[static_cast<size_t>(chosen)];
-            u.dragging = chosen;
-            u.dirty |= u.moving;
-            u.dragStartX = x;
-            u.dragStartLeft = b.left;
-            u.dragStartRight = b.right;
-            u.upper = high;
-            u.wholeRange = wholeRange;
-            u.dragMoved = false;
-            return StudioAction::none;
-        }
+    if (const auto hit = u.fitAt(x, y); hit.index >= 0) {
+        const auto& b = u.bands[static_cast<size_t>(hit.index)];
+        u.dragging = hit.index;
+        u.dirty |= u.moving;
+        u.dragStartX = x;
+        u.dragStartLeft = b.left;
+        u.dragStartRight = b.right;
+        u.upper = hit.upper;
+        u.wholeRange = hit.whole;
+        u.dragMoved = false;
+        return StudioAction::none;
     }
-    for (auto t = u.targets.rbegin(); t != u.targets.rend(); ++t)
-        if (t->r.contains(x, y)) return u.activate(w, *t);
+    if (const auto* t = u.targetAt(x, y)) return u.activate(w, *t);
     return StudioAction::none;
 }
 bool Studio::move(Workspace& w, float x, float y) {

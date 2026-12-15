@@ -277,6 +277,7 @@ void Studio::Impl::chart(const Result& res, R r, Plot kind, Str branch) {
         b.samples.clear();
         b.samples.reserve(measured->points.size());
         b.frame = frame;
+        b.chip = chip;
         b.lo = xr.lo;
         b.hi = xr.hi;
         b.left = left;
@@ -294,13 +295,13 @@ void Studio::Impl::chart(const Result& res, R r, Plot kind, Str branch) {
             if (std::isfinite(p.x)) b.samples.push_back(p.x);
         if (!std::ranges::is_sorted(b.samples)) std::ranges::sort(b.samples);
         add(Mark::window, frame, std::isfinite(m->xMin) ? colors[accentBg] : 0, 0, idx);
-        if (chip.contains(pointerX, pointerY)) elevate(chip, Tokens::control);
+        if (!s.readOnly && chip.contains(pointerX, pointerY)) elevate(chip, Tokens::control);
         box(chip, selectedFill, Tokens::control);
         for (int side = 0; side < 2; ++side) {
             R bound{chip.x + 4 + (side ? lowerW + arrowW : 0), chip.y + 2, side ? upperW : lowerW, chip.h - 4};
             add(Mark::boundText, centeredLine(bound, measure.layout("0", Tokens::small, false)),
                 colors[shade], Tokens::small, idx * 2 + side, side ? unit : "");
-            hit(bound, Act::bound, idx * 2 + side);
+            if (!s.readOnly) hit(bound, Act::bound, idx * 2 + side);
         }
         centerText({chip.x + 4 + lowerW, chip.y, arrowW, chip.h}, "→", {11, shade, false, 1});
         float separator = chip.x + chip.w - qualityW - 3;
