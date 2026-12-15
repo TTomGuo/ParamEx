@@ -163,7 +163,8 @@ struct Desktop {
     static void setCursor(Cursor cursor) {
         static const HCURSOR cursors[]{
             LoadCursorW(nullptr, IDC_ARROW), LoadCursorW(nullptr, IDC_IBEAM),
-            LoadCursorW(nullptr, IDC_SIZEWE), LoadCursorW(nullptr, IDC_SIZENS), LoadCursorW(nullptr, IDC_HAND)
+            LoadCursorW(nullptr, IDC_SIZEWE), LoadCursorW(nullptr, IDC_SIZENS),
+            LoadCursorW(nullptr, IDC_HAND), LoadCursorW(nullptr, IDC_CROSS)
         };
         SetCursor(cursors[size_t(cursor)]);
     }

@@ -13,7 +13,7 @@ enum class StudioAction {
     checkUpdate, restartUpdate,
     confirmSave, confirmDiscard, confirmCancel
 };
-enum class Cursor { arrow, ibeam, sizeWE, sizeNS, hand };
+enum class Cursor { arrow, ibeam, sizeWE, sizeNS, hand, cross };
 enum class CaptionButton { none, minimize, maximize, close };
 enum class UpdateView { idle, checking, current, failed, notWritable };
 

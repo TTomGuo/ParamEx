@@ -168,6 +168,7 @@ struct PlotArea {
     R manualWindow;
     Act resetAct = Act::none;
     size_t resetIndex = 0;
+    bool hasSample = false;
 };
 struct DeviceRow {
     size_t first, end;
@@ -347,6 +348,8 @@ struct Studio::Impl {
     R inspectorInput(ui::Target, Str unit, bool enabled);
     void inspectorFits(Workspace&, float y);
     void drawer(const Workspace&);
+    bool canReadout(float x, float y) const;
+    const ui::PlotArea* samplePlotAt(float x, float y) const;
     void readout(const Result&);
     void stage(Workspace&);
     void inspect(const Result&, R);

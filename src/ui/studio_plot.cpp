@@ -383,6 +383,10 @@ void Studio::Impl::chart(const Result& res, R r, Plot kind, Str branch) {
             for (auto p : c.points) {
                 tr.points.push_back({x(p.x), y(ordinate(p.y), secondary && other)});
             }
+            if (&c == measured)
+                plots.back().hasSample = std::ranges::any_of(tr.points, [](Point p) {
+                    return std::isfinite(p.x) && std::isfinite(p.y);
+                });
             Color ink = colors[!comparisons.empty() && !other ? spectrum[0]
                                : out || kind == Plot::input    ? spectrum[j++ % std::size(spectrum)]
                                : length                        ? spectrum[gate % std::size(spectrum)]
@@ -454,9 +458,18 @@ void Studio::Impl::chart(const Result& res, R r, Plot kind, Str branch) {
     }
     for (size_t i = liveStart; i < items.size(); ++i) items[i].live = true;
 }
+bool Studio::Impl::canReadout(float x, float y) const {
+    return !s.guideOpen && guideSlide.value == 0 && !s.savePrompt && !s.dragHover && menu == Act::none &&
+           field == Field::none && !scrubbing && !splitting && !overInspector(x, y);
+}
+const PlotArea* Studio::Impl::samplePlotAt(float x, float y) const {
+    for (const auto& plot : plots)
+        if (plot.hasSample && plot.frame.contains(x, y)) return &plot;
+    return nullptr;
+}
 // Overlay items live for one presentation. Moving between samples reuses the entire chart.
 void Studio::Impl::readout(const Result& res) {
-    if (s.guideOpen || s.savePrompt || s.dragHover || menu != Act::none || field != Field::none || scrubbing || splitting) return;
+    if (!canReadout(pointerX, pointerY)) return;
     Text rows[3];
     int count = 0;
     auto value = [&](Str name, double v, Str unit) {
@@ -477,10 +490,8 @@ void Studio::Impl::readout(const Result& res) {
         if (!previewDerived.key.empty()) value(metricName(previewDerived.key), previewDerived.value, metricUnit(previewDerived.key));
         rows[count++] = previewLabel;
     } else {
-        const auto plot = std::ranges::find_if(plots, [&](const PlotArea& a) {
-            return a.frame.contains(pointerX, pointerY);
-        });
-        if (plot == plots.end()) return;
+        const auto* plot = samplePlotAt(pointerX, pointerY);
+        if (!plot) return;
         frame = plot->frame;
         const auto& points = traces[plot->trace].points;
         samples = points;
@@ -506,7 +517,7 @@ void Studio::Impl::readout(const Result& res) {
         const auto& curve = res.analysis.curves[plot->curve];
         const auto p = curve.points[sample];
         for (const auto& other : plots) {
-            if (&other == &*plot) continue;
+            if (&other == plot) continue;
             const auto& peer = res.analysis.curves[other.curve].points;
             auto at = std::ranges::find(peer, p.x, &Point::x);
             if (at == peer.end()) continue;

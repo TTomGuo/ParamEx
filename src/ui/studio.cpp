@@ -1025,18 +1025,18 @@ Cursor Studio::cursorAt(float x, float y) const {
             if (layout.split.contains(x, y)) return Cursor::sizeNS;
             if (u.scrub.contains(x, y) || u.fitAt(x, y).index >= 0) return Cursor::sizeWE;
             for (const auto& b : u.bands)
-                if (b.chip.contains(x, y)) return readOnly ? Cursor::arrow : Cursor::hand;
+                if (b.chip.contains(x, y)) return Cursor::arrow;
         }
     }
-    if (guideOpen && !savePrompt && u.guideClose().contains(x, y)) return Cursor::hand;
     if (const auto* t = u.targetAt(x, y)) {
         switch (t->act) {
-        case Act::none: return Cursor::arrow;
         case Act::search: case Act::edit: case Act::bound: return Cursor::ibeam;
-        default: return Cursor::hand;
+        case Act::apply: case Act::source: case Act::applyLotCi:
+        case Act::resetAll: case Act::copy: return Cursor::hand;
+        default: return Cursor::arrow;
         }
     }
-    return Cursor::arrow;
+    return u.canReadout(x, y) && u.samplePlotAt(x, y) ? Cursor::cross : Cursor::arrow;
 }
 StudioAction Studio::down(Workspace& w, float x, float y, bool doubleClick) {
     auto& u = *impl;

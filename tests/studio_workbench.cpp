@@ -426,7 +426,7 @@ void checkWelcome() {
                 CHECK(view.cursorAt(10, height / 2) == Cursor::arrow);
                 for (auto act : {Act::loadFolder, Act::loadFiles, Act::guide, Act::theme}) {
                     const auto button = target(view, empty, act);
-                    CHECK(view.cursorAt(button.x + 8, button.y + 8) == Cursor::hand);
+                    CHECK(view.cursorAt(button.x + 8, button.y + 8) == Cursor::arrow);
                 }
                 CHECK(help.x + help.w == width - Tokens::captionW - 16 && help.y == 8);
                 CHECK(!view.isCaptionDrag(help.x + 5, 24) && view.isCaptionDrag(stage.x + 10, 24));
@@ -476,8 +476,8 @@ void checkWelcome() {
                     CHECK(row.h == 42 && row.x == drop.x + 24 && row.w == drop.w - 48);
                     CHECK(containsRect(row, remove) && remove.w == 20 && remove.h == 20);
                     const float y = row.y + row.h / 2;
-                    CHECK(view.cursorAt(row.x + 24, y) == Cursor::hand);
-                    CHECK(view.cursorAt(remove.x + 4, y) == Cursor::hand);
+                    CHECK(view.cursorAt(row.x + 24, y) == Cursor::arrow);
+                    CHECK(view.cursorAt(remove.x + 4, y) == Cursor::arrow);
                     const auto glyphs = [&](Ink ink) {
                         StudioTestAccess::layout(view, empty);
                         return std::ranges::count_if(state.items, [&](const Item& item) {
@@ -582,7 +582,7 @@ void checkSavePrompt(Workspace w) {
                 CHECK(hasFill(button.fill));
                 for (float x : {.01f, .5f, .99f}) for (float y : {.01f, .5f, .99f}) {
                     const float px = b.x + x * b.w, py = b.y + y * b.h;
-                    CHECK(view.cursorAt(px, py) == Cursor::hand);
+                    CHECK(view.cursorAt(px, py) == Cursor::arrow);
                     CHECK(view.hover(px, py) && !view.hover(px, py));
                     StudioTestAccess::layout(view, w);
                     CHECK(hasFill(button.hover));
@@ -622,7 +622,9 @@ void checkCursors(Workspace w) {
     for (auto act : {Act::open, Act::save, Act::exports, Act::compare, Act::theme, Act::guide,
                      Act::toggleRail, Act::toggleInspector, Act::workspace, Act::ivView, Act::branch,
                      Act::filter, Act::device, Act::member, Act::zoom, Act::row, Act::toggleTable,
-                     Act::regime, Act::apply, Act::applyLotCi, Act::source, Act::resetAll, Act::copy, Act::exclude})
+                     Act::regime, Act::exclude})
+        CHECK(cursor(target(view, w, act)) == Cursor::arrow);
+    for (auto act : {Act::apply, Act::applyLotCi, Act::source, Act::resetAll, Act::copy})
         CHECK(cursor(target(view, w, act)) == Cursor::hand);
     for (int i = 0; i < 3; ++i) {
         const float x = u.width - (i + .5f) * Tokens::captionButtonW;
@@ -637,12 +639,12 @@ void checkCursors(Workspace w) {
     for (const auto& t : u.targets) {
         if (t.act != Act::bound) continue;
         const bool inspector = view.layout.inspector.contains(t.r.x, t.r.y);
-        CHECK(cursor(t.r) == (inspector ? Cursor::ibeam : Cursor::hand));
+        CHECK(cursor(t.r) == (inspector ? Cursor::ibeam : Cursor::arrow));
         if (inspector) ++bounds;
     }
     CHECK(bounds == 4);
     const auto chip = u.bands.front().chip;
-    CHECK(cursor(chip) == Cursor::hand && view.cursorAt(chip.x + chip.w - 5, chip.y + 10) == Cursor::hand);
+    CHECK(cursor(chip) == Cursor::arrow && view.cursorAt(chip.x + chip.w - 5, chip.y + 10) == Cursor::arrow);
     const auto left = view.handle("VT", false), right = view.handle("VT", true);
     CHECK(left.w && right.x - left.x > 16);
     const float mid = (left.x + right.x + left.w) / 2, y = left.y + 10;
@@ -663,22 +665,32 @@ void checkCursors(Workspace w) {
     view.up(w, split.x + 20, split.y + 3);
     CHECK(cursor(search) == Cursor::ibeam);
 
+    u.build(w);
+    const auto frame = u.plots.back().frame;
+    const float px = frame.x + 16, py = frame.y + frame.h / 2;
+    CHECK(view.cursorAt(px, py) == Cursor::cross);
+    CHECK(view.cursorAt(px, frame.y + frame.h + 5) == Cursor::arrow);
+    CHECK(press(view, w, Act::edit, size_t(Field::width)) == StudioAction::edit);
+    CHECK(cursor(width) == Cursor::ibeam && view.cursorAt(px, py) == Cursor::arrow);
+    view.cancel();
+    CHECK(view.cursorAt(px, py) == Cursor::cross);
     press(view, w, Act::exports);
     u.build(w);
     CHECK(cursor(search) == Cursor::arrow && cursor(width) == Cursor::arrow);
-    CHECK(view.cursorAt(left.x + 6, y) == Cursor::arrow);
-    CHECK(cursor(target(view, w, Act::choice, size_t(StudioAction::png))) == Cursor::hand);
+    CHECK(view.cursorAt(left.x + 6, y) == Cursor::arrow && view.cursorAt(px, py) == Cursor::arrow);
+    CHECK(cursor(target(view, w, Act::choice, size_t(StudioAction::png))) == Cursor::arrow);
     view.cancel();
     view.openGuide();
     u.build(w);
     CHECK(cursor(search) == Cursor::arrow && cursor(ci) == Cursor::arrow);
-    CHECK(cursor(width) == Cursor::hand); // The TLM guide tab covers W.
-    CHECK(cursor(u.guideClose()) == Cursor::hand && cursor(target(view, w, Act::guideTab)) == Cursor::hand);
+    CHECK(u.guideBox.contains(px, py) && view.cursorAt(px, py) == Cursor::arrow);
+    CHECK(cursor(width) == Cursor::arrow); // The TLM guide tab covers W.
+    CHECK(cursor(u.guideClose()) == Cursor::arrow && cursor(target(view, w, Act::guideTab)) == Cursor::arrow);
     view.cancel();
     view.readOnly = true;
     u.build(w);
     CHECK(cursor(width) == Cursor::arrow && cursor(chip) == Cursor::arrow);
-    CHECK(cursor(left) == Cursor::arrow && view.cursorAt(mid, y) == Cursor::arrow);
+    CHECK(cursor(left) == Cursor::cross && view.cursorAt(mid, y) == Cursor::cross);
     view.readOnly = false;
     view.invalidate();
     press(view, w, Act::source);
@@ -686,10 +698,22 @@ void checkCursors(Workspace w) {
         CHECK(cursor(target(view, w, Act::edit, size_t(field))) == Cursor::ibeam);
     press(view, w, Act::source);
     press(view, w, Act::compare);
-    CHECK(cursor(target(view, w, Act::check)) == Cursor::hand && cursor(target(view, w, Act::legend)) == Cursor::hand);
+    CHECK(cursor(target(view, w, Act::check)) == Cursor::arrow && cursor(target(view, w, Act::legend)) == Cursor::arrow);
     press(view, w, Act::compare);
+    press(view, w, Act::ivView, 1);
+    u.build(w);
+    const auto output = u.plots.front().frame;
+    CHECK(view.outputView && view.cursorAt(output.x + output.w - 16, output.y + 10) == Cursor::cross);
+    CHECK(cursor(target(view, w, Act::gateStep)) == Cursor::arrow);
+    press(view, w, Act::ivView, 0);
     press(view, w, Act::workspace, 1);
-    CHECK(cursor(target(view, w, Act::group)) == Cursor::hand && cursor(target(view, w, Act::sweep)) == Cursor::hand);
+    CHECK(cursor(target(view, w, Act::group)) == Cursor::arrow && cursor(target(view, w, Act::sweep)) == Cursor::arrow);
+    CHECK(cursor(u.plots.front().frame) == Cursor::cross);
+    view.down(w, u.scrub.x + 2, u.scrub.y + 8);
+    view.move(w, -20, -20);
+    CHECK(u.scrubbing && view.cursorAt(-20, -20) == Cursor::sizeWE);
+    view.up(w, -20, -20);
+    CHECK(!u.scrubbing && view.cursorAt(-20, -20) == Cursor::arrow);
     for (auto field : {Field::gateValue, Field::fallback})
         CHECK(cursor(target(view, w, Act::edit, size_t(field))) == Cursor::ibeam);
 
@@ -699,9 +723,20 @@ void checkCursors(Workspace w) {
     const auto covered = view.handle("SS", true);
     const float hx = covered.x + 6, hy = ci.y + ci.h + 2; // Gap below C_ox.
     CHECK(covered.w && view.cursorAt(hx, hy) == Cursor::sizeWE);
+    const float cx = u.plots.back().frame.x + 80;
+    CHECK(view.cursorAt(cx, hy) == Cursor::cross);
     press(view, w, Act::toggleInspector);
     CHECK(cursor(target(view, w, Act::edit, size_t(Field::width))) == Cursor::ibeam);
     CHECK(view.layout.inspector.contains(hx, hy) && view.cursorAt(hx, hy) == Cursor::arrow);
+    CHECK(view.layout.inspector.contains(cx, hy) && view.cursorAt(cx, hy) == Cursor::arrow);
+    press(view, w, Act::toggleInspector);
+    u.build(w);
+    CHECK(view.cursorAt(cx, hy) == Cursor::cross);
+    // Zero current leaves no sample to snap to on the log axis.
+    for (auto& p : w.results[view.selected].analysis.curves[u.plots.back().curve].points) p.y = 0;
+    view.invalidate();
+    u.build(w);
+    CHECK(u.plots.back().frame.contains(cx, hy) && view.cursorAt(cx, hy) == Cursor::arrow);
 }
 void checkMotionAndInput(const Workspace& fixture) {
     using namespace ui;
@@ -853,7 +888,7 @@ void checkMotionAndInput(const Workspace& fixture) {
     CHECK(u.guideBox.x == 1280 - 680 * halfway);
     frame(120);
     CHECK(!view.animating() && u.guideBox.x == 600);
-    CHECK(cursor(target(view, w, Act::checkUpdate)) == Cursor::hand);
+    CHECK(cursor(target(view, w, Act::checkUpdate)) == Cursor::arrow);
     view.wheel(w, 700, 200, -15, 3);
     frame();
     CHECK(u.guideScroll == 6 && u.guideOffset.value == 0 && view.animating());

@@ -33,6 +33,8 @@ Structural rules are 1 DIP. Rows and fields use a 4 DIP radius, buttons and segm
 
 Cubic ease-out runs on demand for 120–180 ms. Pointer feedback, selected tabs, focus rings, panels and dialogs settle before the frame timer stops. Dragging and sample readouts respond immediately. Studio honors Windows and Remote Desktop animation preferences. WIC previews and tests snap unless a test opts into motion.
 
+The arrow is the default for controls, rows and plot chips. Only inline text links use the hand. Editable fields use the I-beam and live plot samples use the crosshair. Fit windows and the TLM scrubber keep the horizontal resize cursor throughout a drag. The Lot Summary divider keeps the vertical resize cursor.
+
 **Tab** and **Shift+Tab** move a 2 DIP focus ring. **Enter** or **Space** activates the focused command. Use **Enter** to start typing in the rail filter. Open menus and dialogs limit navigation to their own choices.
 
 ## Centered welcome hub
