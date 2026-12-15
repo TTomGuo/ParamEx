@@ -45,6 +45,8 @@ The Windows x64 Release executable measured **874,496 bytes (854 KiB)**. Its 18 
 
 Each column reports the median of that statistic across five local `--bench` runs. Each batch uses 80 EasyEXPERT CSVs and 20 two-sheet XLSX workbooks covering Transfer, Output and TLM, with one warmup and five timed passes. The hidden 1280 × 800 window at 96 DPI receives 100 fit-handle moves and 100 button hover transitions. Only the final row includes Surface presentation. Timings vary with hardware and load.
 
+The current harness uses one warmup and 20 timed passes per batch. It also measures recomputation, group removal, repeated names, serialization, hover easing and compact Inspector readouts. Each UI replay measures 100 events. Rows labeled “incl. Surface” include presentation. Run from the repository root so the CLI probe can find `dist\ParamEx.exe`. To compare revisions with identical input bytes, pass a directory containing a previously generated 100-file batch after `--bench`. The harness copies that directory into its scratch workspace.
+
 ## Build and verify
 
 Use an x64 Visual Studio Native Tools prompt with MSVC C++20, the Windows SDK and PowerShell.
