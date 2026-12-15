@@ -458,7 +458,8 @@ void Studio::Impl::chart(const Result& res, R r, Plot kind, Str branch) {
             }
         }
     }
-    for (size_t i = liveStart; i < items.size(); ++i) items[i].live = true;
+    if (dragging >= 0)
+        for (size_t i = liveStart; i < items.size(); ++i) items[i].live = true;
 }
 bool Studio::Impl::canReadout(float x, float y) const {
     return !s.guideOpen && guideSlide.value == 0 && !s.savePrompt && !s.dragHover && menu == Act::none &&

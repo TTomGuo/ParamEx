@@ -37,6 +37,8 @@ void test_core() {
     CHECK(parseNumber("1.7976931348623157e308",d) && d==std::numeric_limits<double>::max());
     auto roundTrip = [&](double v) {
         CHECK(parseNumber(number(v),d) && d==v && std::signbit(d)==std::signbit(v));
+        const auto brief = formatNumber(v,15);
+        CHECK(number(v) == (parseNumber(brief,d) && d==v ? brief : formatNumber(v,17)));
         Text serialized;
         appendNumber(serialized, v, error);
         CHECK(serialized == number(v));

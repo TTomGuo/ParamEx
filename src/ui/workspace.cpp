@@ -761,7 +761,9 @@ Analysis Workspace::refit(size_t row, const Override* draft) const {
     if (!d) return {};
     const auto& r = results[row];
     const auto& p = r.origin;
-    if (p.input >= inputs.size() || p.sweep >= inputs[p.input].sweeps.size()) return {};
+    if (p.input >= inputs.size() || p.sweep >= inputs[p.input].sweeps.size() ||
+        p.input < p.firstInput || p.input - p.firstInput >= d->files.size() ||
+        d->files[p.input - p.firstInput].path != r.source) return {};
     return fitMeasurement(inputs[p.input].sweeps[p.sweep], r, *d, draft);
 }
 Text Workspace::sessionAt(const Text& directory, Text& error) const {

@@ -250,12 +250,19 @@ void Drawer::header() {
 }
 
 void Drawer::rows(float top, float bottom) {
-    double peak = 0;
-    if (tr && table.columns[1].key.starts_with("mu_"))
-        for (const auto& row : table.rows) peak = std::max(peak, row.cells[1]);
     const int previousCapacity = view.tableCapacity;
     view.tableCapacity = std::max(0, int((bottom - top) / Tokens::rowH));
     const int count = int(table.rows.size()), selectedRow = table.selectedRow;
+    // A live VT fit can change the scale of every mobility bar, including
+    // when the selected device moves above or below the previous peak.
+    view.mobilities.clear();
+    view.otherPeak = 0;
+    if (tr && widths[1] > 72 && table.columns[1].key.starts_with("mu_"))
+        for (int i = 0; i < count; ++i) {
+            const double value = table.rows[i].cells[1];
+            view.mobilities.push_back(value);
+            if (i != selectedRow) view.otherPeak = std::max(view.otherPeak, value);
+        }
     if (selectedRow >= 0 && view.tableCapacity && (selectedRow != view.lastTableRow || view.tableCapacity < previousCapacity))
         view.tableScroll = std::clamp(view.tableScroll, std::max(0, selectedRow - view.tableCapacity + 1), selectedRow);
     view.lastTableRow = selectedRow;
@@ -266,11 +273,9 @@ void Drawer::rows(float top, float bottom) {
         R rect{r.x, y, r.w, Tokens::rowH};
         if (i == selectedRow) view.box(rect, selectedFill);
         else if (rect.contains(view.pointerX, view.pointerY)) view.box(rect, raised);
-        if (peak > 0 && row.cells[1] > 0 && widths[1] > 72) {
-            const auto space = widths[1] - 58;
-            view.box({xs[1] + 6, y + 14, space, 4}, edge, 2);
-            view.box({xs[1] + 6, y + 14, space * float(row.cells[1] / peak), 4}, accent, 2);
-        }
+        if (!view.mobilities.empty())
+            view.add(Mark::mobilityBar, {xs[1] + 6, y + 14, widths[1] - 58, 4}, view.colors[accent], 2, i).live =
+                view.dragging >= 0;
         view.line(r.x, y + Tokens::rowH, r.x + r.w, y + Tokens::rowH, grid);
         view.hit(rect, Act::row, row.index);
         view.targets.back().series = row.series;

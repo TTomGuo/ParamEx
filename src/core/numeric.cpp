@@ -4,8 +4,6 @@
 #include <clocale>
 #include <cmath>
 #include <cstdio>
-#include <memory>
-#include <type_traits>
 
 namespace px {
 bool parseNumber(std::string_view text, double& value) {
@@ -26,8 +24,22 @@ bool parseNumber(std::string_view text, double& value) {
 namespace {
 // The inbox UCRT owns the precision tables. Pin its decimal separator even
 // when a host changes LC_NUMERIC, without changing the caller's locale.
-const std::unique_ptr<std::remove_pointer_t<_locale_t>, decltype(&_free_locale)>
-    decimalLocale(_create_locale(LC_NUMERIC, "C"), _free_locale);
+static const _locale_t decimalLocale = _create_locale(LC_NUMERIC, "C");
+
+bool canShorten(std::string_view text, double value) {
+    if (std::fpclassify(value) == FP_SUBNORMAL) return true;
+    if (text.size() < 16) return false;
+    int count = 0, tail = 0;
+    for (char c : text) {
+        if (c == 'e') break;
+        if (c == '-' || c == '.' || (!count && c == '0')) continue;
+        if (++count > 15) tail = 10 * tail + (c - '0');
+    }
+    // Half an ulp of a normal double is at most 2^-53 relative. At 17
+    // digits that allows at most 12 last-place units around a 15-digit value.
+    if (count == 16) tail *= 10;
+    return count > 15 && (tail <= 12 || tail >= 88);
+}
 }
 
 Text formatNumber(double value, int precision, NumberStyle style) {
@@ -35,7 +47,7 @@ Text formatNumber(double value, int precision, NumberStyle style) {
     char buf[336]; // Fixed format can require 309 integer digits plus sign and fraction.
     if (!decimalLocale) return {};
     const char* format = style == NumberStyle::fixed ? "%.*f" : style == NumberStyle::padded ? "%#.*g" : "%.*g";
-    int n = _snprintf_s_l(buf, sizeof buf, _TRUNCATE, format, decimalLocale.get(), precision, value);
+    int n = _snprintf_s_l(buf, sizeof buf, _TRUNCATE, format, decimalLocale, precision, value);
     if (n <= 0) return {};
     if (buf[n-1] == '.') --n;
     return Text(buf, size_t(n));
@@ -45,9 +57,12 @@ Text number(double value) {
     // Counts, indices, integer voltages and geometry round-trip directly.
     if (std::abs(value) < 1e15 && value == std::trunc(value))
         return value == 0 && std::signbit(value) ? "-0" : std::to_string(static_cast<long long>(value));
-    auto text = formatNumber(value, 15);
+    auto text = formatNumber(value, 17);
+    if (!canShorten(text, value)) return text;
+    auto shorter = formatNumber(value, 15);
     double parsed;
-    return parseNumber(text, parsed) && parsed == value ? text : formatNumber(value, 17);
+    if (parseNumber(shorter, parsed) && parsed == value) return shorter;
+    return text;
 }
 
 void appendNumber(Text& out, double value, Text& error) {

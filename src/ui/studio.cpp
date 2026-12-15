@@ -422,6 +422,7 @@ void Studio::Impl::hoverBox(R r, Act act, size_t index, bool active, bool lift) 
     fadeItems(first, std::min(amount, 1.f));
 }
 void Studio::Impl::tint(const Target& target) {
+    if (target.first >= target.end || target.end > items.size()) return;
     auto marks = std::span(items).subspan(target.first, target.end - target.first);
     if (target.feedback == Feedback::input) {
         marks.front().color = colors[target.r.contains(pointerX, pointerY) ? gray : edge];
@@ -747,7 +748,7 @@ void Studio::paint(Painter& p, Workspace& w) {
         if (overlay) u.add(Mark::endClip, {});
     }
     if (cached)
-        for (size_t i = count; i < u.items.size(); ++i) u.items[i].interactive = true;
+        for (size_t i = count; i < u.items.size(); ++i) u.items[i].live = true;
     u.present(p, cached ? Impl::Layer::live : Impl::Layer::all);
     // Keep window feedback independent of the cached plot and controls.
     u.drawCaption(p);
@@ -835,8 +836,8 @@ void Studio::Impl::present(Painter& p, Layer layer) {
     const bool floatingPanel = compactInspector && s.layout.inspector.w;
     for (auto& i : items) {
         const bool panel = floatingPanel && size_t(&i - items.data()) >= inspectorStart;
-        const bool live = i.interactive || i.mark == Mark::caret ||
-            (dragging >= 0 && (panel || i.live || !i.metric.empty() || i.mark == Mark::boundText));
+        const bool live = i.live || i.mark == Mark::caret ||
+            (dragging >= 0 ? panel || !i.metric.empty() || i.mark == Mark::boundText : i.interactive);
         if (layer != Layer::all && live != (layer == Layer::live)) continue;
         auto r = i.r;
         switch (i.mark) {
@@ -849,6 +850,16 @@ void Studio::Impl::present(Painter& p, Layer layer) {
         case Mark::fill:
             p.fill(r.x, r.y, r.w, r.h, i.color, i.size);
             break;
+        case Mark::mobilityBar: {
+            const bool editing = dragging >= 0 && dragMoved && previewDerived.key.starts_with("mu_");
+            const double active = lastTableRow < 0 ? 0 : editing ? previewDerived.value : mobilities[lastTableRow];
+            const double value = i.flags == lastTableRow ? active : mobilities[i.flags];
+            if (value > 0) {
+                p.fill(r.x, r.y, r.w, r.h, colors[edge], i.size);
+                p.fill(r.x, r.y, r.w * float(value / std::max(otherPeak, active)), r.h, i.color, i.size);
+            }
+            break;
+        }
         case Mark::focus:
             p.fill(r.x, r.y, r.w, r.h, s.editorColors().background, i.size);
             p.stroke(r.x, r.y, r.w, r.h, i.color, 2, i.size);
@@ -1171,7 +1182,7 @@ StudioAction Studio::down(Workspace& w, float x, float y, bool doubleClick) {
     if (const auto hit = u.fitAt(x, y); hit.index >= 0) {
         const auto& b = u.bands[static_cast<size_t>(hit.index)];
         u.dragging = hit.index;
-        u.dirty |= u.moving;
+        u.dirty = true;
         u.dragStartX = x;
         u.dragStartLeft = b.left;
         u.dragStartRight = b.right;

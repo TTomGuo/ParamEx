@@ -7,19 +7,6 @@ namespace {
 using Run = std::span<const Point>;
 double voltageSpan(Run p) { return std::abs(p.back().x - p.front().x); }
 
-// On a monotone branch every shorter candidate fits inside a window of
-// length n-1. If it can tie for widest, defer to the normal length-first search.
-Run widestWindow(Run run, size_t n) {
-    Run widest = run.first(n);
-    double shorter = 0;
-    for (size_t i = 0; i + n - 1 <= run.size(); ++i) {
-        shorter = std::max(shorter, voltageSpan(run.subspan(i, n - 1)));
-        if (i + n <= run.size() && voltageSpan(run.subspan(i, n)) > voltageSpan(widest))
-            widest = run.subspan(i, n);
-    }
-    return voltageSpan(widest) > shorter ? widest : Run{};
-}
-
 // Physically eligible points must form one contiguous measured interval.
 // A failed row or a leakage crossing splits the candidate rather than bridging it.
 Vector<Run> intervals(Run points, const Override* w = nullptr) {
@@ -95,23 +82,16 @@ Metric threshold(std::span<const Point> amps, const Text& branch, bool linear, d
         maxSpan = candidates.empty() ? span : std::max(maxSpan, span);
         candidates.push_back({pts, span, f.r2});
     };
-    const auto runs = intervals(eligible, w);
-    for (Run run : runs) {
+    for (Run run : intervals(eligible, w)) {
+        if (w) {
+            const size_t half = run.size()/2;
+            const double difference = linear ? 0 : regress(run.first(half)).slope - regress(run.last(half)).slope;
+            consider(run, regress(run), difference);
+            break;
+        }
         const size_t minPts = run.size() < 12 ? (linear ? 3 : 4) : std::clamp<size_t>(run.size()/5, linear ? 5 : 6, 15);
         const size_t limit = std::min<size_t>(run.size(), 80);
-        if (!w && run.size() < minPts) continue;
-        // R² cannot exceed one. A perfect widest window that passes every
-        // physical gate wins on both score components, without approximation.
-        const Run direct = w ? run : runs.size() == 1 ? widestWindow(run, limit) : Run{};
-        if (!direct.empty()) {
-            const auto fit = regress(direct);
-            if (w || fit.r2 == 1) {
-                const size_t half = direct.size()/2;
-                const double difference = linear ? 0 : regress(direct.first(half)).slope - regress(direct.last(half)).slope;
-                consider(direct, fit, difference);
-                if (w || !candidates.empty()) break;
-            }
-        }
+        if (run.size() < minPts) continue;
         // Candidate order breaks score ties. Extend each starting point in that
         // order and share the same half-window slope across both kink checks.
         struct Window { RegressionPrefix full, half; double slope; };

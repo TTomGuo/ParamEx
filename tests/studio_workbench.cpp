@@ -1851,6 +1851,13 @@ static void checkThresholdDrag() {
             CHECK(intercept().x == saved.x && intercept().y == saved.y && w.dirty() == dirty);
         }
     }
+    const Override draft{"VT", "Forward", -5, -3, {}};
+    CHECK(!w.previewFit(0, draft).metrics.empty());
+    auto& files = w.device(0)->files;
+    files.front().path = "replaced.csv";
+    CHECK(w.previewFit(0, draft).metrics.empty());
+    files.clear();
+    CHECK(w.previewFit(0, draft).metrics.empty());
 }
 
 void checkWorkbench(Workspace& w) {

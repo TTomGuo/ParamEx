@@ -107,6 +107,7 @@ struct ButtonStyle {
 enum class Mark {
     elevation,
     fill,
+    mobilityBar,
     stroke,
     highlight,
     focus,
@@ -311,6 +312,8 @@ struct Studio::Impl {
     size_t lastSelected = Str::npos;
     size_t lastFetRow = Str::npos, lastTlmRow = Str::npos;
     int lastTableRow = -1;
+    Vector<double> mobilities;
+    double otherPeak = 0;
     Vector<size_t> folded;
     // Build replaces the retained command stream and matching hit targets together.
     // Trace and band indices survive replay, never a rebuild. The readout appends
