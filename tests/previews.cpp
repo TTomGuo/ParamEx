@@ -94,6 +94,7 @@ void render_previews(const std::filesystem::path& dir) {
     matrix("compact-inspector", 1024, 680);
     CHECK(view.layout.inspector.w == 268 && view.layout.stage.w == 780);
     press(view, w, toggleInspector);
+    matrix("wide-transfer", 1920, 1080);
     matrix("transfer");
     const auto activeHandle = view.handle("VT", false);
     matrix("fit-handle", 1280, 800, activeHandle.x + 6, activeHandle.y + 20);
@@ -205,6 +206,7 @@ void render_previews(const std::filesystem::path& dir) {
     press(view, w, member, 1);
     CHECK(!view.tlm && view.outputView && w.results[view.selected].family == "Output");
     pair("output");
+    matrix("compact-output", 1024, 680);
     matrix("output");
     view.dark = true;
     render("dark-output", 1280, 800, 144);
@@ -214,6 +216,7 @@ void render_previews(const std::filesystem::path& dir) {
     view.key(w, '2', false);
     CHECK(view.tlm && w.results[view.selected].source.empty());
     pair("tlm");
+    matrix("compact-tlm", 1024, 680);
     matrix("tlm");
     view.dark = true;
     render("dark-tlm", 1280, 800, 144);
@@ -278,6 +281,9 @@ void render_previews(const std::filesystem::path& dir) {
         CHECK(view.commit(w, value, error));
     }
     CHECK(geometry.ciSource == "Stack" && geometry.layers.size() == 2);
+    view.resize(1024, 680);
+    press(view, w, toggleInspector);
+    matrix("compact-cox-calc", 1024, 680);
     pair("cox-calc");
     matrix("cox-calc");
     press(view, w, source);

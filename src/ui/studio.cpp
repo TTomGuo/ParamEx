@@ -1015,7 +1015,8 @@ const Target* Studio::Impl::targetAt(float x, float y) const {
 }
 Cursor Studio::cursorAt(float x, float y) const {
     const auto& u = *impl;
-    if (u.dragging >= 0 || u.scrubbing) return Cursor::sizeWE;
+    if (u.dragging >= 0) return u.wholeRange ? Cursor::sizeAll : Cursor::sizeWE;
+    if (u.scrubbing) return Cursor::sizeWE;
     if (u.splitting) return Cursor::sizeNS;
     if (!savePrompt && !guideOpen && u.menu == Act::none) {
         // Closing panels still cover the underlying hits until they slide away.
@@ -1023,7 +1024,9 @@ Cursor Studio::cursorAt(float x, float y) const {
             (u.inspectorFold.to == 1 && layout.inspector.contains(x, y))) return Cursor::arrow;
         if (!u.overInspector(x, y)) {
             if (layout.split.contains(x, y)) return Cursor::sizeNS;
-            if (u.scrub.contains(x, y) || u.fitAt(x, y).index >= 0) return Cursor::sizeWE;
+            if (u.scrub.contains(x, y)) return Cursor::sizeWE;
+            if (const auto hit = u.fitAt(x, y); hit.index >= 0)
+                return hit.whole ? Cursor::sizeAll : Cursor::sizeWE;
             for (const auto& b : u.bands)
                 if (b.chip.contains(x, y)) return Cursor::arrow;
         }

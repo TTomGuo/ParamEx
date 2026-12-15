@@ -209,7 +209,7 @@ void checkActionButtons(Workspace w) {
     StudioTestAccess::layout(view, w);
     const auto tag = std::ranges::find(scene.items, "Out", &Item::text);
     const auto excluded = std::ranges::find(scene.items, "Excluded", &Item::text);
-    CHECK(tag != scene.items.end() && excluded != scene.items.end() && tag->r.x + tag->r.w < excluded->r.x);
+    CHECK(tag != scene.items.end() && excluded != scene.items.end() && excluded->r.x + excluded->r.w < tag->r.x);
     CHECK(std::ranges::count(scene.items, "Excluded", &Item::text) == 3);
     CHECK(std::ranges::count(scene.items, "Overall (n = 5)", &Item::text) == 1);
     CHECK(w.setExcluded(view.selected, false, error));
@@ -290,6 +290,8 @@ void checkScene(Studio& view, Workspace& w) {
         CHECK(scene.measure.advance(item.text, item.size, bold) <= item.r.w + .03f);
     }
     for (const auto& t : scene.targets) {
+        if (t.act != Act::exclude && dock.contains(t.r.x, t.r.y) && !w.results[view.selected].source.empty())
+            CHECK(t.r.y + t.r.h <= target(view, w, Act::exclude).y - 8);
         if (t.act != Act::addLayer) continue;
         const auto layerGrid = std::ranges::find_if(scene.items, [&](const Item& item) {
             return item.mark == Mark::stroke && item.r.x == t.r.x && item.r.w == 48 &&
@@ -613,6 +615,71 @@ void checkSavePrompt(Workspace w) {
         }
     }
 }
+void checkAnchors(Workspace w) {
+    using namespace ui;
+    auto same = [](R a, R b) { return a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h; };
+    for (auto [width, height] : {std::pair{1024.f, 680.f}, {1280.f, 800.f}, {1920.f, 1080.f}}) {
+        Studio view;
+        view.resize(width, height);
+        auto& scene = StudioTestAccess::layout(view, w);
+        auto rect = [&](Act act, size_t i = SIZE_MAX) { return target(view, w, act, i); };
+        Vector<Target> fixed;
+        for (const auto& t : scene.targets)
+            if (t.act == Act::compare || t.act == Act::theme || t.act == Act::guide || t.act == Act::toggleInspector ||
+                t.act == Act::exports || t.act == Act::save || t.act == Act::workspace || t.act == Act::search ||
+                t.act == Act::filter || t.act == Act::open)
+                fixed.push_back(t);
+        CHECK(fixed.size() == 14);
+        auto checkFixed = [&] {
+            for (const auto& t : fixed) CHECK(same(t.r, rect(t.act, t.index)));
+        };
+        const auto transfer = rect(Act::ivView, 0), output = rect(Act::ivView, 1);
+        const auto chip = scene.bands.front().chip, zoom = rect(Act::zoom), copy = rect(Act::copy);
+        const auto outTag = rect(Act::member, 1);
+        for (auto i : {1u, 2u, 0u}) {
+            press(view, w, Act::branch, i);
+            checkFixed();
+            CHECK(same(transfer, rect(Act::ivView, 0)) && same(output, rect(Act::ivView, 1)));
+        }
+        press(view, w, Act::compare);
+        CHECK(same(outTag, rect(Act::member, 1)) && same(copy, rect(Act::copy)));
+        CHECK(separate(outTag, rect(Act::check, 0)));
+        CHECK(same(zoom, rect(Act::zoom)) && same(chip, scene.bands.front().chip));
+        press(view, w, Act::compare);
+        view.key(w, 'F', true);
+        CHECK(view.type("A03"));
+        checkFixed();
+        press(view, w, Act::clearSearch);
+        if (scene.compactInspector) press(view, w, Act::toggleInspector);
+        const auto footer = rect(Act::exclude), apply = rect(Act::applyLotCi);
+        CHECK(footer.y == rect(Act::open).y && footer.y + footer.h == height - 8);
+        press(view, w, Act::exclude);
+        CHECK(same(footer, rect(Act::exclude)) && same(outTag, rect(Act::member, 1)));
+        press(view, w, Act::exclude);
+        for (auto mode : {0u, 1u}) {
+            press(view, w, Act::ivView, mode);
+            for (bool open : {false, true}) {
+                checkFixed();
+                CHECK(scene.stackOpen == open && scene.bands.size() == 2 - mode);
+                CHECK(same(transfer, rect(Act::ivView, 0)) && same(output, rect(Act::ivView, 1)));
+                CHECK(same(footer, rect(Act::exclude)) && same(apply, rect(Act::applyLotCi)));
+                press(view, w, Act::source);
+            }
+        }
+        const auto gate = rect(Act::gateStep, 1);
+        press(view, w, Act::gateStep, 1);
+        CHECK(same(gate, rect(Act::gateStep, 1)));
+        press(view, w, Act::workspace, 1);
+        const auto sweep = rect(Act::sweep, 1);
+        CHECK(rect(Act::sweep, 0).x == transfer.x);
+        checkFixed();
+        press(view, w, Act::sweep, 1);
+        checkFixed();
+        CHECK(same(sweep, rect(Act::sweep, 1)));
+        press(view, w, Act::member, scene.tree[1].row);
+        CHECK(same(footer, rect(Act::exclude)));
+    }
+}
 void checkCursors(Workspace w) {
     using namespace ui;
     Studio view;
@@ -648,12 +715,16 @@ void checkCursors(Workspace w) {
     const auto left = view.handle("VT", false), right = view.handle("VT", true);
     CHECK(left.w && right.x - left.x > 16);
     const float mid = (left.x + right.x + left.w) / 2, y = left.y + 10;
+    CHECK(view.cursorAt(left.x + 13, y) == Cursor::sizeWE);
+    CHECK(view.cursorAt(right.x - 1, y) == Cursor::sizeWE);
+    CHECK(view.cursorAt(mid, y) == Cursor::sizeAll);
     for (float x : {left.x + 6, right.x + 6, mid}) {
-        CHECK(view.cursorAt(x, y) == Cursor::sizeWE);
+        const auto expected = x == mid ? Cursor::sizeAll : Cursor::sizeWE;
+        CHECK(view.cursorAt(x, y) == expected);
         view.down(w, x, y);
         CHECK(u.dragging >= 0 && u.wholeRange == (x == mid));
         view.move(w, x + 8, -20);
-        CHECK(view.cursorAt(x + 8, -20) == Cursor::sizeWE && cursor(search) == Cursor::sizeWE);
+        CHECK(view.cursorAt(x + 8, -20) == expected && cursor(search) == expected);
         view.cancel();
         u.build(w);
         CHECK(cursor(search) == Cursor::ibeam);
@@ -1443,6 +1514,7 @@ void checkControls(const Workspace& fixture) {
     using ui::Act;
     using ui::Field;
     checkWelcome();
+    checkAnchors(fixture);
     checkCursors(fixture);
     checkNavigator(fixture);
     checkSavePrompt(fixture);
@@ -1803,8 +1875,9 @@ void checkWorkbench(Workspace& w) {
         unsigned width, height, dpi;
     };
     for (auto [width, height, dpi] :
-         {Size{1024, 680, 96}, Size{1280, 800, 96}, Size{1440, 900, 96}, Size{2400, 1350, 144}, Size{1920, 1080, 96}, Size{2560, 1600, 192},
-          Size{2048, 1360, 192}, Size{3840, 2160, 192}}) {
+         {Size{1024, 680, 96}, Size{1280, 800, 96}, Size{1440, 900, 96}, Size{1920, 1080, 96},
+          Size{1536, 1020, 144}, Size{1920, 1200, 144}, Size{2400, 1350, 144}, Size{2880, 1620, 144},
+          Size{2048, 1360, 192}, Size{2560, 1600, 192}, Size{3840, 2160, 192}}) {
         view.resize(float(width) * 96 / dpi, float(height) * 96 / dpi);
         {
             for (size_t tab = 0; tab < 3; ++tab) {

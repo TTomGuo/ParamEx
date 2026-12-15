@@ -33,7 +33,7 @@ Structural rules are 1 DIP. Rows and fields use a 4 DIP radius, buttons and segm
 
 Cubic ease-out runs on demand for 120–180 ms. Pointer feedback, selected tabs, focus rings, panels and dialogs settle before the frame timer stops. Dragging and sample readouts respond immediately. Studio honors Windows and Remote Desktop animation preferences. WIC previews and tests snap unless a test opts into motion.
 
-The arrow is the default for controls, rows and plot chips. Only inline text links use the hand. Editable fields use the I-beam and live plot samples use the crosshair. Fit windows and the TLM scrubber keep the horizontal resize cursor throughout a drag. The Lot Summary divider keeps the vertical resize cursor.
+The arrow is the default for controls, rows and plot chips. Only inline text links use the hand. Editable fields use the I-beam and live plot samples use the crosshair. The 8 DIP fit-edge zones take priority and use `IDC_SIZEWE`, as does the TLM scrubber. The shaded interior uses `IDC_SIZEALL` to pan the whole window. The Lot Summary divider uses `IDC_SIZENS`. Each drag keeps its cursor until release or cancellation.
 
 **Tab** and **Shift+Tab** move a 2 DIP focus ring. **Enter** or **Space** activates the focused command. Use **Enter** to start typing in the rail filter. Open menus and dialogs limit navigation to their own choices.
 
@@ -49,13 +49,15 @@ The 44 DIP command header integrates the Windows title bar. On Windows 11 the fr
 
 The header holds the navigator toggle, brand, session and selected device or group. Names shorten in the middle as space narrows. The session area opens Save and Save As. A bullet marks unsaved changes in the session name and window title.
 
+At each width, reserve the full Transfer selector and optional pair slot. Transfer/Output and Gate/Sweep share a left anchor. Breadcrumbs stay inside their own slot. Workspace utilities anchor to the caption divider. Welcome packs theme and guide next to the divider because it has no inspector or export commands.
+
 FET offers Transfer and Output. Transfer uses **Forward**, **Backward** and **Dual**. Output selects a gate bias. When space is tight, the sweep selector uses **Fwd**, **Bwd** and **Dual** to leave room for the breadcrumb and the cycle selector. TLM groups show the active bias beside the gate slider. Compare (**C**), theme, guide, the inspector toggle and Export sit on the right with 8 DIP gaps. Export ends 12 DIP before the caption divider. **Export → Replayable session (.paramex)** writes a replayable snapshot.
 
 ## Device navigator
 
 The 244 DIP navigator collapses to 52 DIP with **[**. Press **Ctrl+F** or **Ctrl+K** to dismiss popovers, reopen the navigator and focus **Filter FETs…** or **Filter TLM…**. The caret stays visible while typing and follows the Windows blink setting when idle. Only mixed lots show **FET · N** and **TLM · M** above search. Each count covers the whole lot. Switching clears search and status filters and restores the selected sweep or array. Single-family lots put search at the top. The **All · Auto · Manual · Flagged** filters sit below search. Their widths follow the labels with equal horizontal padding. **Open Lot** stays at the bottom.
 
-- FET and TLM rows share a 50 DIP pitch and 10 DIP side insets. The active row has a filled background. Compare exposes checkboxes for compatible traces, up to six including the active device.
+- FET and TLM rows share a 50 DIP pitch and 10 DIP side insets. Filter widths reserve the larger tab count. Status badges and Compare checks leave the Out target fixed. Compare supports up to six compatible traces including the active device.
 - Expand a group to inspect members. Right-click for source identity, location, inclusion and removal. Removing a record leaves its file intact.
 - Long notices above Open Lot scroll independently of the device list. A rejected source without curves shows a reason in the stage.
 
@@ -69,6 +71,8 @@ Numeric fields keep the value on the left and pin the muted unit 9 DIP from the 
 
 The inspector pairs equal-width fit bounds across a 22 DIP gutter. Each bound has its own fixed V suffix. **Reset to Auto** clears the displayed fit windows together. **Reset** on a plot clears only that window.
 
+Right-align inspector links 14 DIP from the edge. Pin **Exclude Device** or **Include Device** opposite **Open Lot**, 8 DIP above the bottom with a 1 DIP rule above the footer. Only individual sources have this action.
+
 ## Measurement stage
 
 The 68 DIP readout strip appears for Transfer, Output and fitted TLM groups with curves. Vertical rules separate the values. Each metric shows its available quality or review information above a value and unit on a shared baseline. A dash indicates a missing value.
@@ -79,7 +83,7 @@ The 68 DIP readout strip appears for Transfer, Output and fitted TLM groups with
 | Output | Gate button, legend or table row | Drain sweeps and the active high-field tangent |
 | TLM | Selected gate or sweep, slider and group members | Length regression, gate-bias sweep or a raw source |
 
-The threshold dot and turn-on ring carry voltage tags. **F** or **Z** focuses the Transfer plot under the pointer, defaulting to the first plot. Use the same key or **Esc** to return. In a TLM group, the corner control switches between length and gate-bias plots.
+Plot headers reserve room for Reset so switching devices keeps the fit chip and zoom control anchored. **Copy TSV** stays at the right of the drawer header. The threshold dot and turn-on ring carry voltage tags. **F** or **Z** focuses the Transfer plot under the pointer, defaulting to the first plot. Use the same key or **Esc** to return. In a TLM group, the corner control switches between length and gate-bias plots.
 
 Hover snaps to the nearest measured sample in screen space. Drag a handle to change one endpoint or move the shaded band to pan. Release commits and Escape discards the draft. Click a bound for exact entry. Double-click inside a manual window to restore Auto.
 

@@ -293,10 +293,11 @@ void Studio::Impl::rail(Workspace& w) {
         top += search.h + gap;
         beginSegments(filterPill, x);
         const Text tabs[]{"All " + std::to_string(devices.size()), "Auto", "Manual", "Flagged"};
-        // Reserve the active weight for every label so selection never moves the targets.
+        // Reserve the larger count across both tabs, including when a query hides rows.
+        const Text widest = "All " + std::to_string(std::max(fets.size(), tlmGroups.size()));
         float widths[std::size(tabs)], spare = ww;
         for (size_t i = 0; i < std::size(tabs); ++i) {
-            widths[i] = measure.advance(tabs[i], Tokens::body, true);
+            widths[i] = measure.advance(i ? tabs[i] : widest, Tokens::body, true);
             spare -= widths[i];
         }
         const float padding = spare / std::size(tabs);
@@ -381,14 +382,14 @@ void Studio::Impl::rail(Workspace& w) {
         const float actionX = x + ww - 18;
         if (comparing && s.selected < w.results.size() && canCompare(w.results[s.selected], row)) {
             const auto it = std::ranges::find(overlay, &row);
-            const R check{actionX - 8, centered(16), 16, 16};
+            const R check{actionX - 8, y + 27, 16, 16};
             if (it == overlay.end()) border(check, edge, 4);
             else {
                 box(check, seriesInk[it - overlay.begin()], 4);
                 line(check.x + 4, check.y + 8, check.x + 7, check.y + 11, checkInk, 1.5f);
                 line(check.x + 7, check.y + 11, check.x + 12, check.y + 5, checkInk, 1.5f);
             }
-            hit({actionX - 12, centered(24), 24, 24}, Act::check, companion ? entry.output : entry.row);
+            hit({actionX - 12, y + 23, 24, 24}, Act::check, companion ? entry.output : entry.row);
         } else if (!s.readOnly && item.contains(pointerX, pointerY)) {
             R remove{actionX - 10, y + 23, 20, 20};
             bool hover = remove.contains(pointerX, pointerY);
@@ -411,11 +412,8 @@ void Studio::Impl::rail(Workspace& w) {
         const Ink dot = data.excluded ? gray : state == State::error ? errorInk :
                         state == State::ok ? (manual ? accent : okInk) : warnInk;
         add(Mark::dot, {x + 12, centered(0)}, colors[dot], 3.5f);
-        // The hover action sits on the detail line. Only Compare needs a separate column.
-        float right = comparing ? actionX - 16 : x + ww - 8;
-        if (data.excluded || state != State::ok) {
-            right = badge({right - 56, y + 5, 56, 18}, data.excluded ? State::excluded : state, {}, true) - 6;
-        }
+        // Keep Out at the right edge above the check or remove action. Badges grow left.
+        float right = x + ww - 8;
         if (const auto k = entry.output; k != Str::npos) {
             const R tag{right - 28, y + 5, 28, 18};
             plate(tag, companion ? selectedFill : raised, companion ? accent : edge, Tokens::pill);
@@ -423,6 +421,8 @@ void Studio::Impl::rail(Workspace& w) {
             hit(tag, Act::member, k);
             right -= 34;
         }
+        if (data.excluded || state != State::ok)
+            right = badge({right - 56, y + 5, 56, 18}, data.excluded ? State::excluded : state, {}, true) - 6;
         const float nameX = x + (group || entry.act == Act::member ? 34 : 23);
         const float nameW = right - nameX;
         name = middle(measure, name, nameW, Tokens::body, active);
@@ -540,7 +540,7 @@ void Studio::Impl::inspector(Workspace& w) {
         centerText(stack, stackOpen && !fets.empty() ? "Hide calculator" : "C_{ox} calculator", {11, shade, true, 2});
         if (!fets.empty()) hit(stack, Act::source);
     }
-    y += transfer ? 38 : 34;
+    y += 38;
     if (available && !s.readOnly) {
         R apply{x + ww - 92, y, 92, 24};
         centerText(apply, "C_{ox} → All", {11, shade, true, 2});
@@ -554,7 +554,7 @@ void Studio::Impl::inspector(Workspace& w) {
             0, Chevron::down, menu == Act::regime);
         if (menu == Act::regime) menuBox = control;
     }
-    y += transfer ? 32 : 28;
+    y += 32;
     if (transfer && !w.results[s.selected].analysis.curves.empty() &&
         (w.results[s.selected].condition.empty() || w.results[s.selected].condition.starts_with("Fallback"))) {
         y += 20;
@@ -639,7 +639,8 @@ void Studio::Impl::inspectorFits(Workspace& w, float y) {
         }
     }
     if (s.selected < w.results.size() && !w.results[s.selected].source.empty()) {
-        R exclude{x, y + 2, ww, 28};
+        const R exclude{x, r.y + r.h - 8 - Tokens::controlH, ww, Tokens::controlH};
+        line(r.x, exclude.y - 8, width, exclude.y - 8, edge);
         plate(exclude, raised, edge, 6);
         centerText(exclude, w.results[s.selected].excluded ? "Include Device" : "Exclude Device", {12, errorInk, true, 1});
         if (!s.readOnly) hit(exclude, Act::exclude);

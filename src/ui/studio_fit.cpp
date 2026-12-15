@@ -131,7 +131,7 @@ void Studio::Impl::dropdown() {
                                            std::span<const Entry>(save);
     R r = menuBox;
     r.w = std::min(width, menu == Act::open ? 242.f : menu == Act::regime ? menuBox.w : 202.f);
-    r.x = std::clamp(menu == Act::open ? r.x : r.x + menuBox.w - r.w, 0.f, width - r.w);
+    r.x = std::clamp(r.x, 0.f, width - r.w);
     r.y += r.h + 3;
     const bool clear = menu == Act::open && s.layout.bar.h;
     r.h = float(entries.size() + clear) * 26 + 6;

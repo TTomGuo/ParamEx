@@ -105,28 +105,27 @@ void Studio::Impl::header(Workspace& w) {
     const bool pairs = transfer && branches.size() > 2;
     const bool group = s.tlm && data && data->source.empty();
     const bool slider = group && !branches.empty();
-    // Preserve the lot breadcrumb when the full selector would push it out.
-    const float transferBase = 136 + gap + (pairs ? 60 + gap : 0);
+    // Reserve the widest mode, including the optional pair picker, even on single-sweep devices.
+    constexpr float transferBase = 136 + gap + 60 + gap;
     constexpr float forwardW = 68, backwardW = 78, dualW = 48, shortW = 42;
     constexpr float fullSweep = forwardW + backwardW + dualW + 6;
-    constexpr float lotThreshold = 145;
-    const bool compact = x - gap - transferBase - fullSweep - crumb - gap <= lotThreshold;
+    constexpr float fullControls = transferBase + fullSweep;
+    const float room = compare.x - gap;
+    const float start = std::max(240.f, std::min((width - fullControls) / 2, room - fullControls));
+    const bool compact = room - start < fullControls;
     const float sweepW = compact ? 2 * shortW + dualW + 6 : fullSweep;
-    const float controls = group ? (slider ? 302.f : 122.f) : s.tlm ? 0.f :
-        transfer ? transferBase + sweepW : output && !branches.empty() ? 280.f : 136.f;
-    const float start = std::min((width - controls) / 2, x - gap - controls);
-    const float nameW = start - crumb - gap;
+    const float nameW = std::min(320.f, start - crumb - gap);
     if (nameW > 20) {
         const Str lot = s.sessionName.empty() ? "Unsaved" : Str(s.sessionName);
         const Str device = data ? (group ? data->substrate : data->device) : Str{};
         Str branch = branches.empty() ? Str{} : branches[transfer ? branchIndex : gate];
         const Text bias = data && nameW > 190 ? branchName(data->conditionFor(branch)) : "";
         const float pill = !bias.empty() ? std::min(nameW * .38f, measure.advance(bias, 11) + 14) : 0;
-        float lotW = nameW > lotThreshold ? std::min((nameW - pill) * .55f, measure.advance(lot, 12) + 20) : 0;
+        const float lotW = nameW > 145 ? std::min((nameW - pill) * .55f, measure.advance(lot, 12) + 20) : 0;
         const float deviceW = nameW - lotW - pill - (pill ? 7 : 0);
         const auto name = middle(measure, device, deviceW, 12, true);
         const float used = lotW + measure.advance(name, 12, true);
-        const R save{crumb, 8, std::min(nameW, std::max(68.f, used + pill + 12)), 28};
+        const R save{crumb, 8, nameW, 28};
         hoverBox(save, Act::save);
         if (lotW) centerText({crumb, 0, lotW, s.layout.bar.h}, middle(measure, lot, lotW - 16, 12, false) + "  /", {12, muted});
         hit(save, Act::save);

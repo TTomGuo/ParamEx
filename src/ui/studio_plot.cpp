@@ -150,12 +150,13 @@ void Studio::Impl::chart(const Result& res, R r, Plot kind, Str branch) {
     if (transferPlot && !log) legendW += legendGap + legendWidth("Fit");
     const float headerEnd = r.x + r.w - (out || kind == Plot::input ? 0 : 26);
     constexpr float resetGap = 4;
-    const float resetW = m && m->manual ? measure.advance("Reset", Tokens::small, true) + 10 + resetGap : 0.f;
+    // Keep the chip in place when a manual fit adds Reset or a bound gains a digit.
+    const float resetW = measure.advance("Reset", Tokens::small, true) + 10 + resetGap;
     float headerRight = headerEnd - resetW, legendY = r.y;
     bool secondLine = false;
     if (m && !length) {
-        lowerW = std::max(35.f, boundWidth(left, false));
-        upperW = std::max(44.f, boundWidth(right, true));
+        lowerW = std::max(42.f, boundWidth(left, false));
+        upperW = std::max(52.f, boundWidth(right, true));
         arrowW = measure.layout(" → ", 11, false).advance;
         qualityW = std::max(measure.advance("R² >0.9999", Tokens::caption),
                             measure.advance(quality(editing ? preview.r2 : m->r2), Tokens::caption)) + 9;
@@ -177,7 +178,7 @@ void Studio::Impl::chart(const Result& res, R r, Plot kind, Str branch) {
     float legendX = legendY > r.y ? r.x : r.x + titleW + 5;
     auto legend = [&](Str name, Ink ink, bool dashed, size_t series = Str::npos) {
         const bool active = series != Str::npos && series == gate;
-        float labelW = legendWidth(name, active) - 13;
+        float labelW = legendWidth(name, series != Str::npos) - 13;
         if (legendX + 13 + labelW > headerRight) {
             legendY += 24;
             legendX = r.x;
@@ -311,9 +312,10 @@ void Studio::Impl::chart(const Result& res, R r, Plot kind, Str branch) {
             colors[muted], Tokens::caption, idx, quality(m->r2));
     } else if (m)
         centerText({headerEnd - resetW - 82, r.y, 80, 24}, quality(m->r2), {11, shade, false, 2});
-    const auto resetAct = !resetW || s.readOnly ? Act::none : length ? Act::resetLengths : Act::reset;
+    const bool manualFit = m && m->manual;
+    const auto resetAct = !manualFit || s.readOnly ? Act::none : length ? Act::resetLengths : Act::reset;
     const size_t resetIndex = length ? gate : idx >= 0 ? size_t(idx) : 0;
-    if (resetW)
+    if (manualFit)
         compactButton({(secondLine ? r.x + r.w : headerEnd) - resetW + resetGap, secondLine ? chip.y : r.y, resetW - resetGap, 24}, "Reset", resetAct, resetIndex);
     auto nextTrace = [&](size_t count) -> Trace& {
         if (traceCount == traces.size()) traces.emplace_back();
