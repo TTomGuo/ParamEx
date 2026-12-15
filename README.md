@@ -1,4 +1,4 @@
-# ParamEx 2.4.1
+# ParamEx 2.4.2
 
 **Review thin-film transistor sweeps and contact resistance in one portable Windows executable.** Open a Keysight B1500A EasyEXPERT export, a delimited table or an Excel workbook. Inspect individual samples, adjust a fit and see how the result changes across the cohort. The same C++20 engine runs unattended from the command line.
 
@@ -19,7 +19,7 @@ Press **F1** or **?** for the offline Technical Guide covering FET equations for
 
 ## Automate a batch
 
-Run `ParamEx.exe --version` or `ParamEx.exe -V` to print `ParamEx 2.4.1` and exit with code 0 without opening Studio or installing ParamEx.
+Run `ParamEx.exe --version` or `ParamEx.exe -V` to print `ParamEx 2.4.2` and exit with code 0 without opening Studio or installing ParamEx.
 
 From Command Prompt, wait for completion and inspect the return code.
 
