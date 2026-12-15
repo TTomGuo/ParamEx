@@ -134,7 +134,7 @@ struct Item {
     float size;
     int flags;
     Text text;
-    bool live = false, inspectorBound = false;
+    bool live = false, inspectorBound = false, interactive = false;
     Str metric; // Static metric key for retained numeric readouts during a fit drag.
 };
 struct Target {
@@ -144,6 +144,7 @@ struct Target {
     size_t series = 0;
     float valueInset = 0; // Parameter cells remain clickable across their full width.
     float suffix = 0;
+    bool interactive = false;
     R editorRect() const;
 };
 struct Band {
@@ -247,6 +248,18 @@ struct Studio::Impl {
         uint64_t seen;
     };
     Vector<Interaction> interactions;
+    // Buttons and segments change ink without changing geometry or hit order.
+    struct Control {
+        ui::Target target;
+        size_t first, end;
+        ui::ButtonStyle style;
+        bool segment;
+    };
+    Vector<Control> controls;
+    bool tintOnly = false;
+    uint64_t feedbackFrame = 0;
+    void control(ui::Target, size_t first, ui::ButtonStyle, bool segment = false);
+    void tint(const Control&);
     float feedback(R, ui::Act, size_t index = 0, bool active = false);
     ui::Color hoverFill(float amount) const;
     void themeButton(R, ui::Ink background);
@@ -304,6 +317,7 @@ struct Studio::Impl {
     Vector<ui::PlotArea> plots;
     Vector<ui::Band> bands;
     size_t traceCount = 0, bandCount = 0;
+    size_t inspectorStart = 0;
     Vector<ui::DeviceRow> fets, tlmGroups;
     std::span<const ui::DeviceRow> devices;
     bool showSwitcher() const { return !fets.empty() && !tlmGroups.empty(); }

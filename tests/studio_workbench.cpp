@@ -1854,6 +1854,28 @@ static void checkThresholdDrag() {
 }
 
 void checkWorkbench(Workspace& w) {
+    for (float width : {1080.f, 1280.f}) {
+        Studio view;
+        view.resize(width, 800);
+        if (width < 1160) press(view, w, ui::Act::toggleInspector);
+        view.hover(-1, -1);
+        auto& scene = StudioTestAccess::layout(view, w);
+        const auto open = target(view, w, ui::Act::open);
+        const auto revision = scene.revision;
+        view.animationsEnabled = true;
+        for (double time : {0., 200.}) {
+            CHECK(view.hover(time ? -1.f : open.x + 4, time ? -1.f : open.y + 4));
+            for (double step : {0., 70., 140.}) {
+                view.advanceAnimations(time + step);
+                scene.build(w);
+                CHECK(scene.revision == revision);
+                CHECK(view.animating() == (step < 140.));
+            }
+        }
+        view.invalidate();
+        scene.build(w);
+        CHECK(scene.revision != revision);
+    }
     checkEditorFocus(w);
     checkThemeAndFocus(w);
     checkContrast(w);
