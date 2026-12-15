@@ -55,13 +55,14 @@ private:
                     return;
                 }
             }
-            if (!exists(dest, error)) continue;
+            const auto status = fileStatus(dest, error);
+            if (!std::filesystem::exists(status)) continue;
             for (auto& src : sources)
                 if (samePath(src, dest, error)) {
                     error = "Output would overwrite an input: " + dest;
                     return;
                 }
-            if (isDirectory(dest, error)) {
+            if (std::filesystem::is_directory(status)) {
                 error = "Expected output file: " + dest;
                 return;
             }

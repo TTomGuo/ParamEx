@@ -1,6 +1,7 @@
 #pragma once
 #include "core/types.h"
 #include "win32.h"
+#include <filesystem>
 #include <string_view>
 namespace px {
 Text environmentPath(const wchar_t* name);
@@ -16,8 +17,8 @@ Text parentPath(const Text& path);
 Text fileName(const Text& path);
 Text relativePath(const Text& path,const Text& base,Text& error,bool preserveCase=false);
 bool samePath(const Text& a,const Text& b,Text& error);
-bool isDirectory(const Text& path,Text& error);
-bool exists(const Text& path,Text& error);
+std::filesystem::file_status fileStatus(const Text& path,Text& error);
+inline bool exists(const Text& path,Text& error) { return std::filesystem::exists(fileStatus(path,error)); }
 Vector<Text> listFiles(const Text& directory,Text& error,bool recursive=false,const Text& exclude={});
 bool makeDirectory(const Text& path,Text& error);
 bool makeDirectories(const Text& path,Text& error);

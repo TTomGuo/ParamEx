@@ -56,32 +56,4 @@ bool appendUtf8(Text& out, char32_t code) {
     return true;
 }
 
-std::u16string utf16(std::string_view text, Text& error) {
-    error.clear();
-    std::u16string out;
-    for (size_t i=0; i<text.size();) {
-        auto code = nextUtf8(text,i);
-        if (code == invalidCode) { error = invalidUnicode; return {}; }
-        if (code < 0x10000) out += static_cast<char16_t>(code);
-        else {
-            code -= 0x10000;
-            out += static_cast<char16_t>(0xd800 + (code >> 10));
-            out += static_cast<char16_t>(0xdc00 + (code & 1023));
-        }
-    }
-    return out;
-}
-Text utf8(std::u16string_view text, Text& error) {
-    error.clear();
-    Text out;
-    for (size_t i=0;i<text.size();++i) {
-        char32_t code = text[i];
-        if (code >= 0xd800 && code <= 0xdbff) {
-            if (++i == text.size() || text[i] < 0xdc00 || text[i] > 0xdfff) { error = invalidUnicode; return {}; }
-            code = 0x10000 + ((code-0xd800)<<10) + (text[i]-0xdc00);
-        }
-        if (!appendUtf8(out,code)) { error = invalidUnicode; return {}; }
-    }
-    return out;
-}
 }

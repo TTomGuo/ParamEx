@@ -748,7 +748,7 @@ std::optional<ContextTarget> Studio::contextAt(Workspace& w, float x, float y) {
     if (!r.sweep.empty() && r.sweep != fileName(r.source)) label += " · " + r.sweep;
     Text error;
     auto path = joinPath(w.base, r.source, error);
-    if (!exists(path, error) || isDirectory(path, error) || !error.empty()) path.clear();
+    if (!std::filesystem::is_regular_file(fileStatus(path, error)) || !error.empty()) path.clear();
     return ContextTarget{entry.row, scopeFor(entry.act), std::move(label), std::move(path)};
 }
 void Studio::remove(Workspace& w, size_t row, RemovalScope scope) {

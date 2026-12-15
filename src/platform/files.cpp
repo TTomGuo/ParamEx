@@ -95,7 +95,7 @@ Vector<Text> loadRecentSessions(const Text& file) {
     for (const auto& entry : array.children) {
         Text problem;
         const auto& path = entry.text;
-        if (entry.kind != Json::String || !sessionPath(path) || !exists(path, problem) || isDirectory(path, problem) ||
+        if (entry.kind != Json::String || !sessionPath(path) || !fs::is_regular_file(fileStatus(path, problem)) ||
             !problem.empty() || std::ranges::any_of(paths, [&](const Text& p) { return samePath(path, p, problem); })) continue;
         paths.push_back(path);
         if (paths.size() == recentLimit) break;
@@ -159,21 +159,13 @@ Text relativePath(const Text& path, const Text& base, Text& error, bool preserve
     for (; next != dest.end(); ++next) relative /= *next;
     return relative.empty() ? "." : utf8Path(relative, error);
 }
-bool exists(const Text& path, Text& error) {
+std::filesystem::file_status fileStatus(const Text& path, Text& error) {
     auto native = nativePath(path, error);
-    if (!error.empty()) return false;
-    std::error_code ec;
-    auto result = fs::exists(native, ec);
-    if (ec) fail("Cannot inspect", path, error, ec.value());
-    return result;
-}
-bool isDirectory(const Text& path, Text& error) {
-    auto native = nativePath(path, error);
-    if (!error.empty()) return false;
+    if (!error.empty()) return {};
     std::error_code ec;
     auto status = fs::status(native, ec);
     if (ec && status.type() != fs::file_type::not_found) fail("Cannot inspect", path, error, ec.value());
-    return fs::is_directory(status);
+    return status;
 }
 namespace {
 void appendProblem(Text& diagnostics, const Text& problem) {

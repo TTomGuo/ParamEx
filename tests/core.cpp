@@ -2,6 +2,7 @@
 #include "core/numeric.h"
 #include "core/utf.h"
 #include "io/session.h"
+#include "platform/dialogs.h"
 #include "platform/files.h"
 #include <clocale>
 #include <cmath>
@@ -85,9 +86,12 @@ void test_core() {
     CHECK(!std::isfinite(prefix.extend(copy).slope));
     CHECK(prefix.extend(offset).slope == regress(offset).slope);
     CHECK(quantile({2,0,3,1},0.25)==0.75 && quantile({2,0,3,1},0.75)==2.25);
-    CHECK(utf8(utf16("試料 µ Φ 🧪",error),error)=="試料 µ Φ 🧪");
-    CHECK(utf16("\xed\xa0\x80",error).empty() && error==invalidUnicode);
-    CHECK(utf8(std::u16string(1,char16_t(0xd800)),error).empty() && error==invalidUnicode);
+    const auto wide = wideText("試料 µ Φ 🧪", error);
+    CHECK(error.empty() && !wide.empty() && wide.back() == L'\0');
+    CHECK(narrowPath({wide.data(),wide.size()-1},error)=="試料 µ Φ 🧪");
+    CHECK(wideText("\xed\xa0\x80",error).empty() && error==invalidUnicode);
+    error.clear();
+    CHECK(narrowPath(std::wstring(1,wchar_t(0xd800)),error).empty() && error==invalidUnicode);
     auto unicodeJson=parseJson("{\"key\":[null,true,false,\"\\uD83E\\uDDEA\"]}",error);
     CHECK(unicodeJson.find("key") && unicodeJson.find("key")->children.at(3).text=="🧪");
     for (auto bad:{"01","1e","1e999","[1,]","{\"x\":1,\"x\":2}","\"\\ud800\"","{} tail"}) {

@@ -22,6 +22,4 @@ size_t utf8Ceil(std::string_view text, size_t offset);
 char32_t nextUtf8(std::string_view text, size_t& offset);
 bool validUtf8(std::string_view text);
 bool appendUtf8(Text& out, char32_t code);
-std::u16string utf16(std::string_view text, Text& error);
-Text utf8(std::u16string_view text, Text& error);
 }

@@ -48,17 +48,10 @@ Text pathOf(IShellItem* item, Text& error) {
 } // namespace
 Vector<Text> pickPaths(HWND owner, Picker kind, Text& error) {
     if (!error.empty()) return {};
-    ComPtr<IFileOpenDialog> open;
     ComPtr<IFileDialog> dialog;
     const bool reading = kind == Picker::files || kind == Picker::folder;
-    if (reading) {
-        if (!check(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&open)),
-                   error))
-            return {};
-        dialog = open;
-    } else if (!check(CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog)),
-                      error))
-        return {};
+    const auto& type = reading ? CLSID_FileOpenDialog : CLSID_FileSaveDialog;
+    if (!check(CoCreateInstance(type, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog)), error)) return {};
     DWORD options = 0;
     if (!check(dialog->GetOptions(&options), error)) return {};
     options |= FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR;
@@ -83,8 +76,9 @@ Vector<Text> pickPaths(HWND owner, Picker kind, Text& error) {
     if (!check(hr, error)) return {};
     Vector<Text> paths;
     if (kind == Picker::files) {
+        ComPtr<IFileOpenDialog> open;
         ComPtr<IShellItemArray> items;
-        if (!check(open->GetResults(&items), error)) return {};
+        if (!check(dialog.As(&open), error) || !check(open->GetResults(&items), error)) return {};
         DWORD count = 0;
         if (!check(items->GetCount(&count), error)) return {};
         for (DWORD i = 0; i < count; ++i) {

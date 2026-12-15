@@ -414,7 +414,7 @@ struct Desktop {
             Vector<wchar_t> value(size_t(GetWindowTextLengthW(editor)) + 1);
             const auto used = GetWindowTextW(editor, value.data(), int(value.size()));
             Text error;
-            auto text = utf8(std::u16string(value.begin(), value.begin() + used), error);
+            auto text = narrowPath({value.data(), size_t(used)}, error);
             if (!error.empty() || !studio.commit(data, text, error)) {
                 if (how == EditEnd::commit) {
                     report(std::move(error));
@@ -657,7 +657,7 @@ struct Desktop {
         if (a == Action::openRecent) {
             const auto& path = studio.openRecentPath;
             Text error;
-            if ((!exists(path, error) || isDirectory(path, error)) && error.empty()) {
+            if (!std::filesystem::is_regular_file(fileStatus(path, error)) && error.empty()) {
                 removeRecentSession(recentFile, studio.recentSessions, path);
                 report("Removed missing session from Recent: " + fileName(path));
             } else {

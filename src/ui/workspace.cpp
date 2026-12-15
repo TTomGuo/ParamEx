@@ -346,7 +346,7 @@ bool Workspace::load(std::span<const Text> paths, Text& error, const Text& exclu
             if (!error.empty()) break;
             Text problem;
             bool found = false;
-            if (isDirectory(path, problem))
+            if (std::filesystem::is_directory(fileStatus(path, problem)))
                 for (auto& child : listFiles(path, problem, true, excludeDirectory))
                     if (measurementExtension(child)) {
                         if ((child.ends_with(".csv") || child.ends_with(".tsv")) &&
