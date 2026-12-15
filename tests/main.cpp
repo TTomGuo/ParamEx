@@ -1,7 +1,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <string_view>
-void benchmark();
+void benchmark(const std::filesystem::path&);
 void test_core();
 void test_updater();
 void test_session();
@@ -15,8 +15,8 @@ void render_previews(const std::filesystem::path&);
 void checkExplorerIcon(const wchar_t* executable);
 
 int wmain(int argc,wchar_t** argv) {
-    if (argc==2 && std::wstring_view(argv[1])==L"--bench") {
-        benchmark();
+    if ((argc==2 || argc==3) && std::wstring_view(argv[1])==L"--bench") {
+        benchmark(argc==3 ? argv[2] : L"");
         return 0;
     }
     if (argc==3 && std::wstring_view(argv[1])==L"--render-previews") {

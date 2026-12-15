@@ -182,11 +182,12 @@ void frames(Workspace& work) {
 }
 } // namespace
 
-void benchmark() {
+void benchmark(const fs::path& fixedInput) {
     Fixture fixture(true);
     frames(fixture.work);
     const auto input = fixture.dir / "batch";
-    generate(input);
+    if (fixedInput.empty()) generate(input);
+    else fs::copy(fixedInput, input, fs::copy_options::recursive);
     Text error;
     const auto dir = pathText(input);
     auto files = listFiles(dir, error);
