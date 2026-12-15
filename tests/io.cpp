@@ -597,6 +597,20 @@ void test_io() {
               parsed[0].columns[1].values == Vector<double>{std::string_view(header) == "VD,Info,ID" ? 3. : 2.});
     }
     CHECK(readMeasurement("dup.csv","VG,V,ID\n1,2,3",error).empty() && error.find("Ambiguous") != Text::npos);
+    for (size_t skipped : {199u, 200u}) {
+        const auto flat = readMeasurement("limit.csv", Text(skipped, '\n') + "VG,ID [mA]\n1,2", error);
+        CHECK((flat.size() == 1) == (skipped == 199));
+        Grid gridAtLimit(skipped);
+        gridAtLimit.push_back({"VG", "ID [mA]"});
+        gridAtLimit.push_back({1., 2.});
+        const auto bytesAtLimit = writeWorkbook({{"Limit", gridAtLimit}}, error);
+        const auto sheetAtLimit = readMeasurement("limit.xlsx", bytesAtLimit, error);
+        CHECK(error.empty() && sheetAtLimit.size() == 1);
+        if (skipped == 199)
+            CHECK(flat.front().get(Role::ID)->at(0) == .002 && sheetAtLimit.front().get(Role::ID)->at(0) == .002);
+        else
+            CHECK(sheetAtLimit.front().columns.empty() && !sheetAtLimit.front().diagnostics.empty());
+    }
     const auto explicitPair = readMeasurement("named.csv","SetupTitle,A\nDataName,VDS,V\nDataValue,1,2",error);
     CHECK(error.empty() && explicitPair.size() == 1 && explicitPair[0].get(Role::VG)->at(0) == 2.);
     // Without DataName this is also a scalar VD=17 with malformed units.

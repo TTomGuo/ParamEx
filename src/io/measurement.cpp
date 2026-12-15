@@ -604,9 +604,24 @@ bool setupRecord(Row row) {
         return roleOf(v) != Role::Unknown && !unitShift(v,bias);
     });
 }
+// Both flat grammars bind the original decimal text after resolving header units.
+struct FlatRows {
+    std::optional<Delimited> file;
+    std::span<const Vector<Text>> sheet;
+
+    bool next(Vector<View>& row, Text& error, DialectEvidence* evidence = nullptr) {
+        if (file) return file->next(row, error, evidence);
+        if (sheet.empty()) return false;
+        row.clear();
+        row.reserve(sheet.front().size());
+        for (auto& cell : sheet.front()) row.push_back(trimWhitespace(cell));
+        sheet = sheet.subspan(1);
+        return true;
+    }
+};
 // A setup row can contain column names too. Another header before samples
 // resolves the tie. Check sample positions, not the ancillary date/index cell.
-bool headerAhead(Row candidate, auto next) {
+bool headerAhead(Row candidate, FlatRows probe) {
     Vector<std::pair<size_t,int>> positions;
     for (size_t i = 0; i < candidate.size(); ++i) {
         const auto role = roleOf(candidate[i]);
@@ -616,9 +631,9 @@ bool headerAhead(Row candidate, auto next) {
         positions.emplace_back(i,columnShift(candidate[i],role,problem).value_or(0));
     }
     Vector<View> row;
-    Text decimal;
+    Text decimal, ignored;
     for (size_t i = 0; i < 200; ++i) {
-        if (!next(row)) return false;
+        if (!probe.next(row, ignored)) return false;
         if (setupRecord(row)) continue;
         for (auto [j,shift] : positions) {
             double raw;
@@ -635,10 +650,10 @@ struct Columns {
     struct Binding { size_t pos; Shift shift; size_t bad = 0, firstBad = 0; };
     Vector<Binding> indices;
     Text decimal;
-    bool infer(Row row, Sweep& sweep, Text& error, auto laterHeader) {
+    bool infer(Row row, Sweep& sweep, Text& error, const FlatRows& remaining) {
         if (row.size() < 2 || setupRecord(row) || columnCount(row) < 2) return false;
         const Role first = roleOf(row.front());
-        if ((first == Role::Unknown || first == Role::VG || first == Role::VD) && laterHeader()) return false;
+        if ((first == Role::Unknown || first == Role::VG || first == Role::VD) && headerAhead(row, remaining)) return false;
         return bind(row, sweep, error);
     }
     bool bind(Row row, Sweep& sweep, Text& error) {
@@ -838,50 +853,55 @@ Vector<Sweep> TaggedSweeps::read(Delimited file, Text& error, DialectEvidence* e
     return finish(error);
 }
 
-Vector<Sweep> decodeSweeps(Delimited file,View filename,Text& error,DialectEvidence* evidence = nullptr) {
-    bool independentHeader = false;
-    Vector<View> row;
-    Vector<Sweep> sweeps;
-    Setup setup;
+void readFlat(FlatRows rows, Setup& setup, Sweep& sweep, Text& error, DialectEvidence* evidence = nullptr) {
     Columns columns;
-    size_t line = 0;
-    // Structural evidence anywhere in the source takes precedence over flat inference,
-    // including DataValue after what looks like an ancillary-column flat header.
-    for (auto probe = file.remaining(); probe.next(row,error,evidence);)
-        if (control(marker(row.front()))) return TaggedSweeps{}.read(file.remaining(), error, evidence);
-    if (!error.empty()) return {};
-    while (file.next(row,error,evidence)) {
-        ++line;
-        if (row.size() == 1 && row.front().empty()) continue;
-        if (evidence && (!sweeps.empty() || setupRecord(row))) file.attribute(*evidence);
-        if (sweeps.empty()) {
-            if (padding(row)) continue;
+    Vector<View> row;
+    bool independentHeader = false;
+    for (size_t line = 1; error.empty() && rows.next(row, error, evidence); ++line) {
+        if (rows.file) {
+            if (row.size() == 1 && row.front().empty()) continue;
+            if (evidence && (!sweep.columns.empty() || setupRecord(row))) rows.file->attribute(*evidence);
+        } else if (taggedData(row)) {
+            error = "Tagged measurement record on flat workbook sheet; use a plain header and data rows.";
+            break;
+        }
+        if (sweep.columns.empty()) {
+            if (rows.file && padding(row)) continue;
             if (line > 200) break;
-            Sweep sweep;
-            if (columns.infer(row, sweep, error, [&] {
-                auto probe = file.remaining();
-                Text ignored;
-                return headerAhead(row,[&](Vector<View>& cells) { return probe.next(cells,ignored); });
-            })) {
-                independentHeader = file.independent();
-                if (evidence) {
-                    file.attribute(*evidence);
-                    evidence->recognized |= independentHeader;
-                }
-                sweep.name = filename.substr(filename.find_last_of("/\\")+1);
-                setup.apply(sweep);
-                sweeps.push_back(std::move(sweep));
-            } else if (!error.empty()) {
-                if (evidence && file.independent()) evidence->recognized = true; // Failed binding, not a missing header.
-                return {};
-            } else setup.add(row);
-        } else if (flatBoundary(row)) { error = flatBlockError; return {}; }
-        else if (columns.sample(row,line,sweeps.back()) && evidence && independentHeader && file.independent())
+            const bool bound = columns.infer(row, sweep, error, rows);
+            if (rows.file && evidence && (bound || !error.empty())) {
+                independentHeader = rows.file->independent();
+                evidence->recognized |= independentHeader;
+                if (bound) rows.file->attribute(*evidence);
+            }
+            if (!bound) {
+                if (error.empty()) setup.add(row);
+            } else if (rows.file) setup.apply(sweep);
+            else {
+                for (auto& col : sweep.columns) col.values.reserve(rows.sheet.size());
+            }
+        } else if (flatBoundary(row)) {
+            error = flatBlockError;
+            break;
+        } else if (columns.sample(row, line, sweep) && evidence && independentHeader && rows.file->independent())
             evidence->independent = true;
     }
+    if (error.empty()) columns.finish(sweep);
+}
+
+Vector<Sweep> decodeSweeps(Delimited file, View filename, Text& error, DialectEvidence* evidence = nullptr) {
+    // Structural evidence anywhere in the source takes precedence over flat inference,
+    // including DataValue after what looks like an ancillary-column flat header.
+    Vector<View> row;
+    for (auto probe = file.remaining(); probe.next(row,error,evidence);)
+        if (control(marker(row.front()))) return TaggedSweeps{}.read(std::move(file), error, evidence);
     if (!error.empty()) return {};
-    if (sweeps.empty()) error = noHeader;
-    if (!sweeps.empty()) columns.finish(sweeps.back());
+    Setup setup;
+    Vector<Sweep> sweeps(1);
+    sweeps.front().name = filename.substr(filename.find_last_of("/\\")+1);
+    readFlat({std::move(file), {}}, setup, sweeps.front(), error, evidence);
+    if (error.empty() && sweeps.front().columns.empty()) error = noHeader;
+    if (!error.empty()) return {};
     return sweeps;
 }
 
@@ -954,11 +974,6 @@ Vector<Sweep> textSweeps(View bytes, View filename, const Text& ext,Text& error)
     return {};
 }
 
-void views(const Vector<Text>& cells, Vector<View>& out) {
-    out.clear();
-    out.reserve(cells.size());
-    for (auto& cell : cells) out.push_back(trimWhitespace(cell));
-}
 bool named(View sheet, View prefix) {
     return sheet.size() >= prefix.size() && asciiEqual(sheet.substr(0, prefix.size()), prefix) &&
         (sheet.size() == prefix.size() || sheet[prefix.size()] == '(' || sheet[prefix.size()] == ' ');
@@ -976,43 +991,18 @@ Vector<Sweep> bookSweeps(View bytes,Text& error) {
         if (named(name,"List")) {
             for (const auto& config : book) {
                 const View configName = trimWhitespace(config.name);
-                if (named(configName, "Setup") && asciiEqual(trimWhitespace(configName.substr(5)), trimWhitespace(name.substr(4))))
-                    for (const auto& cells : config.rows) {
-                        views(cells,row);
-                        if (taggedData(row)) { headerError = "Measurement record in paired Setup sheet"; break; }
-                        setup.add(row);
-                    }
+                if (!named(configName, "Setup") || !asciiEqual(trimWhitespace(configName.substr(5)), trimWhitespace(name.substr(4))))
+                    continue;
+                FlatRows metadata{{}, config.rows};
+                while (metadata.next(row, headerError)) {
+                    if (taggedData(row)) { headerError = "Measurement record in paired Setup sheet"; break; }
+                    setup.add(row);
+                }
             }
         }
         auto& sweep = out.emplace_back();
         sweep.name = sheet.name;
-        Columns columns;
-        for (size_t i = 0; headerError.empty() && i < sheet.rows.size(); ++i) {
-            views(sheet.rows[i],row);
-            if (taggedData(row)) {
-                headerError = "Tagged measurement record on flat workbook sheet; use a plain header and data rows.";
-                break;
-            }
-            if (sweep.columns.empty()) {
-                if (i >= 200) break;
-                if (!columns.infer(row, sweep, headerError, [&] {
-                    size_t j = i+1;
-                    return headerAhead(row,[&](Vector<View>& cells) {
-                        if (j == sheet.rows.size()) return false;
-                        views(sheet.rows[j++],cells);
-                        return true;
-                    });
-                })) {
-                    if (!headerError.empty()) break;
-                    setup.add(row);
-                } else {
-                    for (auto& col : sweep.columns) col.values.reserve(sheet.rows.size() - i - 1);
-                }
-            } else if (flatBoundary(row)) {
-                headerError = flatBlockError;
-                break;
-            } else columns.sample(row, i + 1, sweep);
-        }
+        readFlat({{}, sheet.rows}, setup, sweep, headerError);
         if (!headerError.empty()) {
             sweep.columns.clear();
             sweep.diagnostics.push_back(std::move(headerError));
@@ -1029,7 +1019,6 @@ Vector<Sweep> bookSweeps(View bytes,Text& error) {
             }
             sweep.diagnostics.emplace_back(noHeader);
         }
-        columns.finish(sweep);
         setup.apply(sweep);
     }
     if (out.empty()) error = "Workbook contains no measurement sheets";
