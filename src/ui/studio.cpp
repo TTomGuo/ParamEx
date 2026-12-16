@@ -301,7 +301,6 @@ void Studio::resize(float w, float h) {
             if (!compact && impl->overlayOpen && editingInspector) impl->inspectorClosed = false;
             impl->overlayOpen = compact && editingInspector;
             impl->inspectorFold = {-1};
-            if (impl->menu == Act::regime) impl->menu = Act::none;
         }
         impl->width = w;
         impl->height = h;
@@ -518,10 +517,11 @@ void Studio::Impl::beginSegments(Pill& pill, float origin) {
     pillItem = items.size();
     box({origin}, selection, Tokens::control);
 }
-void Studio::Impl::segment(R r, Str title, Act act, size_t index, bool active) {
+void Studio::Impl::segment(R r, Str title, Act act, size_t index, bool active, short inset) {
     if (active) {
         auto& pill = items[pillItem].r;
         pill = {pill.x + animate(track->offset, r.x - pill.x, 160), r.y, animate(track->width, r.w, 160), r.h};
+        if (inset) pill = insetRect(pill, {inset, inset, inset, inset});
         items[pillItem - 1].r = pill;
     }
     const auto first = items.size();
@@ -731,7 +731,7 @@ void Studio::Impl::build(Workspace& w) {
                     add(Mark::focus, s.editRect, colors[accent], Tokens::pill);
                 else {
                     box(s.editRect, raised);
-                    add(Mark::highlight, target.r, colors[accent], Tokens::pill);
+                    add(Mark::highlight, target.r, colors[accent], Tokens::control);
                 }
                 break;
             }
@@ -1108,7 +1108,7 @@ const Target* Studio::Impl::targetAt(float x, float y) const {
         if (s.savePrompt || menu == Act::none || t.act == Act::choice) return &t;
         if (menu == Act::exports) return nullptr;
         if (t.act == Act::open || t.act == Act::save || t.act == Act::exports ||
-            t.act == Act::regime || t.act == Act::search) return &t;
+            t.act == Act::search) return &t;
     }
     return nullptr;
 }
@@ -1133,7 +1133,7 @@ Cursor Studio::cursorAt(float x, float y) const {
     if (const auto* t = u.targetAt(x, y)) {
         switch (t->act) {
         case Act::search: case Act::edit: case Act::bound: return Cursor::ibeam;
-        case Act::apply: case Act::source: case Act::applyLotCi:
+        case Act::apply: case Act::applyLotCi:
         case Act::resetAll: case Act::copy: return Cursor::hand;
         default: return Cursor::arrow;
         }
@@ -1408,11 +1408,21 @@ StudioAction Studio::key(Workspace& w, unsigned vk, bool ctrl, bool shift) {
                 u.touch();
                 return StudioAction::none;
             }
+        } else if (u.keyboardFocus && u.focusTarget.act == Act::regime && (vk == 37 || vk == 39)) {
+            constexpr size_t count = std::size(regimeOptions);
+            const auto next = (u.focusTarget.index + (vk == 37 ? count - 1 : 1)) % count;
+            for (size_t i = 0; i < u.targets.size(); ++i) {
+                const auto& tab = u.targets[i];
+                if (tab.act != Act::regime || tab.index != next) continue;
+                u.keyboardFocus = i;
+                u.focusTarget = tab;
+                return u.activate(w, tab);
+            }
         } else if (u.keyboardFocus && (vk == 13 || vk == 32)) {
             const auto target = u.targets[*u.keyboardFocus];
             // Space also posts a printable WM_CHAR. Enter starts text input.
             if (target.act == Act::search && vk == 32) return StudioAction::none;
-            u.keyboardFocus.reset();
+            if (target.act != Act::regime) u.keyboardFocus.reset();
             u.touch();
             if (target.act == Act::confirm) return static_cast<StudioAction>(target.index);
             return u.activate(w, target);

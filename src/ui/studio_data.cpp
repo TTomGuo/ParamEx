@@ -82,6 +82,8 @@ double gateVoltage(Str br) {
     return br.starts_with("VGS=") && br.ends_with(" V") && parseNumber(br.substr(4, br.size() - 6), v) ? v
                                                                                                        : missing;
 }
+constexpr float labelWidth = 76, valueOffset = labelWidth + 8;
+constexpr float rowGap = 7, rowStep = Tokens::controlH + rowGap;
 constexpr float addGap = 6, addButtonH = 24;
 constexpr size_t maxLayers = 4;
 size_t layerRows(const Geometry& g, size_t inheritedRows) {
@@ -483,7 +485,7 @@ R Studio::Impl::notice(R area, Str text, Ink fill, Ink ink, NoticeScroll* scroll
 Studio::Impl::R Studio::Impl::inspectorInput(Target target, Str unit, bool enabled) {
     const auto cell = target.r;
     const bool editable = enabled && !s.readOnly;
-    plate(cell, editable ? raised : bg, edge, Tokens::pill);
+    plate(cell, editable ? raised : bg, edge, Tokens::control);
     if (!unit.empty()) target.suffix = measure.advance(unit, 11) + 12;
     if (editable) control(target, items.size() - 1, {}, Feedback::input);
     if (!unit.empty()) {
@@ -500,20 +502,21 @@ void Studio::Impl::inspector(Workspace& w) {
     r.w = Tokens::inspectorW;
     sidePanel(r, compactInspector);
     const float x = r.x + Tokens::inspectorPad, ww = r.w - 2 * Tokens::inspectorPad;
-    const float column = (ww - 8) / 2, second = x + column + 8;
+    const float valueX = x + valueOffset, valueW = ww - valueOffset;
     const auto g = geometryAt(w, s.selected);
     const bool available = s.selected < w.results.size();
     auto* d = w.device(s.selected);
-    float y = r.y + 60;
-    centerText({x, r.y + 6, 128, 32}, "Device Geometry", {13, primary, true});
+    float y = r.y + 42;
+    centerText({x, r.y + 8, 128, 32}, "Device Geometry", {13, primary, true});
     if (d && !s.tlm && !s.readOnly) {
-        R apply{x + ww - 103, r.y + 6, 103, 32};
+        R apply{x + ww - 103, r.y + 8, 103, 32};
         centerText(apply, "Apply W/L → All", {11, shade, true, 2});
         hit(apply, Act::apply);
     }
     const double voltage = gate < branches.size() ? gateVoltage(branches[gate]) : missing;
-    bool rawLength = s.tlm && available && w.results[s.selected].family == "TLM" && !w.results[s.selected].source.empty();
-    auto fieldBox = [&](float xx, float wwCell, Field id, Str name, Str unit, float h = Tokens::rowH, size_t layer = 0) {
+    const bool rawLength = s.tlm && available && w.results[s.selected].family == "TLM" && !w.results[s.selected].source.empty();
+    auto fieldBox = [&](float xx, float wwCell, Field id, Str name, Str unit, size_t layer = 0) {
+        constexpr float h = Tokens::controlH;
         R cell{xx, y, wwCell, h};
         const double v = rawLength && id == Field::length ? w.results[s.selected].lengthUm
                                                          : fieldValue(g, parameter(id), voltage, w.fallbackVds, layer);
@@ -524,42 +527,29 @@ void Studio::Impl::inspector(Workspace& w) {
         const R numberBox = inspectorInput({cell, Act::edit, size_t(id), layer, pad},
                                            !ohmic && std::isfinite(v) ? unit : Str{},
                                            available && (id != Field::gateValue || std::isfinite(voltage)));
-        centerText(layerCell ? R{xx + 4, y, pad - 6, h} : R{xx, y - 22, wwCell, 20}, name, {11, muted});
+        centerText(layerCell ? R{xx + 4, y, pad - 6, h} : R{x, y, labelWidth, h}, name, {layerCell ? 11.f : 12.f, muted});
         centerText(numberBox, middle(measure, value, numberBox.w, 12, true), {12, primary, true});
     };
-    if (s.tlm && !rawLength) fieldBox(x, column, Field::gateValue, "V_{GS}", "V");
-    else fieldBox(x, column, s.tlm ? Field::length : Field::width, s.tlm ? "Channel Length L" : "Channel Width W", "µm");
-    fieldBox(second, column, s.tlm ? Field::width : Field::length,
-             s.tlm ? "Channel Width W" : "Channel Length L", "µm");
-    y += 61;
-    const bool transfer = d && available && w.results[s.selected].family == "Transfer";
-    fieldBox(x, s.tlm ? column : ww, Field::ci, s.tlm ? "C_{ox}" : "Gate Capacitance C_{ox}", "nF/cm²");
-    if (s.tlm) fieldBox(second, column, Field::fallback, "V_{DS} (fallback)", "V");
-    else {
-        R stack{x + ww - 106, y - 23, 106, 21};
-        centerText(stack, stackOpen && !fets.empty() ? "Hide calculator" : "C_{ox} calculator", {11, shade, true, 2});
+    auto row = [&](Field id, Str name, Str unit) {
+        fieldBox(valueX, valueW, id, name, unit);
+        y += rowStep;
+    };
+    if (s.tlm && !rawLength) row(Field::gateValue, "Gate V_{GS}", "V");
+    else if (s.tlm) row(Field::length, "Length L", "µm");
+    row(Field::width, "Width W", "µm");
+    if (!s.tlm) row(Field::length, "Length L", "µm");
+    row(Field::ci, "Gate C_{ox}", "nF/cm²");
+    if (!s.tlm) {
+        const R stack{valueX, y, valueW, Tokens::controlH};
+        centerText({x, y, labelWidth, stack.h}, "Dielectric", {12, muted});
+        const bool open = stackOpen && !fets.empty();
+        const bool over = stack.contains(pointerX, pointerY);
+        box(stack, over ? selectedFill : raised, Tokens::control);
+        add(Mark::stroke, stack, colors[over ? accent : edge], Tokens::control, 1);
+        centerText({valueX + 10, y, valueW - 36, stack.h}, open ? "Hide calculator" : "C_{ox} calculator", {12, shade, true});
+        centerText({valueX + valueW - 26, y, 24, stack.h}, open ? "−" : "+", {13, shade, false, 1});
         if (!fets.empty()) hit(stack, Act::source);
-    }
-    y += 38;
-    if (available && !s.readOnly) {
-        R apply{x + ww - 92, y, 92, 24};
-        centerText(apply, "C_{ox} → All", {11, shade, true, 2});
-        hit(apply, Act::applyLotCi);
-    }
-    if (transfer) {
-        const auto regime = d->geometry.regime;
-        const R control{x, y, 112, 24};
-        compactButton(control, regime == Regime::sat ? "Regime · Sat" :
-            regime == Regime::lin ? "Regime · Lin" : "Regime · Auto", s.readOnly ? Act::none : Act::regime,
-            0, Chevron::down, menu == Act::regime);
-        if (menu == Act::regime) menuBox = control;
-    }
-    y += 32;
-    if (transfer && !w.results[s.selected].analysis.curves.empty() &&
-        (w.results[s.selected].condition.empty() || w.results[s.selected].condition.starts_with("Fallback"))) {
-        y += 20;
-        fieldBox(x, ww, Field::fallback, "Fallback V_{DS}", "V", Tokens::controlH);
-        y += 36;
+        y += rowStep;
     }
     const float reveal = animate(stackReveal, stackOpen && !s.tlm, 180);
     if (reveal > 0 && !s.tlm) {
@@ -573,70 +563,88 @@ void Studio::Impl::inspector(Workspace& w) {
         for (size_t i = 0; i < rows; ++i) {
             if (i) y += gap;
             const Text name = i < g.layers.size() && !g.layers[i].label.empty() ? g.layers[i].label : "L" + std::to_string(i + 1);
-            const R labelCell{x, y, labelW, Tokens::rowH};
+            const R labelCell{x, y, labelW, Tokens::controlH};
             inspectorInput({labelCell, Act::edit, size_t(Field::layerLabel), i}, {}, d != nullptr);
             centerText(labelCell, middle(measure, name, labelW - 6, Tokens::small, true), {Tokens::small, muted, true, 1});
-            fieldBox(numericX, cell, Field::epsilon, "ε_{r}", "", Tokens::rowH, i);
-            fieldBox(numericX + cell + gap, cell, Field::thickness, "t_{ox}", "nm", Tokens::rowH, i);
+            fieldBox(numericX, cell, Field::epsilon, "ε_{r}", "", i);
+            fieldBox(numericX + cell + gap, cell, Field::thickness, "t_{ox}", "nm", i);
             if (rows > 1 && d && !s.readOnly) {
-                R remove{x + ww - 24, y + 6, 20, 20};
+                R remove{x + ww - 24, y + 4, 20, 20};
                 const bool over = remove.contains(pointerX, pointerY);
                 if (over) box(remove, selectedFill, Tokens::pill);
                 add(Mark::close, remove, colors[over ? primary : muted]);
                 hit(remove, Act::removeLayer, i);
             }
-            y += Tokens::rowH;
+            y += Tokens::controlH;
         }
         if (d && !s.readOnly) {
             if (rows < maxLayers) compactButton({x, y + addGap, ww, addButtonH}, "+ Add layer", Act::addLayer);
             else centerText({x + 4, y + addGap, ww - 8, addButtonH}, "Max 4 layers", {Tokens::small, muted});
         }
-        y += 38;
+        y += addGap + addButtonH + 1 + rowGap;
         if (reveal < 1) {
             y = top + (y - top) * reveal;
-            items[clip].r = {r.x, top, r.w, y - top};
+            // Keep the following link clear of the clipped rows throughout the transition.
+            const float bottom = std::max(top, y - rowGap);
+            items[clip].r = {r.x, top, r.w, bottom - top};
             add(Mark::endClip, {});
-            while (targets.size() > first && targets.back().r.y + targets.back().r.h > y) targets.pop_back();
+            while (targets.size() > first && targets.back().r.y + targets.back().r.h > bottom) targets.pop_back();
         }
     }
-    inspectorFits(w, y);
+    const bool transfer = d && available && w.results[s.selected].family == "Transfer";
+    if (s.tlm || (transfer && !w.results[s.selected].analysis.curves.empty() &&
+                  (w.results[s.selected].condition.empty() || w.results[s.selected].condition.starts_with("Fallback"))))
+        row(Field::fallback, "Fallback V_{DS}", "V");
+    if (available && !s.readOnly) {
+        R apply{x + ww - 64, y - rowGap, 64, 24};
+        centerText(apply, "C_{ox} → All", {11, shade, true, 2});
+        hit(apply, Act::applyLotCi);
+    }
+    inspectorFits(w, y + 28, transfer);
 }
-void Studio::Impl::inspectorFits(Workspace& w, float y) {
+void Studio::Impl::inspectorFits(Workspace& w, float y, bool transfer) {
     auto r = s.layout.inspector;
     r.w = Tokens::inspectorW;
     const float x = r.x + Tokens::inspectorPad, ww = r.w - 2 * Tokens::inspectorPad;
-    const bool compact = y + 380 > height;
+    const float valueX = x + valueOffset, valueW = ww - valueOffset;
     line(r.x, y, width, y, edge);
-    y += 6;
-    if (!bands.empty()) {
-        centerText({x, y, 158, 32}, "Interactive Fit Windows", {13, primary, true});
-        const R reset{x + ww - 78, y, 78, 32};
-        centerText(reset, "Reset to Auto", {11, shade, true, 2});
-        if (!s.readOnly) hit(reset, Act::resetAll);
-        y += 36;
-        if (!compact) {
-            centerText({x, y, ww, 18}, "Drag plot handles or enter bounds.", {12, muted});
-            y += 28;
+    if (transfer || !bands.empty()) {
+        centerText({x, y + 9, 158, 32}, "Extraction & Fit", {13, primary, true});
+        if (!bands.empty()) {
+            const R reset{x + ww - 78, y + 9, 78, 32};
+            centerText(reset, "Reset to Auto", {11, shade, true, 2});
+            if (!s.readOnly) hit(reset, Act::resetAll);
         }
-        for (size_t i = 0; i < bands.size(); ++i) {
-            const auto& b = bands[i];
-            const Str title = b.metric == "SS" ? "Subthreshold Swing Window" :
-                              b.metric == "VT" ? "Threshold & Mobility Window" : "Output Fit Window";
-            const float labelH = compact ? 18.f : 22.f;
-            centerText({x, y, ww, labelH}, title, {11, muted});
-            y += labelH;
-            constexpr float gutter = 22;
-            const float boxW = (ww - gutter) / 2;
-            centerText({x + boxW, y, gutter, 30}, "→", {12, muted, false, 1});
-            for (int side : {0, 1}) {
-                const R bound{x + side * (boxW + gutter), y, boxW, 30};
-                const auto index = i * 2 + side;
-                const R numberBox = inspectorInput({bound, Act::bound, index, 0, 10}, "V", true);
-                add(Mark::boundText, centeredLine(numberBox, measure.layout("0", 12, true)),
-                    colors[primary], 12, int(index)).inspectorBound = true;
-            }
-            y += 38;
+        y += 43;
+    }
+    if (transfer) {
+        const auto current = w.device(s.selected)->geometry.regime;
+        centerText({x, y, labelWidth, Tokens::controlH}, "Regime", {12, muted});
+        box({valueX, y, valueW, Tokens::controlH}, railBg, Tokens::control);
+        beginSegments(regimePill, valueX);
+        const float tabW = valueW / std::size(regimeOptions);
+        for (size_t i = 0; i < std::size(regimeOptions); ++i) {
+            const auto& option = regimeOptions[i];
+            segment({valueX + i * tabW, y, tabW, Tokens::controlH}, option.title, s.readOnly ? Act::none : Act::regime,
+                    i, current == option.value, 2);
         }
+        y += rowStep;
+    }
+    for (size_t i = 0; i < bands.size(); ++i) {
+        const auto& b = bands[i];
+        const Str title = b.metric == "SS" ? "SS (V)" : b.metric == "VT" ? "V_{TH} / µ (V)" : "Output (V)";
+        centerText({x, y, labelWidth, Tokens::controlH}, title, {12, muted});
+        constexpr float gutter = 20;
+        const float boxW = (valueW - gutter) / 2;
+        centerText({valueX + boxW, y, gutter, Tokens::controlH}, "→", {12, muted, false, 1});
+        for (int side : {0, 1}) {
+            const R bound{valueX + side * (boxW + gutter), y, boxW, Tokens::controlH};
+            const auto index = i * 2 + side;
+            const R numberBox = inspectorInput({bound, Act::bound, index, 0, 8}, {}, true);
+            add(Mark::boundText, centeredLine(numberBox, measure.layout("0", 12, true)),
+                colors[primary], 12, int(index)).inspectorBound = true;
+        }
+        y += rowStep;
     }
     if (s.selected < w.results.size() && !w.results[s.selected].source.empty()) {
         const R exclude{x, r.y + r.h - 8 - Tokens::controlH, ww, Tokens::controlH};

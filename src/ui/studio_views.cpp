@@ -429,19 +429,17 @@ StudioAction Studio::Impl::activate(Workspace& w, const Target& t) {
     case Act::gateStep:
         if (t.index < branches.size()) gate = t.index;
         break;
+    case Act::regime:
+        if (!s.readOnly && t.index < std::size(regimeOptions) && !t.style.active)
+            w.setRegime(s.selected, regimeOptions[t.index].value, s.message);
+        break;
     case Act::open:
     case Act::save:
-    case Act::regime:
     case Act::exports:
         menu = menu == t.act ? Act::none : t.act;
         popover = {};
         break;
     case Act::choice:
-        if (menu == Act::regime) {
-            menu = Act::none;
-            if (!s.readOnly) w.setRegime(s.selected, Regime(t.index), s.message);
-            break;
-        }
         menu = Act::none;
         return static_cast<StudioAction>(t.index);
     case Act::reset:

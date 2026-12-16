@@ -115,9 +115,9 @@ def exercise(root, binary):
                     c = W.RECT()
                     assert rect(h, C.byref(c))
                     with client_pixels(h, (c.right, c.bottom)) as pixel:
-                        return pixel(round(778 * scale), round(110 * scale)) == 0xfcfbfa
+                        return pixel(round(868 * scale), round(93 * scale)) == 0xfcfbfa
                 wait(inspector_ready, 'inspector overlay')
-                click(h, 799, 115)
+                click(h, 880, 100)
                 editor = wait(lambda: find(h, None, 'Edit', None), 'Inspector width editor')
                 draft = C.create_unicode_buffer('invalid')
                 assert send(editor, 0xC, 0, C.addressof(draft), 2, 1000, None)

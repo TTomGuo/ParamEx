@@ -178,31 +178,60 @@ void checkActionButtons(Workspace w) {
     R firstBound;
     for (const auto& t : scene.targets) {
         if (t.act != Act::bound || !dock.contains(t.r.x, t.r.y)) continue;
-        CHECK(t.r.w == (grid.w - 22) / 2 && t.r.h == 30);
-        CHECK(t.r.x == grid.x + (t.index % 2) * (t.r.w + 22));
-        CHECK(t.suffix == scene.measure.advance("V", 11) + 12);
+        CHECK(t.r.w == (grid.w - 20) / 2 && t.r.h == 28);
+        CHECK(t.r.x == grid.x + (t.index % 2) * (t.r.w + 20));
+        CHECK(!t.suffix && containsRect(t.r, t.editorRect()));
+        for (Str value : {"−12.50", "−100.0", "-12.50", "-100.0"})
+            CHECK(scene.measure.advance(value, 12, true) <= t.editorRect().w);
         if (!bounds) firstBound = t.r;
         ++bounds;
     }
     CHECK(bounds == 4);
     CHECK(click(view, w, firstBound.x + firstBound.w - 12, firstBound.y + 15) == StudioAction::edit);
-    CHECK(view.editRect.x == firstBound.x + 10 && view.editValue.find('V') == Text::npos);
-    CHECK(view.editRect.x + view.editRect.w == firstBound.x + firstBound.w - scene.measure.advance("V", 11) - 16);
+    CHECK(view.editRect.x == firstBound.x + 8 && view.editValue.find('V') == Text::npos);
+    CHECK(view.editRect.x + view.editRect.w == firstBound.x + firstBound.w - 4);
     scene.build(w);
     CHECK(std::ranges::any_of(scene.items, [&](const Item& item) {
-        return item.text == "V" && firstBound.contains(item.r.x, item.r.y) && separate(item.r, view.editRect);
+        return item.text == "V_{TH} / µ (V)" && item.r.x + item.r.w < firstBound.x &&
+               firstBound.contains(firstBound.x, item.r.y) && separate(item.r, view.editRect);
     }));
     view.cancel();
     CHECK(containsRect(dock, wl) && containsRect(dock, ci) && separate(wl, ci));
-    for (auto [value, title] : {std::pair{Regime::auto_, "Regime · Auto"}, {Regime::sat, "Regime · Sat"}, {Regime::lin, "Regime · Lin"}}) {
-        CHECK(w.device(view.selected)->geometry.regime == value);
-        button(Act::regime, title, dock, 24, Mark::downChevron);
-        press(view, w, Act::regime);
-        CHECK(w.device(view.selected)->geometry.regime == value);
-        const auto next = value == Regime::auto_ ? Regime::sat : value == Regime::sat ? Regime::lin : Regime::auto_;
-        press(view, w, Act::choice, size_t(next));
+    const auto regime = [&] { return w.device(view.selected)->geometry.regime; };
+    CHECK(regime() == Regime::auto_);
+    constexpr Str labels[]{"Auto", "Lin", "Sat"};
+    constexpr Regime values[]{Regime::auto_, Regime::lin, Regime::sat};
+    for (size_t i : {1, 2, 0}) {
+        const auto tab = target(view, w, Act::regime, i);
+        CHECK(containsRect(dock, tab) && tab.x == grid.x + i * 52 && tab.w == 52 && tab.h == 28);
+        CHECK(tab.y + 35 == firstBound.y && view.cursorAt(tab.x + 1, tab.y + 1) == Cursor::arrow);
+        CHECK(std::ranges::any_of(scene.items, [&](const Item& item) {
+            return item.mark == Mark::text && item.text == labels[i] && containsRect(tab, item.r);
+        }));
+        press(view, w, Act::regime, i);
+        scene.build(w);
+        CHECK(scene.menu == Act::none && regime() == values[i]);
+        CHECK(std::ranges::any_of(scene.items, [&](const Item& item) {
+            return item.mark == Mark::fill && item.color == scene.colors[selection] && item.r.x == tab.x + 2 &&
+                   item.r.y == tab.y + 2 && item.r.w == tab.w - 4 && item.r.h == tab.h - 4;
+        }));
     }
-    CHECK(w.device(view.selected)->geometry.regime == Regime::auto_);
+    for (size_t i = 0; i < scene.targets.size(); ++i) {
+        view.key(w, 9, false);
+        if (scene.focusTarget.act == Act::regime) break;
+    }
+    CHECK(scene.keyboardFocus && scene.focusTarget.act == Act::regime && scene.focusTarget.index == 0);
+    view.key(w, 37, false);
+    CHECK(regime() == Regime::sat);
+    view.key(w, 39, false);
+    CHECK(regime() == Regime::auto_);
+    view.key(w, 9, false);
+    view.key(w, 13, false);
+    CHECK(regime() == Regime::lin);
+    view.key(w, 9, false, true);
+    view.key(w, 32, false);
+    CHECK(regime() == Regime::auto_ && scene.menu == Act::none);
+    view.cancel();
     Text error;
     CHECK(w.setExcluded(view.selected, true, error));
     view.invalidate();
@@ -278,6 +307,14 @@ void checkScene(Studio& view, Workspace& w) {
     const auto panel = std::ranges::find_if(scene.items, [&](const Item& i) {
         return i.mark == Mark::fill && i.r.x == dock.x && i.r.h == dock.h && i.color == scene.colors[surface];
     });
+    if (!w.results.empty() && !w.results[view.selected].source.empty()) {
+        const auto footer = target(view, w, Act::exclude);
+        CHECK(footer.x == scene.width - 254 && footer.y == scene.height - 36 && footer.w == 240 && footer.h == 28);
+        CHECK(std::ranges::any_of(scene.items, [&](const Item& item) {
+            return item.mark == Mark::line && item.r.x == dock.x && item.r.w == scene.width &&
+                   item.r.y == scene.height - 43.5f && item.r.h == item.r.y && item.size == 1;
+        }));
+    }
     float lowest = dock.y;
     for (const auto& item : scene.items) {
         if (panel != scene.items.end() && &item >= &*panel && dock.contains(item.r.x, item.r.y) && (item.mark == Mark::stroke || item.mark == Mark::rightChevron ||
@@ -292,6 +329,9 @@ void checkScene(Studio& view, Workspace& w) {
     for (const auto& t : scene.targets) {
         if (t.act != Act::exclude && dock.contains(t.r.x, t.r.y) && !w.results[view.selected].source.empty())
             CHECK(t.r.y + t.r.h <= target(view, w, Act::exclude).y - 8);
+        if (t.act == Act::edit && (t.index <= size_t(Field::ci) || t.index == size_t(Field::gateValue) ||
+                                  t.index == size_t(Field::fallback)))
+            CHECK(t.r.x == dock.x + 98 && t.r.w == 156 && t.r.h == 28);
         if (t.act != Act::addLayer) continue;
         const auto layerGrid = std::ranges::find_if(scene.items, [&](const Item& item) {
             return item.mark == Mark::stroke && item.r.x == t.r.x && item.r.w == 48 &&
@@ -348,6 +388,9 @@ void checkScenes(Workspace w) {
         press(view, w, Act::source);
         checkScene(view, w);
         const float oneLayer = view.layout.inspector.h;
+        const auto disclosure = target(view, w, Act::source);
+        CHECK(disclosure.y == target(view, w, Act::edit, size_t(Field::ci)).y + 35);
+        CHECK(disclosure.y + 35 == target(view, w, Act::edit, size_t(Field::epsilon)).y);
         for (size_t n = 2; n <= 4; ++n) {
             press(view, w, Act::addLayer);
             checkScene(view, w);
@@ -363,6 +406,8 @@ void checkScenes(Workspace w) {
             CHECK(press(view, w, Act::edit, size_t(Field::layerLabel), n - 1) == StudioAction::edit);
             CHECK(view.editValue == "HfO₂−δ" && view.commit(w, "", error));
             const auto remove = target(view, w, Act::removeLayer, n - 1);
+            CHECK(row.y + row.h < target(view, w, Act::applyLotCi).y);
+            CHECK(target(view, w, Act::applyLotCi).y + 24 < target(view, w, Act::regime).y);
             CHECK(remove.w == 20 && remove.h == 20 && separate(row, remove));
         }
         const auto& hits = StudioTestAccess::layout(view, w).targets;
@@ -672,7 +717,12 @@ void checkAnchors(Workspace w) {
                 checkFixed();
                 CHECK(scene.stackOpen == open && scene.bands.size() == 2 - mode);
                 CHECK(same(transfer, rect(Act::ivView, 0)) && same(output, rect(Act::ivView, 1)));
-                CHECK(same(footer, rect(Act::exclude)) && same(apply, rect(Act::applyLotCi)));
+                auto expected = apply;
+                if (open) {
+                    const auto add = rect(Act::addLayer);
+                    expected.y = add.y + add.h + 1;
+                }
+                CHECK(same(footer, rect(Act::exclude)) && same(expected, rect(Act::applyLotCi)));
                 press(view, w, Act::source);
             }
         }
@@ -699,9 +749,9 @@ void checkCursors(Workspace w) {
     for (auto act : {Act::open, Act::save, Act::exports, Act::compare, Act::theme, Act::guide,
                      Act::toggleRail, Act::toggleInspector, Act::workspace, Act::ivView, Act::branch,
                      Act::filter, Act::device, Act::member, Act::zoom, Act::row, Act::toggleTable,
-                     Act::regime, Act::exclude})
+                     Act::regime, Act::source, Act::exclude})
         CHECK(cursor(target(view, w, act)) == Cursor::arrow);
-    for (auto act : {Act::apply, Act::applyLotCi, Act::source, Act::resetAll, Act::copy})
+    for (auto act : {Act::apply, Act::applyLotCi, Act::resetAll, Act::copy})
         CHECK(cursor(target(view, w, act)) == Cursor::hand);
     for (int i = 0; i < 3; ++i) {
         const float x = u.width - (i + .5f) * Tokens::captionButtonW;
@@ -955,6 +1005,8 @@ void checkMotionAndInput(const Workspace& fixture) {
         frame(100);
         CHECK(!view.animating() && mid == start + (pill.offset.value - start) * halfway);
     };
+    glide(Act::regime, 1, u.regimePill);
+    glide(Act::regime, 0, u.regimePill);
     glide(Act::branch, 1, u.branchPill);
     glide(Act::ivView, 1, u.viewPill);
     glide(Act::ivView, 0, u.viewPill);
@@ -1000,7 +1052,7 @@ void checkMotionAndInput(const Workspace& fixture) {
     CHECK(!view.guideOpen && u.guideBox.x == 1280 - 680 * (1 - halfway));
     frame(120);
     CHECK(!view.animating());
-    for (auto menu : {Act::open, Act::exports, Act::save, Act::regime}) {
+    for (auto menu : {Act::open, Act::exports, Act::save}) {
         press(view, w, menu);
         frame();
         const float start = target(view, w, Act::choice).y;
@@ -1562,9 +1614,9 @@ void checkControls(const Workspace& fixture) {
     press(view, w, Act::toggleInspector);
     auto wl = target(view, w, Act::apply), ci = target(view, w, Act::applyLotCi);
     CHECK(separate(wl, ci) && containsRect(view.layout.inspector, wl) && containsRect(view.layout.inspector, ci));
-    for (const auto& i : ui.items) if (i.text == "Parameters" || i.text.starts_with("Apply ")) {
+    for (const auto& i : ui.items) if (i.text == "Device Geometry" || i.text.starts_with("Apply ")) {
         CHECK(textWidth(view.measurer(), i) <= i.r.w);
-        if (i.text == "Parameters") CHECK(i.r.x + i.r.w + 6 <= wl.x);
+        if (i.text == "Device Geometry") CHECK(i.r.x + i.r.w + 6 <= wl.x);
     }
     view.readOnly = true;
     view.invalidate();
@@ -1663,7 +1715,7 @@ void checkControls(const Workspace& fixture) {
     view.resize(1600,900);
     after = target(view, w, Act::edit, size_t(Field::length));
     CHECK(view.editRect.x != before.x && std::ranges::any_of(ui.items, [&](const ui::Item& item) {
-        return item.mark == ui::Mark::highlight && item.color == ui.colors[ui::accent] && item.size == 4 &&
+        return item.mark == ui::Mark::highlight && item.color == ui.colors[ui::accent] && item.size == ui::Tokens::control &&
                item.r.x == after.x && item.r.w == after.w;
     }));
     view.openGuide();

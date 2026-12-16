@@ -68,13 +68,15 @@ The 244 DIP navigator collapses to 52 DIP with **[**. Press **Ctrl+F** or **Ctrl
 
 ## Inspector and gate capacitance
 
-The 268 DIP inspector toggles with **]**. Device Geometry uses labeled fields with a native editor. Enter or Tab commits a valid value, Escape cancels and an invalid explicit commit retains focus. Clicking outside commits valid text or discards an invalid draft.
+The 268 DIP inspector toggles with **]**. **Device Geometry** pairs a 76 DIP label with a 156 × 28 DIP cell across an 8 DIP gap. Rows use a 35 DIP pitch. The **Dielectric** disclosure sits directly below **Gate Cₒₓ** and expands the stack in place, above **Cₒₓ → All** and the section divider. Each editable cell opens a native Windows editor. Enter or Tab commits a valid value, Escape cancels and an invalid explicit commit retains focus. Clicking outside commits valid text or discards an invalid draft.
 
-**Apply W/L → All** applies dimensions across the current cohort. **Cₒₓ → All** applies normalization independently. Individual edits remain local. The Transfer **Regime** menu offers Auto, Sat and Lin. The **Cₒₓ calculator** supports up to four dielectric layers with optional labels, relative permittivity and thickness in nm. Complete layers combine in series. Blank rows have no effect and partial layers cannot supply capacitance. TLM exposes gate voltage or individual length, width, capacitance and fallback drain bias.
+**Apply W/L → All** applies dimensions across the current cohort. **Cₒₓ → All** applies normalization independently. Individual edits remain local. The **Cₒₓ calculator** supports up to four dielectric layers with optional labels, relative permittivity and thickness in nm. Complete layers combine in series. Blank rows have no effect and partial layers cannot supply capacitance. TLM exposes gate voltage or individual length, width, capacitance and fallback drain bias.
 
 Numeric fields keep the value on the left and pin the muted unit 9 DIP from the right edge. Unset values, Ohmic and dimensionless εᵣ have no suffix. Clicking anywhere in a field focuses the whole box. The native editor covers only the number, keeping the unit and any layer prefix visible.
 
-The inspector pairs equal-width fit bounds across a 22 DIP gutter. Each bound has its own fixed V suffix. **Reset to Auto** clears the displayed fit windows together. **Reset** on a plot clears only that window.
+**Extraction & Fit** starts with **Regime** for Transfer. Select **Auto**, **Lin** (linear) or **Sat** (saturation) in one click. Tab or Shift+Tab moves focus, Enter or Space selects the focused option and Left or Right selects the adjacent option with wraparound. The active pill uses the same 160 ms cubic motion as the mode switch.
+
+**Vₜₕ / µ (V)** and **SS (V)** for Transfer or **Output (V)** for Output pair two 68 DIP fields across a 20 DIP arrow gutter. The row label carries the voltage unit. **Reset to Auto** clears the displayed fit windows together. **Reset** on a plot clears only that window.
 
 Right-align inspector links 14 DIP from the edge. Pin **Exclude Device** or **Include Device** opposite **Open Lot**, 8 DIP above the bottom with a 1 DIP rule above the footer. Only individual sources have this action.
 

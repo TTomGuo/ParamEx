@@ -62,10 +62,10 @@ def exercise(root, binary, protected_pid):
         def editor():
             return find(h, None, 'Edit', None)
 
-        width_center = 120  # First grid row center at 680 DIP, calculator collapsed.
+        width_center = 100  # Inline geometry rows have a 35 DIP pitch.
 
-        def open_cell(x=1050):
-            click(h, x, width_center)
+        def open_cell(x=1140, y=width_center):
+            click(h, x, y)
             return wait(editor, 'parameter cell did not open a native EDIT')
 
         def write_draft(child, value):
@@ -198,34 +198,55 @@ def exercise(root, binary, protected_pid):
             wait(lambda: not editor(), 'Escape did not close the editor')
 
         def click_length(old):
-            click(h, 1190, width_center)
+            click(h, 1190, width_center + 35)
             child = wait(lambda: child if (child := editor()) != old else None, 'click-away did not open L')
             assert read_draft(child) == '' and not title(h).startswith('• ')
             return child
 
+        to_client = api(u, 'MapWindowPoints', C.c_int, W.HWND, W.HWND, C.POINTER(W.RECT), W.UINT)
+
+        def check_editor(left, center, width):
+            child = open_cell(left + width // 2, center)
+            bounds = W.RECT()
+            assert window_rect(child, C.byref(bounds))
+            to_client(None, h, C.byref(bounds), 2)
+            assert left*scale < bounds.left < bounds.right < (left+width)*scale, (left, bounds.left, bounds.right)
+            assert (center-14)*scale < bounds.top < bounds.bottom < (center+14)*scale, (center, bounds.top, bounds.bottom)
+            assert abs((bounds.top+bounds.bottom)/2 - center*scale) <= 1
+            cancel(child)
+
+        for center in (100, 135, 170):
+            check_editor(1110, center, 156)
+        for center in (346, 381):
+            for left in (1110, 1198):
+                check_editor(left, center, 68)
+
         # Add a view-only row beneath the inherited dielectric. Neither blank field may trap focus.
         def open_calculator():
-            click(h, 1221, 152)
+            click(h, 1221, 205)
             # The moving fit heading can cross a single probe. Require both
             # edges of Add layer and the divider below the expanded stack.
             def expanded():
                 with client_pixels(h, client) as pixel:
                     x = round(1050 * scale)
                     return all(any(pixel(x, round(y * scale) + dy) != 0xffffff for dy in (-1, 0, 1))
-                               for y in (273, 297, 305))
+                               for y in (260, 284, 320))
             wait(expanded, 'calculator expanded')
 
         open_calculator()
-        click(h, 1132, 285)   # Add layer
+        for left, width in ((1026, 48), (1078, 92), (1174, 92)):
+            check_editor(left, 240, width)
+        print('PASS: native EDIT centered inside three geometry, four fit and three dielectric cells')
+        click(h, 1132, 272)   # Add layer
         for x in (1110, 1191):
-            click(h, x, 283)
+            click(h, x, 272)
             child = wait(editor, 'second dielectric layer did not open')
             assert read_draft(child) == ''
-            click(h, 1052, 65)  # Parameters heading row, away from the native editor
+            click(h, 1052, 65)  # Device Geometry heading row, away from the native editor
             wait(lambda: not editor(), 'blank layer trapped focus')
             assert not title(h).startswith('• ') and copy.read_bytes() == original
-        click(h, 1252, 283)  # Remove the blank second layer
-        click(h, 1221, 152)  # Collapse the one-layer calculator
+        click(h, 1252, 272)  # Remove the blank second layer
+        click(h, 1221, 205)  # Collapse the one-layer calculator
         assert not title(h).startswith('• ')
         print('PASS: adding, leaving and removing a blank inherited-stack row kept the session clean')
 
@@ -243,9 +264,8 @@ def exercise(root, binary, protected_pid):
 
         # A populated W keeps its unit outside the native child, even when clicked on the unit.
         get_style = api(u, 'GetWindowLongW', W.LONG, W.HWND, C.c_int)
-        to_client = api(u, 'MapWindowPoints', C.c_int, W.HWND, W.HWND, C.POINTER(W.RECT), W.UINT)
         for key, value in ((27, '999'), (13, '125'), (9, '150')):
-            child = open_cell(1126 if key == 9 else 1050)
+            child = open_cell(1251 if key == 9 else 1140)
             state = gui()
             assert state.caret == child and state.caretRect.bottom > state.caretRect.top, 'missing native input caret'
             style = get_style(child, -16)
@@ -253,10 +273,10 @@ def exercise(root, binary, protected_pid):
             bounds = W.RECT()
             assert window_rect(child, C.byref(bounds))
             to_client(None, h, C.byref(bounds), 2)
-            assert bounds.left == round(1036*scale) and bounds.left < bounds.right <= 1138*scale, bounds.left
+            assert bounds.left == round(1120*scale) and bounds.left < bounds.right <= 1262*scale, bounds.left
             if key == 9:
-                assert read_draft(child) == '125' and bounds.right < 1126*scale, bounds.right
-            assert (width_center-16)*scale < bounds.top < bounds.bottom < (width_center+16)*scale, bounds.top
+                assert read_draft(child) == '125' and bounds.right < 1251*scale, bounds.right
+            assert (width_center-14)*scale < bounds.top < bounds.bottom < (width_center+14)*scale, bounds.top
             assert abs((bounds.top+bounds.bottom)/2 - width_center*scale) <= 1, 'W editor not centered'
             write_draft(child, value)
             assert post(child, 0x100, key, 1)
@@ -319,7 +339,7 @@ def exercise(root, binary, protected_pid):
 
         open_calculator()
         for previous, label in [('', 'HfO₂−δ'), ('HfO₂−δ', '')]:
-            click(h, 1044, 251)
+            click(h, 1044, 240)
             child = wait(editor, 'layer label editor')
             assert read_draft(child) == previous
             write_draft(child, label)
@@ -332,8 +352,8 @@ def exercise(root, binary, protected_pid):
             layer, = device['geometry']['layers']
             assert (layer.get('label', ''), layer['epsilonR'], layer['thicknessNm']) == (label, 3.9, 100)
         print('PASS: native UTF-8 layer label committed on blur, cleared and saved without changing dielectric values')
-        click(h, 1221, 152)
-        child = open_cell(1190)
+        click(h, 1221, 205)
+        child = open_cell(1190, width_center + 35)
         assert read_draft(child) == ''
         close()
         print('PASS: caption Close with unset L exited without a save prompt')

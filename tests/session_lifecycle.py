@@ -147,7 +147,7 @@ def exercise(root, binary):
             def open_editor():
                 e = find(h, None, 'Edit', None)
                 if not e:
-                    click(h, 810, 120)  # The worker may still have the workspace read-only.
+                    click(h, 880, 100)  # The worker may still have the workspace read-only.
                 return e
             e = wait(open_editor, 'geometry editor')
             buf = C.create_unicode_buffer(256)

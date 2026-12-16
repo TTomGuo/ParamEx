@@ -98,6 +98,8 @@ enum class Act {
     bound
 };
 enum class Field { none, width, length, ci, layerLabel, epsilon, thickness, lower, upper, gateValue, fallback };
+struct RegimeOption { Str title; Regime value; };
+inline constexpr RegimeOption regimeOptions[]{{"Auto", Regime::auto_}, {"Lin", Regime::lin}, {"Sat", Regime::sat}};
 enum class Chevron { none, right, down };
 struct ButtonStyle {
     float size = Tokens::body;
@@ -253,7 +255,7 @@ struct Studio::Impl {
     };
     struct Pill {
         Tween offset{-1}, width{-1};
-    } workspacePill, viewPill, branchPill, filterPill, sweepPill, guidePill;
+    } workspacePill, viewPill, branchPill, filterPill, sweepPill, guidePill, regimePill;
     double frameMs = 0;
     bool moving = false;
     Tween guideSlide, railFold, inspectorFold{-1}, tableFold, stackReveal, popover, modal, focus;
@@ -372,7 +374,7 @@ struct Studio::Impl {
     bool commitData(Workspace&, Str, Text&);
     void inspector(Workspace&);
     R inspectorInput(ui::Target, Str unit, bool enabled);
-    void inspectorFits(Workspace&, float y);
+    void inspectorFits(Workspace&, float y, bool transfer);
     void drawer(const Workspace&);
     bool canReadout(float x, float y) const;
     const ui::PlotArea* samplePlotAt(float x, float y) const;
@@ -424,7 +426,7 @@ struct Studio::Impl {
                        ui::Chevron chevron = ui::Chevron::none, bool expanded = false) {
         button(r, title, act, {ui::Tokens::small, chevron, false, expanded}, index);
     }
-    void segment(R, Str, ui::Act, size_t index, bool active);
+    void segment(R, Str, ui::Act, size_t index, bool active, short inset = 0);
     void setField(ui::Field, R, Text value);
     StudioAction activate(Workspace&, const ui::Target&);
 };

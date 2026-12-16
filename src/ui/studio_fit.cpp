@@ -88,8 +88,6 @@ void Studio::Impl::stage(Workspace& w) {
 void Studio::Impl::dropdown() {
     if (menu == Act::none) return;
     struct Entry { Str title, shortcut; StudioAction action = StudioAction::none; };
-    static_assert(size_t(Regime::auto_) == 0 && size_t(Regime::sat) == 1 && size_t(Regime::lin) == 2);
-    constexpr Entry regimes[]{{"Auto", {}}, {"Sat", {}}, {"Lin", {}}};
     constexpr Entry open[]{{"Open files or session…", "Ctrl+O", StudioAction::loadFiles},
                            {"Open folder…", "Ctrl+Shift+O", StudioAction::loadFolder}};
     constexpr Entry save[]{{"Save", "Ctrl+S", StudioAction::save}, {"Save As…", "Ctrl+Shift+S", StudioAction::saveAs}};
@@ -128,10 +126,9 @@ void Studio::Impl::dropdown() {
         return;
     }
     const std::span<const Entry> entries = menu == Act::open ? std::span<const Entry>(open) :
-                                           menu == Act::regime ? std::span<const Entry>(regimes) :
                                            std::span<const Entry>(save);
     R r = menuBox;
-    r.w = std::min(width, menu == Act::open ? 242.f : menu == Act::regime ? menuBox.w : 202.f);
+    r.w = std::min(width, menu == Act::open ? 242.f : 202.f);
     r.x = std::clamp(r.x, 0.f, width - r.w);
     r.y += r.h + 3;
     const bool clear = menu == Act::open && s.layout.bar.h;
@@ -150,7 +147,7 @@ void Studio::Impl::dropdown() {
         auto baseline = centerText(insetRect(a, {7, 0, 4, 0}), entries[i].title, {Tokens::body, primary});
         if (!entries[i].shortcut.empty())
             baselineText(insetRect(a, {0, 0, 7, 0}), baseline, entries[i].shortcut, {Tokens::small, muted, false, 2});
-        hit(a, Act::choice, menu == Act::regime ? i : size_t(entries[i].action));
+        hit(a, Act::choice, size_t(entries[i].action));
     }
     fadeItems(first, opacity);
 }
