@@ -57,6 +57,11 @@ void render_previews(const std::filesystem::path& dir) {
     view.dark = false;
     view.message.clear();
     matrix("welcome");
+    matrix("welcome-compact", 1024, 680);
+    matrix("welcome-wide", 1920, 1080);
+    render("welcome-narrow", 560, 680, 96);
+    render("welcome-stacked", 320, 680, 96);
+    view.resize(1280, 800);
     view.key(w, 9, false);
     matrix("welcome-focus");
     view.cancel();
@@ -64,9 +69,8 @@ void render_previews(const std::filesystem::path& dir) {
     matrix("welcome-drop", 1024, 680);
     view.dragHover = false;
     view.invalidate();
-    press(view, w, open);
-    pair("open");
-    view.cancel();
+    view.recentSessions.clear();
+    pair("welcome-empty");
     w.session.cohorts.emplace_back();
     view.dark = true;
     render("dark-empty-lot", 1024, 680, 96);

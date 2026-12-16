@@ -106,8 +106,8 @@ bool separate(const StudioRect& a, const StudioRect& b) {
 
 StudioAction click(Studio& view, Workspace& w, float x, float y) {
     const auto action = view.down(w, x, y);
-    view.up(w, x, y);
-    return action;
+    const auto release = view.up(w, x, y);
+    return action == StudioAction::none ? release : action;
 }
 StudioRect target(Studio& view, Workspace& w, ui::Act act, size_t index, size_t series) {
     const auto& hits = StudioTestAccess::layout(view,w).targets;

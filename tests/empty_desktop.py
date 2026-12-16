@@ -116,28 +116,28 @@ def exercise(root, binary):
         wait(lambda: session.name in title(h), 'empty document opened')
         size_client(h, 1024, 680)
         close = check_frame(h, pid)
-        click(h, 64, 72)
-        click(h, 96, 103)
+        click(h, 52, 22)
+        click(h, 96, 55)
         wait(lambda: session.read_text() != seed, 'ordinary Save did not rewrite the empty named session')
         assert not json.loads(session.read_text())['cohorts'] and not window(pid, '#32770')
         print('PASS: Save rewrote the empty named document without a picker')
-        click(h, 64, 72)
-        click(h, 96, 129)
+        click(h, 52, 22)
+        click(h, 96, 81)
         pick_path(wait(lambda: window(pid, '#32770'), 'Save As picker'), copy)
         wait(lambda: copy.name in title(h), 'empty copy became current')
         assert copy.read_bytes() == session.read_bytes()
         get_item = api(u, 'GetDlgItem', W.HWND, W.HWND, C.c_int)
-        for x, files in ((596, True), (434, False)):
-            click(h, x, 282)  # Center of the buttons with two recent sessions and the save notice.
+        for x, files in ((752, True), (516, False)):
+            click(h, x, 323)  # The centered action row stays fixed when history or notices change.
             picker = wait(lambda: window(pid, '#32770'), f'hero button at x={x} did not open a picker')
             # Only the files/session picker has a file-type combo box (cmb1).
             assert bool(get_item(picker, 1136)) == files, (x, title(picker))
             assert post(picker, 0x111, 2, 0)
             wait(lambda: not visible(picker), 'picker did not cancel')
         print('PASS: hero buttons opened distinct files/session and folder pickers in one click')
-        click(h, 510, 456)  # Open the second recent session, moving it to the top.
+        click(h, 100, 176)  # Open the second recent session, moving it to the top.
         wait(lambda: session.name in title(h), 'recent row opened original session')
-        click(h, 510, 456)
+        click(h, 100, 176)
         wait(lambda: copy.name in title(h), 'recent row reopened the copy')
         assert recent.read_bytes() == sentinel
         print('PASS: recent rows reopened both sessions; portable and headless modes left recent.json unchanged')
@@ -198,7 +198,7 @@ def exercise(root, binary):
             with client_pixels(h, (width, height)) as pixel:
                 return pixel(round(x * scale), round(y * scale))
 
-        x, y = 726, 435  # Second of three rows, with the session-open notice.
+        x, y = 222, 176  # Remove button on the second row.
         # The workbench test verifies hover paint; this private desktop doesn't own the system cursor.
         pt = round(x * scale) | (round(y * scale) << 16)
         assert post(h, 0x200, 0, pt)
@@ -207,12 +207,18 @@ def exercise(root, binary):
         assert remove.exists() and session.name in title(h) and not window(pid, '#32770')
         print('PASS: hover × removed the Recent row without opening or deleting its session')
         stale.rename(stale.with_suffix('.moved'))
-        wait(lambda: color(295, 495) == 0xf7f0e7, 'session-open notice not centered below the two rows')
-        click(h, 510, 456)  # The stale row is now the second of two rows.
+
+        def notice_pixels():
+            with client_pixels(h, (width, height)) as pixel:
+                return [pixel(round(px * scale), round(py * scale))
+                        for px in range(500, 770, 3) for py in (588, 590, 592)]
+
+        wait(lambda: color(416, 590) == 0xf7f0e7, 'session-open notice below shortcuts')
+        before = notice_pixels()
+        click(h, 100, 176)  # The stale row is now the second of two rows.
         wait(lambda: recent_is(session), 'clicking the moved session did not prune recent.json')
-        # Removing a 42 DIP row moves the centered notice up by 21 DIP.
-        wait(lambda: color(295, 474) == 0xf7f0e7 and color(295, 495) == 0xffffff,
-             'missing-session notice did not appear below Recent in the centered stack')
+        wait(lambda: color(416, 590) == 0xf7f0e7 and notice_pixels() != before,
+             'missing-session notice did not replace the session-open notice')
         assert session.name in title(h) and not window(pid, '#32770')
         print('PASS: clicking a moved Unicode session pruned recent.json and displayed the empty-state notice')
         assert send(h, 0x100, ord('T'), 1, 2, 2000, None)
@@ -227,7 +233,7 @@ def exercise(root, binary):
         scale, size = size_client(h, 1024, 680)
         def dark_canvas():
             with client_pixels(h, size) as pixel:
-                return pixel(round(120 * scale), round(320 * scale)) == 0x251913
+                return pixel(round(300 * scale), round(320 * scale)) == 0x251913
         wait(dark_canvas, 'dark canvas after relaunch')
         assert send(h, 0x100, ord('T'), 1, 2, 2000, None)
         assert theme.read_text() == 'light'

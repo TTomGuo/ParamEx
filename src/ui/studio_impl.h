@@ -42,7 +42,7 @@ enum Ink : uint8_t {
     okInk, okFill, warnInk, warnFill, errorInk, errorFill, infoInk, infoFill,
     seriesOne, rose, violet,
     actionInk, selection, brandBg, white,
-    accentBg, reticle, scrim, dropWash, shadow,
+    accentBg, reticle, scrim, dropWash, shadow, welcomeBg,
     inkCount,
     actionFill = accent, actionHover = shade, checkInk = actionInk,
     red = errorInk, green = okInk, divider = edge, mat = raised
@@ -128,7 +128,7 @@ enum class Mark {
     pane, search, caret, tft,
     theme,
     zoom,
-    folder,
+    folder, document,
     downChevron,
     rightChevron,
     close
@@ -242,6 +242,10 @@ struct Studio::Impl {
     size_t boundIndex = 0, editLayer = 0, inheritedRows = 0;
     float pointerX = -1, pointerY = -1;
     bool pressed = false;
+    struct {
+        ui::Act act = ui::Act::none;
+        size_t index = 0;
+    } welcomePress;
     R guideBox{}, promptBox{};
     struct Tween {
         float value = 0, from = 0, to = 0;
@@ -252,7 +256,7 @@ struct Studio::Impl {
     } workspacePill, viewPill, branchPill, filterPill, sweepPill, guidePill;
     double frameMs = 0;
     bool moving = false;
-    Tween guideSlide, railFold, inspectorFold{-1}, tableFold, stackReveal, popover, hub, modal, focus;
+    Tween guideSlide, railFold, inspectorFold{-1}, tableFold, stackReveal, popover, modal, focus;
     struct Interaction {
         ui::Act act;
         size_t index;
@@ -351,6 +355,7 @@ struct Studio::Impl {
     void header(Workspace&);
     void drawCaption(Painter&) const;
     void welcome();
+    void recentRail();
     void welcomeTools();
     void dropOverlay();
     void selectGuidePage(size_t page);

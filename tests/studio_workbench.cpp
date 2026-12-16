@@ -10,9 +10,9 @@
 namespace px::test {
 namespace {
 void layoutChecks(const StudioLayout& l) {
-    if (!l.bar.h) {
-        CHECK(!l.rail.w && !l.stage.x && l.stage.w >= 1024);
-        CHECK(!l.inspector.h && !l.drawer.h);
+    if (!l.drawer.h) {
+        CHECK(l.bar.h == 44 && l.rail.w == 244 && l.stage.x == 244 && l.stage.y == 44);
+        CHECK(l.rail.y == 44 && l.rail.h == l.stage.h && !l.inspector.h);
         return;
     }
     const bool overlay = l.inspector.x < l.stage.x + l.stage.w;
@@ -165,7 +165,7 @@ void checkActionButtons(Workspace w) {
     CHECK(open.y + open.h == view.layout.rail.y + view.layout.rail.h - 8);
     view.invalidate();
     StudioTestAccess::layout(view, empty);
-    CHECK(!view.layout.rail.w && view.layout.stage.w == 1024);
+    CHECK(view.layout.rail.w == 244 && view.layout.stage.w == 780);
     CHECK(std::ranges::none_of(scene.items, [&](const Item& item) { return item.text == "Clear" || item.text == "Open"; }));
     CHECK(std::ranges::none_of(scene.targets, [&](const Target& item) { return !separate(item.r, open); }));
     view.invalidate();
@@ -385,143 +385,153 @@ void checkWelcome() {
     Workspace empty;
     Studio view;
     constexpr Str notice = "Removed missing session from Recent: 測定.paramex";
-    const Vector<Text> sessions{"E:/Measurements/Lot 07.paramex", "E:/Runs/B.paramex", "E:/Runs/測定.paramex",
-                                "E:/Runs/D.paramex", "E:/Runs/E.paramex"};
-    for (float width : {1024.f, 1280.f, 1600.f}) {
-        for (float height : {680.f, 800.f}) {
-            view.resize(width, height);
-            auto& state = StudioTestAccess::layout(view, empty);
-            state.stackOpen = true; // Simulate clearing the last file with the calculator open.
-            for (int rows : {0, 2, 5}) for (bool hasNotice : {false, true}) {
-                view.hover(-1, -1);
-                view.dragHover = false;
-                view.recentSessions.assign(sessions.begin(), sessions.begin() + rows);
-                view.message = hasNotice ? Text(notice) : Text{};
-                view.invalidate();
-                StudioTestAccess::layout(view, empty);
-                CHECK(!state.stackOpen && view.layout.inspector.h == 0 && !view.layout.rail.w);
-                CHECK(std::ranges::none_of(state.items, [](const Item& item) {
-                    return item.text == "Parameters" || item.text.starts_with("FET · ") || item.text.starts_with("TLM · ");
-                }));
-                const auto find = [&](auto matches) -> const Item& {
-                    auto item = std::ranges::find_if(state.items, matches);
-                    CHECK(item != state.items.end());
-                    return *item;
-                };
-                const auto& stroke = find([](const Item& item) {
-                    return item.mark == Mark::stroke && item.size == 12;
-                });
-                CHECK(stroke.color == state.colors[edge] && !stroke.flags);
-                const R drop = stroke.r, stage = view.layout.stage;
-                CHECK(!view.layout.drawer.h && stage.x == 0 && stage.y == 0 && stage.w == width && stage.h == height);
-                CHECK(drop.w == 512 && containsRect(stage, drop) && 2 * drop.x + drop.w == width);
-                CHECK(2 * drop.y + drop.h == height && drop.y >= Tokens::commandH);
-                CHECK(find([](const Item& i) { return i.mark == Mark::elevation; }).flags == int(Elevation::panel));
-                CHECK(std::ranges::count(state.targets, Act::openRecent, &Target::act) == rows);
-                CHECK(std::ranges::count(state.items, Mark::close, &Item::mark) == 0);
-                const auto& fill = find([](const Item& item) {
-                    return item.mark == Mark::fill && item.color == 0xffffff && item.size == 12;
-                });
-                CHECK(fill.size == 12 && fill.r.x == drop.x && fill.r.y == drop.y &&
-                      fill.r.w == drop.w && fill.r.h == drop.h);
-                const auto help = target(view, empty, Act::guide);
-                CHECK(view.cursorAt(10, height / 2) == Cursor::arrow);
-                for (auto act : {Act::loadFolder, Act::loadFiles, Act::guide, Act::theme}) {
-                    const auto button = target(view, empty, act);
-                    CHECK(view.cursorAt(button.x + 8, button.y + 8) == Cursor::arrow);
-                }
-                CHECK(help.x + help.w == width - Tokens::captionW - 16 && help.y == 8);
-                CHECK(!view.isCaptionDrag(help.x + 5, 24) && view.isCaptionDrag(stage.x + 10, 24));
-                CHECK(view.captionAt(width - 23, 22) == CaptionButton::close);
-                const auto& folder = find([](const Item& item) { return item.mark == Mark::tft; });
-                CHECK(folder.r.w == 46 && folder.r.h == 46);
-                const float centerX = drop.x + drop.w / 2;
-                CHECK(folder.r.x + folder.r.w / 2 == centerX && folder.r.y > drop.y);
-                const auto textItem = [&](Str text) -> const Item& {
-                    return find([&](const Item& item) { return item.mark == Mark::text && item.text == text; });
-                };
-                const auto& title = textItem("Extract TFT and TLM parameters from measurement data");
-                CHECK(textItem("ParamEx").color == state.colors[primary]);
-                float previousEnd = 0;
-                for (auto name : {"Ctrl+O Open", "T Theme", "? Guide"}) {
-                    const auto& item = textItem(name);
-                    CHECK(containsRect(drop, item.r) && item.r.x > previousEnd);
-                    CHECK(textWidth(view.measurer(), item) <= item.r.w + .01f);
-                    previousEnd = item.r.x + item.r.w;
-                }
-                CHECK(textItem("Open files…").r.y == textItem("Open folder…").r.y);
-                const R r = title.r;
-                CHECK(r.x + r.w / 2 == centerX && r.x >= drop.x && r.w <= drop.w);
-                CHECK(r.y >= folder.r.y + folder.r.h && r.y + r.h <= drop.y + drop.h && (title.flags >> 2) == 1);
-                const auto measured = state.measure.layout(title.text, title.size, (title.flags & 1) != 0);
-                DWRITE_TEXT_METRICS metrics{};
-                CHECK(measured.layout && SUCCEEDED(measured.layout->GetMetrics(&metrics)));
-                CHECK(measured.advance <= r.w && metrics.height <= r.h);
-                CHECK(press(view, empty, Act::loadFiles) == StudioAction::loadFiles);
-                CHECK(press(view, empty, Act::loadFolder) == StudioAction::loadFolder);
-                CHECK(view.key(empty, 'O', true) == StudioAction::loadFiles);
-                CHECK(view.key(empty, 'O', true, true) == StudioAction::loadFolder);
-                if (hasNotice) {
-                    StudioTestAccess::layout(view, empty);
-                    const auto& status = textItem(notice);
-                    CHECK(containsRect(drop, status.r) && status.r.y < drop.y + drop.h - 52 &&
-                          status.r.x + status.r.w / 2 == centerX && (status.flags >> 2) == 1);
-                }
-                if (rows) {
-                    StudioTestAccess::layout(view, empty);
-                    const auto& heading = textItem("Recent sessions");
-                    CHECK(heading.r.x == drop.x + 36 && (heading.flags >> 2) == 0);
-                }
-                for (int i = 0; i < rows; ++i) {
-                    const R row = target(view, empty, Act::openRecent, i);
-                    const R remove = target(view, empty, Act::removeRecent, i);
-                    CHECK(row.h == 42 && row.x == drop.x + 24 && row.w == drop.w - 48);
-                    CHECK(containsRect(row, remove) && remove.w == 20 && remove.h == 20);
-                    const float y = row.y + row.h / 2;
-                    CHECK(view.cursorAt(row.x + 24, y) == Cursor::arrow);
-                    CHECK(view.cursorAt(remove.x + 4, y) == Cursor::arrow);
-                    const auto glyphs = [&](Ink ink) {
-                        StudioTestAccess::layout(view, empty);
-                        return std::ranges::count_if(state.items, [&](const Item& item) {
-                            return item.mark == Mark::close && containsRect(remove, item.r) && item.color == state.colors[ink];
-                        });
-                    };
-                    CHECK(view.hover(row.x + 24, y) && glyphs(muted) == 1);
-                    CHECK(view.hover(remove.x + 4, y) && glyphs(primary) == 1);
-                    CHECK(view.hover(row.x + 24, y) && glyphs(muted) == 1);
-                    CHECK(view.hover(-1, -1) && glyphs(muted) == 0 && glyphs(primary) == 0);
-                    CHECK(press(view, empty, Act::removeRecent, i) == StudioAction::removeRecent);
-                    CHECK(view.openRecentPath == sessions[i]);
-                    CHECK(press(view, empty, Act::openRecent, i) == StudioAction::openRecent);
-                    CHECK(view.openRecentPath == sessions[i]);
-                    view.hover(-1, -1);
-                }
-                for (float x : {.005f, .5f, .995f}) for (float y : {.005f, .995f}) {
-                    view.hover(-1, -1);
-                    const float px = drop.x + x * drop.w, py = drop.y + y * drop.h;
-                    CHECK(view.hover(px, py));
-                    StudioTestAccess::layout(view, empty);
-                    CHECK(click(view, empty, px, py) == StudioAction::none && state.menu == Act::open);
-                    StudioTestAccess::layout(view, empty);
-                    CHECK(std::ranges::count(state.targets, Act::choice, &Target::act) == 2);
-                    for (Str text : {"Open files or session…", "Ctrl+O", "Ctrl+Shift+O"})
-                        CHECK(textItem(text).r.x >= std::min(px, width - 242));
-                    for (auto action : {StudioAction::loadFiles, StudioAction::loadFolder}) {
-                        const auto item = target(view, empty, Act::choice, size_t(action));
-                        CHECK((item.y >= py + 3 || item.y + item.h < py) && item.x >= std::min(px, width - 242) &&
-                              item.x + item.w <= width && item.y + item.h <= height);
-                    }
-                    const auto action = y < .5f ? StudioAction::loadFiles : StudioAction::loadFolder;
-                    CHECK(press(view, empty, Act::choice, size_t(action)) == action && state.menu == Act::none);
-                }
-                view.hover(-1, -1);
-                view.dragHover = true;
-                view.invalidate();
-                StudioTestAccess::layout(view, empty);
-                CHECK(textItem("Drop to open").flags & 1);
-                CHECK(find([](const Item& i) { return i.mark == Mark::highlight; }).color == state.colors[accent]);
+    const Vector<Text> sessions{"E:/Measurements/TFT/Lot 07.paramex", "E:/Runs/B.paramex", "E:/Runs/測定.paramex",
+                                "E:/Runs/D.paramex", "E:/Long folder for measurements/測定/Long filename for 測定.paramex"};
+    auto& state = StudioTestAccess::layout(view, empty);
+    const auto find = [&](auto matches) -> const Item& {
+        auto item = std::ranges::find_if(state.items, matches);
+        CHECK(item != state.items.end());
+        return *item;
+    };
+    const auto text = [&](Str title) -> const Item& {
+        return find([&](const Item& item) { return item.mark == Mark::text && item.text == title; });
+    };
+    for (auto [width, height] : {std::pair{320.f, 680.f}, {479.f, 680.f}, {480.f, 680.f}, {560.f, 680.f},
+                                 {719.f, 680.f}, {1024.f, 680.f}, {1280.f, 800.f}, {1920.f, 1080.f}}) {
+        view.resize(width, height);
+        state.stackOpen = true; // Simulate clearing the last file with the calculator open.
+        for (int rows : {0, 2, 5}) for (bool hasNotice : {false, true}) {
+            view.hover(-1, -1);
+            view.dragHover = false;
+            view.recentSessions.assign(sessions.begin(), sessions.begin() + rows);
+            view.message = hasNotice ? Text(notice) : Text{};
+            view.invalidate();
+            checkScene(view, empty);
+            const R rail = view.layout.rail, stage = view.layout.stage;
+            CHECK(!state.stackOpen && !view.layout.inspector.h && !view.layout.drawer.h);
+            CHECK(separate(rail, stage) && rail.y + rail.h == height && stage.x + stage.w == width);
+            if (width >= 720) layoutChecks(view.layout);
+            CHECK(containsRect(rail, text("RECENT SESSIONS").r));
+            CHECK(containsRect(rail, text(Text("v").append(appVersion)).r));
+            CHECK(std::ranges::count(state.targets, Act::openRecent, &Target::act) == rows);
+            CHECK(std::ranges::count(state.items, Mark::close, &Item::mark) == 0);
+            CHECK(std::ranges::count(state.items, Mark::document, &Item::mark) == rows + 1);
+            CHECK(std::ranges::none_of(state.items, [&](const Item& i) {
+                return i.mark == Mark::highlight || i.color == state.colors[selectedFill];
+            }));
+            if (!rows) CHECK(containsRect(rail, text("No recent sessions yet").r));
+            if (hasNotice) CHECK(containsRect(stage, text(notice).r));
+            for (const auto& item : state.items)
+                if (item.mark == Mark::text)
+                    CHECK(containsRect(rail, item.r) || containsRect(stage, item.r) || containsRect(view.layout.bar, item.r));
+
+            const R help = target(view, empty, Act::guide), theme = target(view, empty, Act::theme);
+            CHECK(help.x == width - 182 && theme.x == width - 218 && help.y == 8 && theme.y == 8);
+            CHECK(!view.isCaptionDrag(help.x + 5, 24) && view.isCaptionDrag(10, 24));
+            CHECK(view.captionAt(width - 138, 22) == CaptionButton::minimize);
+            CHECK(view.captionAt(width - 23, 22) == CaptionButton::close);
+            const R folder = target(view, empty, Act::loadFolder), files = target(view, empty, Act::loadFiles);
+            CHECK(folder.y == files.y && folder.w == files.w && folder.h == files.h && separate(folder, files));
+            CHECK(folder.x + files.x + files.w == stage.x * 2 + stage.w);
+            CHECK(containsRect(folder, find([](const Item& i) { return i.mark == Mark::folder; }).r));
+            CHECK(containsRect(files, find([](const Item& i) { return i.mark == Mark::document; }).r));
+            const R logo = find([](const Item& i) { return i.mark == Mark::tft; }).r;
+            CHECK(logo.w == 46 && logo.h == 46 && logo.x * 2 + logo.w == stage.x * 2 + stage.w);
+            CHECK(text("Open files…").r.y == text("Open folder…").r.y);
+            const auto prompt = text("Or drop files, folders, or a .paramex session here").r;
+            CHECK(prompt.y > folder.y + folder.h && text("Keyboard shortcuts").r.y > prompt.y + prompt.h);
+            float bottom = text("Keyboard shortcuts").r.y;
+            for (auto label : {"Open measurement folder", "Toggle theme", "Open keyboard guide"}) {
+                const auto r = text(label).r;
+                CHECK(r.x == folder.x && r.y > bottom);
+                bottom = r.y + r.h;
             }
+            for (auto key : {"Ctrl+O", "T", "?"}) {
+                const auto chip = text(key).r;
+                CHECK(chip.x + chip.w == files.x + files.w && containsRect(stage, chip));
+            }
+            if (width == 1280) {
+                CHECK(rail.x == 0 && rail.y == 44 && rail.w == 244 && rail.h == 756);
+                CHECK(folder.x == 532 && folder.y == 364 && folder.h == 38 && files.x + files.w == 992);
+                const auto rule = find([&](const Item& i) { return i.mark == Mark::line && i.r.x == folder.x; }).r;
+                CHECK(rule.y == 466.5f && rule.w == 992 && text("?").r.y + text("?").r.h / 2 + 18 == 622);
+            }
+            for (auto act : {Act::loadFolder, Act::loadFiles, Act::guide, Act::theme}) {
+                const auto button = target(view, empty, act);
+                CHECK(view.cursorAt(button.x + 8, button.y + 8) == Cursor::arrow);
+            }
+            CHECK(press(view, empty, Act::loadFiles) == StudioAction::loadFiles);
+            CHECK(press(view, empty, Act::loadFolder) == StudioAction::loadFolder);
+            for (int i = 0; i < rows; ++i) {
+                const R row = target(view, empty, Act::openRecent, i);
+                const R remove = target(view, empty, Act::removeRecent, i);
+                CHECK(containsRect(rail, row) && containsRect(row, remove) && remove.w == 20 && remove.h == 20);
+                const float y = row.y + row.h / 2;
+                CHECK(view.cursorAt(row.x + 24, y) == Cursor::arrow);
+                const auto glyphs = [&](Ink ink) {
+                    state.build(empty);
+                    return std::ranges::count_if(state.items, [&](const Item& item) {
+                        return item.mark == Mark::close && containsRect(remove, item.r) && item.color == state.colors[ink];
+                    });
+                };
+                CHECK(view.hover(row.x + 24, y) && glyphs(muted) == 1);
+                CHECK(view.hover(remove.x + 4, y) && glyphs(primary) == 1);
+                CHECK(view.hover(-1, -1) && glyphs(muted) == 0 && glyphs(primary) == 0);
+                CHECK(press(view, empty, Act::removeRecent, i) == StudioAction::removeRecent);
+                CHECK(view.openRecentPath == sessions[i]);
+                CHECK(press(view, empty, Act::openRecent, i) == StudioAction::openRecent);
+                CHECK(view.openRecentPath == sessions[i]);
+            }
+            view.hover(-1, -1);
+            view.dragHover = true;
+            view.invalidate();
+            state.build(empty);
+            const auto& cue = find([](const Item& i) { return i.mark == Mark::highlight; });
+            CHECK(cue.flags && cue.color == state.colors[accent] && containsRect(stage, cue.r));
+            CHECK(target(view, empty, Act::loadFolder).y == folder.y);
         }
+    }
+    view.dragHover = false;
+    view.invalidate();
+    for (unsigned key : {13u, 32u}) {
+        view.key(empty, 9, false);
+        view.key(empty, 9, false);
+        state.build(empty);
+        CHECK(state.keyboardFocus && state.focusTarget.act == Act::loadFiles);
+        CHECK(state.items.back().mark == Mark::highlight && state.items.back().color == state.colors[accent]);
+        CHECK(view.key(empty, key, false) == StudioAction::loadFiles);
+        for (int tab = 0; tab < 4; ++tab) view.key(empty, 9, false);
+        view.key(empty, 9, false, true);
+        state.build(empty);
+        CHECK(state.keyboardFocus && state.focusTarget.act == Act::openRecent && !state.focusTarget.index);
+        CHECK(state.items.back().mark == Mark::highlight && state.items.back().color == state.colors[accent]);
+        CHECK(view.key(empty, key, false) == StudioAction::openRecent && view.openRecentPath == sessions.front());
+    }
+    view.key(empty, 0x70, false);
+    CHECK(view.guideOpen && view.guideTab == 3);
+    view.cancel();
+    view.animationsEnabled = true;
+    double now = 0;
+    for (auto act : {Act::loadFolder, Act::loadFiles, Act::openRecent}) {
+        const auto r = target(view, empty, act);
+        const float x = r.x + 14, y = r.y + r.h / 2;
+        CHECK(view.hover(x, y));
+        state.build(empty);
+        CHECK(view.animating());
+        view.advanceAnimations(now += 200);
+        state.build(empty);
+        CHECK(!view.animating());
+        CHECK(view.down(empty, x, y) == StudioAction::none);
+        state.build(empty);
+        CHECK(view.animating());
+        view.advanceAnimations(now += 200);
+        state.build(empty);
+        CHECK(!view.animating());
+        CHECK(view.up(empty, -1, -1) == StudioAction::none);
+        state.build(empty);
+        view.advanceAnimations(now += 200);
+        state.build(empty);
+        CHECK(!view.animating());
     }
 }
 void checkSavePrompt(Workspace w) {
@@ -1537,10 +1547,8 @@ void checkControls(const Workspace& fixture) {
         CHECK(emptyUI.items.back().color == emptyUI.colors[ui::accent]);
         CHECK(view.key(empty, activate, false) == StudioAction::loadFolder);
     }
-    CHECK(view.key(empty, 'O', true) == StudioAction::loadFiles);
-    CHECK(press(view, empty, Act::open) == StudioAction::none);
-    CHECK(press(view, empty, Act::choice, size_t(StudioAction::loadFolder)) == StudioAction::loadFolder);
-    CHECK(view.key(empty, 'O', true, true) == StudioAction::loadFolder);
+    CHECK(view.key(empty, 'O', true) == StudioAction::loadFolder);
+    CHECK(view.key(empty, 'O', true, true) == StudioAction::loadFiles);
     view.invalidate();
 
     auto& ui = StudioTestAccess::layout(view, w);
@@ -2051,7 +2059,7 @@ void checkWorkbench(Workspace& w) {
                     }
                     CHECK(footer == !state.results.empty());
                     if (&state == &w && !tlm && tab == 1) CHECK(traces == 6);
-                    if (state.results.empty()) CHECK(boxes.empty() && drawer.h == 0);
+                    if (state.results.empty()) CHECK(boxes.size() == 2 && drawer.h == 0);
                 };
                 header(empty, 0);
                 header(w, tlm ? size_t(group - w.results.begin()) : tab == 1 ? size_t(output - w.results.begin()) : 0);

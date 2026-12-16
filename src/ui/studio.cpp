@@ -264,7 +264,16 @@ float Studio::Impl::animate(Tween& t, float target, float durationMs) {
 }
 void Studio::Impl::geometry(const Workspace& w) {
     if (w.results.empty()) {
-        s.layout = {{}, {}, {0, 0, width, height}, {}, {}, {}};
+        constexpr float top = Tokens::commandH;
+        const float left = std::clamp(width - 424, 168.f, Tokens::railW);
+        s.layout = {{0, 0, width, top}, {0, top, left, height - top},
+                    {left, top, width - left, height - top}, {}, {}, {}};
+        if (width < 480) {
+            // Keep five compact rows available below the actions, even with no history.
+            constexpr float railH = 32 + 5 * 40 + 44;
+            s.layout.rail = {0, height - railH, width, railH};
+            s.layout.stage = {0, top, width, height - top - railH};
+        }
         return;
     }
     constexpr float top = Tokens::commandH, half = Tokens::splitHalf;
@@ -304,6 +313,7 @@ void Studio::resetWorkspace(Workspace& w) {
     copied = false;
     impl->keyboardFocus.reset();
     impl->interactions.clear();
+    impl->welcomePress = {};
     impl->overlayOpen = false;
     impl->inspectorFold = {-1};
     impl->folded.clear();
@@ -398,7 +408,9 @@ float Studio::Impl::feedback(R r, Act act, size_t index, bool active) {
     if (it->seen != feedbackFrame) {
         it->seen = feedbackFrame;
         animate(it->hover, active || hot, 140);
-        animate(it->press, hot && pressed, 100);
+        const bool captured = welcomePress.act == Act::none ||
+                              (welcomePress.act == act && welcomePress.index == index);
+        animate(it->press, hot && pressed && captured, 100);
     }
     return it->hover.value + .35f * it->press.value;
 }
@@ -449,10 +461,12 @@ void Studio::Impl::tint(const Target& target) {
     const Color ink = segmented ? mix(colors[muted], colors[primary], hot) : style.active ? colors[actionInk] :
                       mix(colors[primary], colors[shade], style.expanded ? 1.f : hot);
     for (auto& item : marks) {
-        if (item.mark == Mark::fill)
+        if (item.mark == Mark::fill) {
             item.color = style.active ? mix(colors[actionFill], colors[actionHover], hot) :
                                         mix(colors[surface], colors[selectedFill], hot);
-        else if (item.mark == Mark::stroke)
+            if (target.act == Act::loadFolder && amount > 1)
+                item.color = mix(item.color, colors[brandBg], (amount - 1) * .6f);
+        } else if (item.mark == Mark::stroke)
             item.color = mix(colors[edge], colors[accent], std::max(0.f, amount - 1) / .35f);
         else if (item.mark != Mark::elevation) item.color = ink;
     }
@@ -481,11 +495,13 @@ void Studio::Impl::button(R r, Str title, Act act, ButtonStyle style, size_t ind
     const bool hasChevron = style.chevron != Chevron::none;
     const short rightInset = hasChevron ? 16 : 4;
     auto labelBox = insetRect(r, {4, 0, rightInset, 0});
-    if (act == Act::open || act == Act::loadFolder) {
+    if (act == Act::open || act == Act::loadFolder || act == Act::loadFiles) {
         labelBox.w = measure.advance(title, style.size, true);
         const float groupW = title.empty() ? 13.f : 19 + labelBox.w;
         const float iconX = r.x + (r.w - groupW) / 2;
-        add(Mark::folder, {iconX, r.y + (r.h - 10) / 2, 13, 10}, colors[gray]);
+        if (act == Act::loadFiles)
+            add(Mark::document, {iconX + 2, r.y + (r.h - 11) / 2, 9, 11}, colors[gray]);
+        else add(Mark::folder, {iconX, r.y + (r.h - 10) / 2, 13, 10}, colors[gray]);
         labelBox.x = iconX + 19;
     }
     if (!title.empty()) centerText(labelBox, title, {style.size, gray, true, 1});
@@ -583,7 +599,7 @@ const Color Studio::Impl::themeColors[2][inkCount] = {
         0x36765a, 0xe5f1ea, 0x8a6415, 0xf5eedc, 0xa23b52, 0xf7e8ec, 0x2c6f9b, 0xe7f0f7,
         0x315ccb, 0xa23b52, 0x716bae,
         0xffffff, 0xffffff, 0x1b2332, 0xffffff,
-        0x14315ccb, 0x901b2332, 0x59131925, 0x28315ccb, 0x12131925,
+        0x14315ccb, 0x901b2332, 0x59131925, 0x28315ccb, 0x12131925, 0xf6f8fc,
     },
     { // Studio Stellar Dark
         0x131925, 0x171f2c, 0x1c2533, 0x212c3b, 0x354155, 0x2b3648,
@@ -591,7 +607,7 @@ const Color Studio::Impl::themeColors[2][inkCount] = {
         0x77b99a, 0x263a33, 0xd8b66d, 0x443a28, 0xdb8295, 0x472d38, 0x74b2d6, 0x263947,
         0x8aa4ff, 0xe08ba0, 0xb4a9ed,
         0x131925, 0x354155, 0x131925, 0xffffff,
-        0x227998e8, 0x90e6eaf1, 0x92000000, 0x287998e8, 0x34000000,
+        0x227998e8, 0x90e6eaf1, 0x92000000, 0x287998e8, 0x34000000, 0x131925,
     },
 };
 void Studio::Impl::updatePalette() {
@@ -656,12 +672,11 @@ void Studio::Impl::build(Workspace& w) {
         welcome();
         welcomeTools();
         if (w.hasDocument()) {
-            const R save{32, 58, 80, 28};
+            const R save{Tokens::pad, 8, 80, 28};
             button(save, "Save", Act::save, {12, Chevron::down, true});
             if (menu == Act::save) menuBox = save;
         }
     } else {
-        hub = {};
         box(s.layout.rail, railBg);
         header(w);
         const auto railStart = targets.size();
@@ -913,6 +928,14 @@ void Studio::Impl::present(Painter& p, Layer layer) {
             }
             break;
         }
+        case Mark::document: {
+            const float x = r.x, y = r.y, right = x + r.w, bottom = y + r.h;
+            const Point page[]{{x, y}, {right - 3, y}, {right, y + 3}, {right, bottom}, {x, bottom}, {x, y}};
+            const Point fold[]{{right - 3, y}, {right - 3, y + 3}, {right, y + 3}};
+            p.path(page, i.color, 1.4f, false);
+            p.path(fold, i.color, 1.4f, false);
+            break;
+        }
         case Mark::folder: {
             auto at = [&](double x, double y) { return Point{r.x + x * r.w / 30, r.y + y * r.h / 24}; };
             const Point points[]{at(3, 2), at(11, 2), at(15, 6), at(27, 6), at(29, 8), at(29, 20),
@@ -992,6 +1015,7 @@ void Studio::dismissTransient() {
     impl->searching = false;
     impl->wheelRemainder = 0;
     impl->pressed = false;
+    impl->welcomePress = {};
     impl->dragging = -1;
     impl->field = Field::none;
     impl->splitting = impl->scrubbing = false;
@@ -1191,12 +1215,19 @@ StudioAction Studio::down(Workspace& w, float x, float y, bool doubleClick) {
         u.dragMoved = false;
         return StudioAction::none;
     }
-    if (const auto* t = u.targetAt(x, y)) return u.activate(w, *t);
+    if (const auto* t = u.targetAt(x, y)) {
+        // Keep capture for Welcome actions so a press can be seen and dragged off to cancel.
+        if (t->act != Act::loadFolder && t->act != Act::loadFiles && t->act != Act::openRecent)
+            return u.activate(w, *t);
+        u.welcomePress = {t->act, t->index};
+        u.touch();
+    }
     return StudioAction::none;
 }
 bool Studio::move(Workspace& w, float x, float y) {
     if (savePrompt) return false;
     auto& u = *impl;
+    if (u.welcomePress.act != Act::none) return hover(x, y);
     u.pointerX = x;
     u.pointerY = y;
     if (u.splitting) {
@@ -1272,6 +1303,14 @@ StudioAction Studio::up(Workspace& w, float x, float y) {
     u.pointerY = y;
     u.dirty |= u.pressed;
     u.pressed = false;
+    if (u.welcomePress.act != Act::none) {
+        const auto press = u.welcomePress;
+        u.welcomePress = {};
+        u.build(w);
+        const auto* hit = u.targetAt(x, y);
+        if (hit && hit->act == press.act && hit->index == press.index) return u.activate(w, *hit);
+        return StudioAction::none;
+    }
     u.splitting = u.scrubbing = false;
     if (u.dragging < 0 || static_cast<size_t>(u.dragging) >= u.bands.size()) {
         u.dragging = -1;
@@ -1325,8 +1364,7 @@ bool Studio::Impl::navigable(const Target& t) const {
     if (s.savePrompt) return t.act == Act::confirm;
     if (s.guideOpen) return t.r.y >= Tokens::commandH;
     if (menu != Act::none) return t.act == Act::choice;
-    return t.act != Act::removeRecent && t.act != Act::remove && t.act != Act::legend &&
-           !(t.act == Act::open && !s.layout.bar.h);
+    return t.act != Act::removeRecent && t.act != Act::remove && t.act != Act::legend;
 }
 void Studio::Impl::drawFocus() {
     if (keyboardFocus) {
@@ -1396,6 +1434,7 @@ StudioAction Studio::key(Workspace& w, unsigned vk, bool ctrl, bool shift) {
         else {
             u.menu = Act::none;
             openGuide();
+            if (w.results.empty()) u.selectGuidePage(3);
         }
         return StudioAction::none;
     }
@@ -1431,6 +1470,7 @@ StudioAction Studio::key(Workspace& w, unsigned vk, bool ctrl, bool shift) {
     if (ctrl && vk == 'O') {
         u.menu = Act::none;
         u.dirty = true;
+        if (w.results.empty()) return shift ? StudioAction::loadFiles : StudioAction::loadFolder;
         return shift ? StudioAction::loadFolder : StudioAction::loadFiles;
     }
     if (u.menu != Act::none) {

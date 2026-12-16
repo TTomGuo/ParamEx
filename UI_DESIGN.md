@@ -13,6 +13,7 @@ The minimum client size is 1024 × 680 device-independent pixels (DIP). A popula
 | Role | Light | Dark |
 | --- | --- | --- |
 | Canvas / navigator | #F7F8FA / #F1F3F6 | #131925 / #171F2C |
+| Welcome canvas | #F6F8FC | #131925 |
 | Surface / input | #FFFFFF / #FAFBFC | #1C2533 / #212C3B |
 | Hairline / grid | #D9DEE7 / #E7EAF0 | #354155 / #2B3648 |
 | Text / secondary / disabled | #1B2332 / #596579 / #8791A1 | #E6EAF1 / #A4B0C2 / #68758B |
@@ -29,7 +30,7 @@ DirectWrite uses Segoe UI with tabular figures. Titles are 13 DIP, body text 12 
 
 ### Elevation and motion
 
-Structural rules are 1 DIP. Rows and fields use a 4 DIP radius, buttons and segment thumbs 6 DIP, floating cards 10–12 DIP. One Direct2D rounded-rectangle falloff provides three shadow levels without bitmap allocation. Thumbs, primary actions, active handles and interactive pills use level 1. The hub, popovers, readouts and panel edges use level 2. Save and Export use level 3 above a theme-aware scrim. Rail and table rows stay flat.
+Structural rules are 1 DIP. Rows and fields use a 4 DIP radius, buttons and segment thumbs 6 DIP, floating cards 10–12 DIP. One Direct2D rounded-rectangle falloff provides three shadow levels without bitmap allocation. Thumbs, primary actions, active handles and interactive pills use level 1. Popovers, readouts and panel edges use level 2. Save and Export use level 3 above a theme-aware scrim. Rail and table rows stay flat.
 
 Cubic ease-out runs on demand for 120–180 ms. Pointer feedback, selected tabs, focus rings, panels and dialogs settle before the frame timer stops. Dragging and sample readouts respond immediately. Studio honors Windows and Remote Desktop animation preferences. WIC previews and tests snap unless a test opts into motion.
 
@@ -37,15 +38,19 @@ The arrow is the default for controls, rows and plot chips. Only inline text lin
 
 **Tab** and **Shift+Tab** move a 2 DIP focus ring. **Enter** or **Space** activates the focused command. Use **Enter** to start typing in the rail filter. Open menus and dialogs limit navigation to their own choices.
 
-## Centered welcome hub
+## Welcome
 
-A 512 DIP card centers the product mark, opening actions, drop hint, up to five recent sessions, notices and shortcuts in the viewport. **Open folder…** and **Open files…** launch their pickers directly. Clicking the rest of the card opens the two-choice menu. Dragging over it lights the outline. Each 42 DIP recent row shows its filename and folder. The hover × removes only the entry. Studio prunes stale paths. A named empty session keeps its title and Save menu.
+Below the 44 DIP title bar, Recent sessions occupies the same 244 DIP as the open lot navigator. A hairline separates its surface from the canvas. Each of up to five rows shows a document icon, a semibold filename and the parent folder. Long paths shorten in the middle. Rows start unselected. The hover × removes only the entry. Studio prunes stale paths. An empty rail says “No recent sessions yet”. The product name and version share the Open Lot footer baseline. A named empty document keeps Save in the title bar.
+
+The canvas centers a 460 × 400 DIP block with the 46 DIP mark, title, description, two equal pickers, drop hint and shortcut table. The pickers and recent rows activate on release inside the pressed target. Tab starts with the folder and files pickers, then visits recent sessions and the header controls. On Welcome, **Ctrl+O** opens a measurement folder, **Ctrl+Shift+O** opens files or a session, **T** toggles the theme and **?** opens the Shortcuts page. In a populated workspace **Ctrl+O** opens files and **Ctrl+Shift+O** opens a folder.
+
+Dragging files, folders or a session over Welcome draws a dashed accent outline inside the canvas. The layout stays fixed. Notices appear below the shortcuts. Below 720 DIP the rail can narrow to 168 DIP. Below 480 DIP it moves under the actions and reserves space for five compact rows. The desktop minimum size is unchanged.
 
 Dropping measurements appends them. Dropping a session requests replacement. A full-client wash and inset outline indicate an active drop over a populated workspace. The save prompt blocks drops.
 
 ## Command header
 
-The 44 DIP command header integrates the Windows title bar. On Windows 11 the frame follows the theme and requests rounded corners. Drag an empty area to move the window, double-click to maximize or restore, or right-click for the system menu. The same gestures work across the top of the welcome hub. Three 46 DIP caption buttons sit at the right edge in both views.
+The 44 DIP command header integrates the Windows title bar. On Windows 11 the frame follows the theme and requests rounded corners. Drag an empty area to move the window, double-click to maximize or restore, or right-click for the system menu. The same gestures work across the top of Welcome. Three 46 DIP caption buttons sit at the right edge in both views.
 
 The header holds the navigator toggle, brand, session and selected device or group. Names shorten in the middle as space narrows. The session area opens Save and Save As. A bullet marks unsaved changes in the session name and window title.
 
