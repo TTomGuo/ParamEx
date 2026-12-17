@@ -64,6 +64,19 @@ def click(h, x, y):
     assert post(h, 0x201, 1, pt) and post(h, 0x202, 0, pt)
 
 
+def owned_picker(pid, studio, caption):
+    dialog = wait(lambda: window(pid, '#32770'), caption)
+    assert title(dialog) == caption, title(dialog)
+    assert api(u, 'GetWindow', H, H, U)(dialog, 4) == studio  # GW_OWNER
+    assert not api(u, 'IsWindowEnabled', B, H)(studio)
+    bounds = W.RECT()
+    assert window_rect(dialog, C.byref(bounds))
+    width, height = bounds.right - bounds.left, bounds.bottom - bounds.top
+    assert width > 0 and height > 0
+    print(f'PASS: owned {caption} at {dpi(dialog)} DPI, {width} x {height} px')
+    return dialog
+
+
 def pick_path(dialog, path):
     descendants = C.WINFUNCTYPE(B, H, W.LPARAM)
     fields = []
@@ -190,8 +203,7 @@ def exercise(root, binary):
         unsupported.write_text('{"version":99,"cohorts":[]}')
         click(h, 85, 656)
         click(h, 85, 575)
-        dlg = wait(lambda: window(pid, '#32770'), 'Open picker')
-        assert title(dlg) == 'Open Measurement Files'
+        dlg = owned_picker(pid, h, 'Open Measurement Files')
         pick_path(dlg, unsupported)
         assert width() == 321.5
         named(second, True)
@@ -232,8 +244,7 @@ def exercise(root, binary):
         wait(lambda: title(h) == '• Unsaved — ParamEx', 'new import is unsaved')
         assert post(h, 0x10, 0, 0)
         answer('enter')
-        picker = wait(lambda: window(pid, '#32770'), 'Save As picker')
-        assert title(picker) == 'Save ParamEx Session'
+        picker = owned_picker(pid, h, 'Save ParamEx Session')
         assert post(picker, 0x111, 2, 0)
         wait(lambda: not visible(picker), 'picker cancelled')
         assert title(h).startswith('• ') and not exited()

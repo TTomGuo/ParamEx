@@ -16,7 +16,7 @@ import xml.etree.ElementTree as ET
 
 from openpyxl import Workbook, load_workbook
 from fit_desktop import client_pixels, run_private, search_at_top
-from session_lifecycle import (api, B, H, U, k, u, click, drop, find, owner, pick_path, post, private_copy,
+from session_lifecycle import (api, B, H, U, k, u, click, drop, find, owned_picker, owner, pick_path, post, private_copy,
                                rect, send, size_client, title, visible, wait, window)
 
 
@@ -174,7 +174,7 @@ def exercise(root, binary):
         assert not list(snapshot.parent.glob('*.json'))
         table = export(7, 'csv')
         choose_export(6)
-        pick_path(wait(lambda: window(pid, '#32770'), 'export picker'), report / 'report.xlsx')
+        pick_path(owned_picker(pid, h, 'Export Excel Workbook'), report / 'report.xlsx')
         wait((report / 'report.xlsx').is_file, 'exported XLSX')
         with table.open(encoding='utf-8', newline='') as f:
             detail = list(csv.DictReader(f))

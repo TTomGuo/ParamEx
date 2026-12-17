@@ -12,7 +12,9 @@ On first launch, Studio centers the window on the pointer’s monitor at 80% of 
 
 Closing saves the normal screen bounds, DPI and maximized state in `%LOCALAPPDATA%\ParamEx\window.json`. A minimized close leaves the file alone. Restore scales the size to the nearest connected monitor and keeps the whole frame inside its work area. Portable mode and `PARAMEX_TEST_MODE=1` skip placement persistence.
 
-The embedded manifest selects PerMonitorV2 and Common Controls v6 for Windows 10 and 11. Studio owns the Explorer dialogs. Open Measurement Files, Open Measurement Folder, Save ParamEx Session and Export Excel Workbook each have a fixed client GUID so Explorer remembers their sizes and folders separately.
+The embedded manifest selects PerMonitorV2 and Common Controls v6 for Windows 10 and 11. Studio passes its HWND to `IFileDialog::Show`. Open Measurement Files, Open Measurement Folder, Save ParamEx Session and Export Excel Workbook each call `SetClientGuid` with a distinct stable ID before setting the title or options. Explorer chooses the initial bounds and can remember folders and geometry separately. A fresh profile or cleared history can change the first size. Studio does not hook or resize these dialogs.
+
+Context and system menus keep native keyboard navigation. On Windows 10 1903 and later, Studio requests the matching menu theme at startup and on theme changes. High contrast retains the system choice. Missing UxTheme exports leave the Windows default intact.
 
 ### Adapted Studio Stellar
 

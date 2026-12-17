@@ -38,6 +38,29 @@ UINT monitorDpi(const RECT& work) {
     DestroyWindow(probe);
     return dpi;
 }
+void syncMenuTheme(bool dark) {
+    // UxTheme ordinal 135 had a different signature before Windows 10 1903.
+    const auto theme = GetModuleHandleW(L"uxtheme.dll");
+    if (!theme) return;
+    using GetVersion = LONG(WINAPI*)(OSVERSIONINFOW*);
+    auto version = std::bit_cast<GetVersion>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion"));
+    OSVERSIONINFOW os{};
+    os.dwOSVersionInfoSize = sizeof(os);
+    if (!version || version(&os) != 0 || os.dwBuildNumber < 18362) return;
+
+    enum class AppMode { system, allowDark, forceDark, forceLight };
+    using SetPreferredAppMode = AppMode(WINAPI*)(AppMode);
+    using FlushMenuThemes = void(WINAPI*)();
+    auto set = std::bit_cast<SetPreferredAppMode>(GetProcAddress(theme, MAKEINTRESOURCEA(135)));
+    auto flush = std::bit_cast<FlushMenuThemes>(GetProcAddress(theme, MAKEINTRESOURCEA(136)));
+    if (!set || !flush) return;
+    HIGHCONTRASTW contrast{};
+    contrast.cbSize = sizeof(contrast);
+    if (!SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0)) return;
+    set((contrast.dwFlags & HCF_HIGHCONTRASTON) ? AppMode::system
+                                               : dark ? AppMode::forceDark : AppMode::forceLight);
+    flush();
+}
 bool animationPreference() {
     if (!GetSystemMetrics(SM_REMOTESESSION)) {
         BOOL enabled = FALSE;
@@ -240,6 +263,7 @@ struct Desktop {
     void updateFrame() {
         // Keep down-level DWM attributes optional and out of the static import table.
         frameDark = studio.dark;
+        syncMenuTheme(frameDark);
         HMODULE dwm = LoadLibraryExW(L"dwmapi.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
         if (!dwm) return;
         if (auto extend = std::bit_cast<decltype(&DwmExtendFrameIntoClientArea)>(
@@ -923,6 +947,7 @@ struct Desktop {
         }
         case WM_SETTINGCHANGE:
             settings();
+            syncMenuTheme(studio.dark);
             refreshAfterInput();
             break;
         case WM_SETFOCUS:

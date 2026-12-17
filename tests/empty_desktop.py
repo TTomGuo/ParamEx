@@ -10,7 +10,7 @@ import sys
 import tempfile
 
 from fit_desktop import client_pixels, run_private, save_prompt_visible
-from session_lifecycle import (api, click, dpi, drop, pick_path, post, private_copy, rect, send, size_client,
+from session_lifecycle import (api, click, dpi, drop, owned_picker, pick_path, post, private_copy, rect, send, size_client,
                                title, u, visible, wait, window, window_rect)
 
 
@@ -123,13 +123,13 @@ def exercise(root, binary):
         print('PASS: Save rewrote the empty named document without a picker')
         click(h, 52, 22)
         click(h, 96, 81)
-        pick_path(wait(lambda: window(pid, '#32770'), 'Save As picker'), copy)
+        pick_path(owned_picker(pid, h, 'Save ParamEx Session'), copy)
         wait(lambda: copy.name in title(h), 'empty copy became current')
         assert copy.read_bytes() == session.read_bytes()
         get_item = api(u, 'GetDlgItem', W.HWND, W.HWND, C.c_int)
-        for x, files in ((752, True), (516, False)):
+        for x, files in ((752, True), (516, False), (752, True), (516, False)):
             click(h, x, 323)  # The centered action row stays fixed when history or notices change.
-            picker = wait(lambda: window(pid, '#32770'), f'hero button at x={x} did not open a picker')
+            picker = owned_picker(pid, h, 'Open Measurement Files' if files else 'Open Measurement Folder')
             # Only the files/session picker has a file-type combo box (cmb1).
             assert bool(get_item(picker, 1136)) == files, (x, title(picker))
             assert post(picker, 0x111, 2, 0)
