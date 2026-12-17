@@ -120,7 +120,7 @@ void Studio::Impl::header(Workspace& w) {
     themeButton(theme, surface);
     const R compare{x -= 80 + gap, 8, 80, 28};
     const Result* data = s.selected < w.results.size() ? &w.results[s.selected] : nullptr;
-    const bool transfer = data && data->family == "Transfer";
+    const bool transfer = transferActive(w);
     if (transfer) {
         headerControls.push_back(compare);
         const auto first = compareEnabled ? command(compare, true) : items.size();
@@ -167,8 +167,6 @@ void Studio::Impl::header(Workspace& w) {
 void Studio::Impl::modeControls(Workspace& w, float x, float available) {
     if (available < 136) return;
     const Result* data = s.selected < w.results.size() ? &w.results[s.selected] : nullptr;
-    const bool transfer = data && data->family == "Transfer";
-    const bool output = data && data->family == "Output";
     const bool group = s.tlm && data && data->source.empty();
     const bool compact = available < fullControls;
     const float sweepW = compact ? 2 * shortW + dualW + 6 : fullSweep;
@@ -199,7 +197,7 @@ void Studio::Impl::modeControls(Workspace& w, float x, float available) {
         x += 11;
         available -= trackWidth + 8;
     }
-    if (transfer && available >= sweepW) {
+    if (transferActive(w) && available >= sweepW) {
         const size_t forward = branchIndex / 2 * 2;
         drawTrack(sweepW);
         x += 3;
@@ -210,8 +208,8 @@ void Studio::Impl::modeControls(Workspace& w, float x, float available) {
             forward + 1 < branches.size() ? Act::branch : Act::none, forward + 1, !both && branchIndex != forward);
         tab("Dual", dualW, forward + 1 < branches.size() ? Act::branch : Act::none, branches.size(), both);
         if (branches.size() > 2 && available >= sweepW + pairSpan)
-            compactButton({x + 11, 8, 60, 28}, "Pair " + std::to_string(branchIndex / 2 + 1), Act::branch,
-                          (forward + 2) % branches.size(), Chevron::right);
+            compactButton({x + 11, 8, 60, 28}, "Pair " + std::to_string(branchIndex / 2 + 1), Act::nextPair, 0,
+                          Chevron::right);
     } else if (group) {
         drawTrack(trackWidth);
         x += 3;
@@ -221,7 +219,7 @@ void Studio::Impl::modeControls(Workspace& w, float x, float available) {
         x += 11;
         available -= trackWidth + 8;
     }
-    if ((output || group) && !branches.empty() && available >= 136)
+    if ((s.outputView || group) && !branches.empty() && available >= 136)
         gatePicker({x, 8, compactInspector || available < 164 ? 136.f : 164.f, Tokens::controlH});
 }
 void Studio::Impl::recentRail() {
@@ -488,13 +486,16 @@ StudioAction Studio::Impl::activate(Workspace& w, const Target& t) {
     case Act::sweep:
         sweep = t.index != 0;
         break;
+    case Act::nextPair:
     case Act::branch: {
         // A sweep selection also finishes any in-flight device reveal.
         if (stageReveal.value < 1) stageReveal = {-1};
         // The same three slots are reused for every sweep pair.
         const int previous = both ? 2 : int(branchIndex % 2);
-        both = t.index == branches.size();
-        if (!both) branchIndex = t.index;
+        const auto index =
+            t.act == Act::nextPair && !branches.empty() ? (branchIndex / 2 * 2 + 2) % branches.size() : t.index;
+        both = index == branches.size();
+        if (!both) branchIndex = index;
         const int next = both ? 2 : int(branchIndex % 2);
         if (std::abs(next - previous) > 1) branchPill = {};
         break;

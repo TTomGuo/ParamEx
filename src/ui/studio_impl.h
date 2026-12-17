@@ -121,6 +121,7 @@ enum class Act {
     group,
     fold,
     branch,
+    nextPair,
     gate,
     gatePrevious,
     gateNext,
@@ -399,6 +400,9 @@ struct Studio::Impl {
     Vector<ui::DeviceRow> fets, tlmGroups;
     std::span<const ui::DeviceRow> devices;
     bool showSwitcher() const { return !fets.empty() && !tlmGroups.empty(); }
+    bool transferActive(const Workspace& w) const {
+        return !s.tlm && s.selected < w.results.size() && w.results[s.selected].family == "Transfer";
+    }
     Vector<ui::TreeRow> tree;
     Vector<Str> branches;
     // Both rows follow Ink order. A zero high byte means opaque RGB in Painter.

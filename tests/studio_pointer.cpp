@@ -181,6 +181,82 @@ void selection(Workspace w) {
     CHECK(view.editValue == "5");
     view.cancel();
 }
+void drainLabels() {
+    CHECK(branchName("VDS=-0.1000100 V") == "V_{DS} = −0.1000100 V");
+    Workspace w;
+    constexpr Str voltages[]{"0.1", "0.10001", "0.10002"};
+    for (auto v : voltages) {
+        auto& group = w.results.emplace_back();
+        group.family = "TLM";
+        group.substrate = "Array " + std::to_string(w.results.size());
+        group.analysis.tlmGates.push_back({"VGS=1 V", {}, "VDS=" + Text(v) + " V"});
+    }
+    Studio view;
+    view.resize(1280, 900);
+    for (size_t i = 0; i < std::size(voltages); ++i) {
+        const auto row = target(view, w, Act::row, i);
+        press(view, w, Act::row, i);
+        const auto& items = StudioTestAccess::layout(view, w).items;
+        const auto expected = "V_{DS} = " + Text(voltages[i]) + " V";
+        for (auto area : {row, view.layout.bar})
+            CHECK(std::ranges::any_of(items, [&](const Item& item) {
+                return area.contains(item.r.x, item.r.y) && item.text == expected;
+            }));
+    }
+}
+void failedTlmMember(Workspace w) {
+    auto it = std::ranges::find_if(w.results, [](const Result& r) { return r.source.ends_with("B05.csv"); });
+    CHECK(it != w.results.end() && it->analysis.metrics.empty() && !it->analysis.diagnostics.empty());
+    it->family = "Transfer";
+    const size_t member = size_t(it - w.results.begin());
+    Studio view;
+    view.key(w, '2', false);
+    press(view, w, Act::member, member);
+    auto& u = StudioTestAccess::layout(view, w);
+    CHECK(view.tlm && view.selected == member);
+    CHECK(view.isCaptionDrag(w, 870, 22) && view.isCaptionDrag(w, 460, 22));
+    CHECK(std::ranges::none_of(u.items, [&](const Item& item) {
+        return view.layout.bar.contains(item.r.x, item.r.y) && (item.text == "Compare" || item.text == "Forward");
+    }));
+    // A rejected analysis may still have measured samples.
+    it->analysis.curves = w.results.front().analysis.curves;
+    CHECK(canCompare(*it, w.results.front()));
+    view.invalidate();
+    view.key(w, 'C', false);
+    view.key(w, 'B', false);
+    u.build(w);
+    CHECK(!u.compareEnabled && !u.comparing && !has(u, Act::compare) && !has(u, Act::branch));
+    CHECK(!u.branchIndex && !has(u, Act::regime));
+}
+void gateMidpoints() {
+    Workspace w;
+    auto& group = w.results.emplace_back();
+    group.family = "TLM";
+    group.analysis.tlmGates = {{"VGS=0.1 V", {}, {}}, {"VGS=0.3 V", {}, {}}, {"VGS=0.5 V", {}, {}}};
+    Studio view;
+    auto& u = StudioTestAccess::layout(view, w);
+    auto enter = [&](Str input, size_t expected) {
+        CHECK(press(view, w, Act::edit, size_t(Field::gateValue)) == StudioAction::edit);
+        Text error;
+        CHECK(view.commit(w, input, error) && u.gate == expected);
+    };
+    enter("0.3", 1);
+    enter("0.2", 0);
+    enter("0.2001", 1);
+    enter("0.1999", 0);
+    enter(number(std::nextafter(.2, .3)), 1);
+    enter(number(std::nextafter(.2, .1)), 0);
+    enter("0.5", 2);
+    enter("0.4", 1);
+    enter("0.1", 0);
+    enter("1", 2);
+    enter("-1", 0);
+    group.analysis.tlmGates = {{"VGS=-0.4 V", {}, {}}, {"VGS=-0.2 V", {}, {}}};
+    view.invalidate();
+    enter("-0.3", 0);
+    enter(number(std::nextafter(-.3, 0.)), 1);
+    enter(number(std::nextafter(-.3, -1.)), 0);
+}
 void compare(Workspace w) {
     Studio view;
     auto& u = StudioTestAccess::layout(view, w);
@@ -472,6 +548,9 @@ void checkPointer(const Workspace& fixture) {
     caption(fixture);
     picker(fixture);
     selection(fixture);
+    drainLabels();
+    failedTlmMember(fixture);
+    gateMidpoints();
     compare(fixture);
     occlusion(fixture);
     immovable(fixture);

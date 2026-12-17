@@ -732,8 +732,18 @@ void checkSweepIdentity(const fs::path& directory) {
     w.recompute();
     Studio view;
     view.resize(1600, 900);
-    press(view, w, ui::Act::branch, 2);
+    const auto nextPair = target(view, w, ui::Act::nextPair);
+    view.down(w, nextPair.x + 5, nextPair.y + 5);
     auto& state = StudioTestAccess::layout(view, w);
+    CHECK(std::ranges::any_of(state.interactions,
+                              [](const auto& i) { return i.act == ui::Act::nextPair && i.press.to; }));
+    const auto forward = target(view, w, ui::Act::branch, 2);
+    CHECK(view.move(w, forward.x + 5, forward.y + 5));
+    state.build(w);
+    const auto segment = std::ranges::find_if(
+        state.interactions, [](const auto& i) { return i.act == ui::Act::branch && i.index == 2; });
+    CHECK(segment != state.interactions.end() && !segment->press.to && !segment->press.value);
+    view.up(w, forward.x + 5, forward.y + 5);
     view.key(w, 'B', false);
     CHECK(StudioTestAccess::layout(view, w).bands.front().branch == "Backward 2");
     view.key(w, 'A', false);
@@ -756,7 +766,7 @@ void checkSweepIdentity(const fs::path& directory) {
         CHECK(vt && w.review(i, {"VT", "Forward", vt->xMin, i ? vt->xMax : vt->xMin + .01}, error));
     }
     view.invalidate();
-    press(view, w, ui::Act::branch, 0); // Next pair cycles back to the first.
+    press(view, w, ui::Act::nextPair); // Next pair cycles back to the first.
     for (size_t i = 0; i < 2; ++i) {
         auto row = target(view, w, ui::Act::row, i);
         const auto& items = StudioTestAccess::layout(view, w).items;

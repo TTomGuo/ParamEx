@@ -118,10 +118,15 @@ Text branchName(Str raw, int precision) {
         suffix = bias.ends_with(" (-VD)") ? " (−V_{D})" : " (+V_{D})";
         bias.remove_suffix(6);
     }
-    if ((bias.starts_with("VGS=") || bias.starts_with("VDS=")) && bias.ends_with(" V")) {
+    // Programmed drain setpoints identify distinct TLM populations. Keep every published digit.
+    if (bias.starts_with("VDS=")) {
+        const bool negative = bias.starts_with("VDS=-");
+        return Text(negative ? "V_{DS} = −" : "V_{DS} = ").append(bias.substr(negative ? 5 : 4)).append(suffix);
+    }
+    if (bias.starts_with("VGS=") && bias.ends_with(" V")) {
         double v;
         if (parseNumber(bias.substr(4, bias.size() - 6), v))
-            return Text(bias[1] == 'G' ? "V_{GS} = " : "V_{DS} = ") + fmt(v, precision) + " V" + suffix;
+            return "V_{GS} = " + fmt(v, precision) + " V" + suffix;
     }
     return Text(raw);
 }
@@ -1618,7 +1623,7 @@ StudioAction Studio::key(Workspace& w, unsigned vk, bool ctrl, bool shift) {
                                     : 0;
         u.selectDevice(w, u.devices[d].first);
     }
-    if ((vk == 'A' || vk == 'B') && selected < w.results.size() && w.results[selected].family == "Transfer") {
+    if ((vk == 'A' || vk == 'B') && u.transferActive(w)) {
         size_t i = (u.branchIndex / 2) * 2 + (vk == 'B');
         if (i < u.branches.size()) u.activate(w, {{}, Act::branch, i});
     }

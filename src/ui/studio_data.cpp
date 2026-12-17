@@ -2,6 +2,7 @@
 #include "core/utf.h"
 #include "platform/files.h"
 #include <cstdlib>
+#include <numeric>
 
 namespace px {
 using namespace ui;
@@ -81,6 +82,16 @@ double gateVoltage(Str br) {
     double v;
     return br.starts_with("VGS=") && br.ends_with(" V") && parseNumber(br.substr(4, br.size() - 6), v) ? v
                                                                                                        : missing;
+}
+double gateMidpoint(double a, double b) {
+    // Use integer decimal ticks when both gates round-trip. Even (-0.4 + -0.2) / 2 can miss -0.3.
+    // Binary64 represents powers of ten through 10^22 and sums of two 52-bit integers exactly.
+    for (double scale = 1; scale <= 1e22; scale *= 10) {
+        const double x = std::round(a * scale), y = std::round(b * scale);
+        if (std::max(std::abs(x), std::abs(y)) > 0x1p52) break;
+        if (x / scale == a && y / scale == b) return (x + y) / (2 * scale);
+    }
+    return std::midpoint(a, b);
 }
 constexpr float labelWidth = 76, valueOffset = labelWidth + 8;
 constexpr float rowGap = 7, rowStep = Tokens::controlH + rowGap;
@@ -239,9 +250,9 @@ void Studio::Impl::lists(Workspace& w) {
     }
     s.outputView = !s.tlm && s.selected < rows.size() && rows[s.selected].family == "Output";
     overlay.clear();
-    compareEnabled =
-        s.selected < rows.size() && rows[s.selected].family == "Transfer" &&
-        std::ranges::any_of(rows, [&](const Result& other) { return canCompare(rows[s.selected], other); });
+    compareEnabled = transferActive(w) && std::ranges::any_of(rows, [&](const Result& other) {
+                         return canCompare(rows[s.selected], other);
+                     });
     if (!compareEnabled) {
         comparing = false;
         compared.clear();
@@ -720,7 +731,7 @@ float Studio::Impl::inspectorBody(Workspace& w, R r) {
             while (targets.size() > first && targets.back().r.y + targets.back().r.h > bottom) targets.pop_back();
         }
     }
-    const bool transfer = d && available && w.results[s.selected].family == "Transfer";
+    const bool transfer = d && transferActive(w);
     if (s.tlm ||
         (transfer && !w.results[s.selected].analysis.curves.empty() &&
          (w.results[s.selected].condition.empty() || w.results[s.selected].condition.starts_with("Fallback"))))
@@ -945,16 +956,18 @@ bool Studio::Impl::commitData(Workspace& w, Str value, Text& error) {
     if (field == Field::fallback) return w.setFallbackVds(v, error);
     if (s.tlm && field == Field::length) return w.setLengthUm(s.selected, v, error);
     if (field == Field::gateValue) {
-        size_t nearest = gate;
-        double distance = INFINITY;
+        // TLM gates are ordered by voltage. Only the two bracketing values can compete.
+        size_t nearest = Str::npos;
+        double lower = missing;
         for (size_t i = 0; i < branches.size(); ++i) {
-            const double delta = std::abs(gateVoltage(branches[i]) - v);
-            if (delta < distance) {
-                distance = delta;
-                nearest = i;
-            }
+            const double candidate = gateVoltage(branches[i]);
+            if (!std::isfinite(candidate)) continue;
+            if (candidate > v && nearest != Str::npos && v <= gateMidpoint(lower, candidate)) break;
+            nearest = i;
+            if (candidate >= v) break;
+            lower = candidate;
         }
-        if (!std::isfinite(distance))
+        if (nearest == Str::npos)
             error = "This series has no measured gate voltages.";
         else
             selectGate(nearest);

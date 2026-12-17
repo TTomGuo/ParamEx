@@ -279,12 +279,12 @@ void checkActionButtons(Workspace w) {
     view.readOnly = false;
     view.invalidate();
     const R context = view.layout.bar;
-    for (auto [index, title] : {std::pair{size_t{2}, "Pair 1"}, {size_t{0}, "Pair 2"}}) {
-        const auto pair = target(view, w, Act::branch, index);
+    for (auto title : {"Pair 1", "Pair 2"}) {
+        const auto pair = target(view, w, Act::nextPair);
         CHECK(containsRect(context, pair) && pair.h == Tokens::controlH && pair.y == context.y + 8);
         CHECK(pair.x + pair.w + 8 <= target(view, w, Act::compare).x);
-        checkCompactButton(view, w, pair, Act::branch, title, Mark::rightChevron);
-        press(view, w, Act::branch, index);
+        checkCompactButton(view, w, pair, Act::nextPair, title, Mark::rightChevron);
+        press(view, w, Act::nextPair);
     }
 
     press(view, w, Act::guide);
