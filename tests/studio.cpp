@@ -13,18 +13,18 @@ void test_studio() {
     checkWindowing(pathText(data.dir));
     // Reuse dynamic buffers and switch static glyph tables between draws.
     auto draw = [](Painter& p, float, float, void* warm) {
-        Point points[]{{2,2},{10,10},{18,2}};
-        static constexpr uint8_t small[]{1,0,0,66,8,0,0,8}, large[]{1,0,0,66,12,0,0,8};
-        static constexpr uint16_t offsets[]{0,8};
-        GlyphPlacement placement[]{{0,0,0}};
+        Point points[]{{2, 2}, {10, 10}, {18, 2}};
+        static constexpr uint8_t small[]{1, 0, 0, 66, 8, 0, 0, 8}, large[]{1, 0, 0, 66, 12, 0, 0, 8};
+        static constexpr uint16_t offsets[]{0, 8};
+        GlyphPlacement placement[]{{0, 0, 0}};
         auto render = [&](std::span<const uint8_t> path) {
-            p.path(points,0x111111,2,false);
-            p.glyphs(22,4,1,0x334455,path,offsets,placement);
+            p.path(points, 0x111111, 2, false);
+            p.glyphs(22, 4, 1, 0x334455, path, offsets, placement);
         };
         if (warm) {
             render(small);
             render(small);
-            p.fill(0,0,48,24,0xffffff);
+            p.fill(0, 0, 48, 24, 0xffffff);
         }
         points[1].y = 20;
         render(large);
@@ -32,14 +32,16 @@ void test_studio() {
         render(large);
     };
     Text raster;
-    for (bool warm : {false,true}) {
+    for (bool warm : {false, true}) {
         Text error;
         auto file = pathText(data.dir / (warm ? "warm.png" : "cold.png"));
-        CHECK(writePreviewPng(file,48,24,96,draw,warm ? &data : nullptr,error));
-        auto bytes = readBytes(file,error);
+        CHECK(writePreviewPng(file, 48, 24, 96, draw, warm ? &data : nullptr, error));
+        auto bytes = readBytes(file, error);
         CHECK(error.empty() && !bytes.empty());
-        if (warm) CHECK(bytes == raster);
-        else raster = std::move(bytes);
+        if (warm)
+            CHECK(bytes == raster);
+        else
+            raster = std::move(bytes);
     }
     auto& w = data.work;
     {
@@ -63,7 +65,8 @@ void test_studio() {
         }
         recordRecentSession(file, sessions, pathText(data.dir / "LOT 3.PARamex"));
         CHECK(sessions.size() == 5 && loadRecentSessions(file) == sessions);
-        constexpr std::string_view names[]{"LOT 3.PARamex", "Lot 6.paramex", "Lot 5.paramex", "Lot 4.paramex", "Lot 2.paramex"};
+        constexpr std::string_view names[]{"LOT 3.PARamex", "Lot 6.paramex", "Lot 5.paramex", "Lot 4.paramex",
+                                           "Lot 2.paramex"};
         for (size_t i = 0; i < sessions.size(); ++i) CHECK(fileName(sessions[i]) == names[i]);
         CHECK(fs::remove(data.dir / "Lot 5.paramex"));
         sessions.erase(sessions.begin() + 2);
@@ -75,13 +78,15 @@ void test_studio() {
         for (const auto& removed : {pathText(data.dir / "lot 4.PARamex"), unicode, sessions.back()}) {
             std::erase_if(expected, [&](const auto& p) { return samePath(removed, p, error); });
             removeRecentSession(file, sessions, removed);
-            CHECK(error.empty() && sessions == expected && loadRecentSessions(file) == expected && exists(removed, error));
+            CHECK(error.empty() && sessions == expected && loadRecentSessions(file) == expected &&
+                  exists(removed, error));
             const auto bytes = readBytes(file, error);
             removeRecentSession(file, sessions, removed);
             CHECK(sessions == expected && readBytes(file, error) == bytes);
         }
         for (const auto& path : expected) removeRecentSession(file, sessions, path);
-        CHECK(sessions.empty() && loadRecentSessions(file).empty() && readBytes(file, error).find(".paramex") == Text::npos);
+        CHECK(sessions.empty() && loadRecentSessions(file).empty() &&
+              readBytes(file, error).find(".paramex") == Text::npos);
         sessions = {unicode};
         removeRecentSession({}, sessions, unicode);
         CHECK(sessions.empty());
@@ -99,7 +104,8 @@ void test_studio() {
         ui.build(doc);
         CHECK(view.layout.stage.w == 780 && view.layout.inspector.x == 756);
         CHECK(!view.overSplit(900, view.layout.split.y + 1));
-        CHECK(view.layout.inspector.contains(target(view, doc, Act::exclude).x, target(view, doc, Act::exclude).y));
+        CHECK(
+            view.layout.inspector.contains(target(view, doc, Act::exclude).x, target(view, doc, Act::exclude).y));
         view.key(doc, 27, false);
         ui.build(doc);
         CHECK(!view.layout.inspector.w && !view.dark);
@@ -162,8 +168,8 @@ void test_studio() {
             const auto count = ui.items.size();
             ui.readout(doc.results[view.selected]);
             CHECK(ui.items.size() > count && ui.items[count].mark == Mark::line);
-            CHECK(ui.items[count].r.y == float(sample.y) && ui.items[count+1].r.x == float(sample.x));
-            CHECK(std::any_of(ui.items.begin()+count, ui.items.end(), [&](const auto& item) {
+            CHECK(ui.items[count].r.y == float(sample.y) && ui.items[count + 1].r.x == float(sample.x));
+            CHECK(std::any_of(ui.items.begin() + count, ui.items.end(), [&](const auto& item) {
                 return item.text.starts_with(label) && area.frame.contains(item.r.x, item.r.y) &&
                        area.frame.contains(item.r.x + item.r.w, item.r.y + item.r.h);
             }));
@@ -203,23 +209,25 @@ void test_studio() {
         CHECK(notice.offset == 2);
         view.wheel(doc, nx, ny, -24000);
         ui.build(doc);
-        CHECK(notice.offset == notice.max && std::ranges::find(ui.items, "End of rail", &Item::text) != ui.items.end());
+        CHECK(notice.offset == notice.max &&
+              std::ranges::find(ui.items, "End of rail", &Item::text) != ui.items.end());
         view.message.clear();
         doc.results[0].analysis.curves = std::move(curves);
         Text error;
-        CHECK(doc.review(0, {"VT","Forward",vt.xMin,vt.xMax,{}}, error));
+        CHECK(doc.review(0, {"VT", "Forward", vt.xMin, vt.xMax, {}}, error));
         view.invalidate();
-        const auto& plot = StudioTestAccess::layout(view,doc).plots.front();
+        const auto& plot = StudioTestAccess::layout(view, doc).plots.front();
         CHECK(plot.resetAct == Act::reset && plot.resetIndex == 0);
         const auto window = plot.manualWindow;
         const float x = window.x + window.w / 2, y = window.y + 30;
         view.down(doc, x, y, true);
         view.up(doc, x, y);
-        CHECK(!doc.hasReview(0,"VT","Forward"));
+        CHECK(!doc.hasReview(0, "VT", "Forward"));
         press(view, doc, Act::ivView, 1);
         inspect(0, "V_{DS}");
         const auto* conductance = findMetric(doc.results[1], "gds", ui.branches[ui.gate]);
-        CHECK(conductance && view.resultsTsv(doc).find("\t" + number(conductance->value * 1e6) + "\t") != Text::npos);
+        CHECK(conductance &&
+              view.resultsTsv(doc).find("\t" + number(conductance->value * 1e6) + "\t") != Text::npos);
         view.key(doc, '2', false);
         inspect(0, "R_{tot}·W");
         press(view, doc, Act::zoom, 1);
@@ -234,7 +242,7 @@ void test_studio() {
     }
     {
         Studio scene;
-        scene.resize(1024,680);
+        scene.resize(1024, 680);
         const auto& layout = StudioTestAccess::layout(scene, w);
         CHECK(std::ranges::count(layout.items, "ParamEx", &ui::Item::text) == 1);
         scene.dragHover = true;
@@ -245,17 +253,19 @@ void test_studio() {
             scene.resize(width, height);
             StudioTestAccess::layout(scene, w);
             const auto mark = [&](Mark kind, Color color) -> const Item& {
-                const auto i = std::ranges::find_if(layout.items, [&](const Item& m) { return m.mark == kind && m.color == color; });
+                const auto i = std::ranges::find_if(
+                    layout.items, [&](const Item& m) { return m.mark == kind && m.color == color; });
                 CHECK(i != layout.items.end());
                 return *i;
             };
             const R wash = mark(Mark::fill, 0x28315ccb).r;
             CHECK(wash.x == 0 && wash.y == 0 && wash.w == width && wash.h == height);
             const auto& ring = mark(Mark::highlight, layout.colors[accent]);
-            CHECK(ring.size == Tokens::card && ring.r.x == 8 && ring.r.y == 8 &&
-                  ring.r.w == width - 16 && ring.r.h == height - 16);
+            CHECK(ring.size == Tokens::card && ring.r.x == 8 && ring.r.y == 8 && ring.r.w == width - 16 &&
+                  ring.r.h == height - 16);
             const auto footerIt = std::ranges::find_if(layout.items, [&](const Item& item) {
-                return item.mark == Mark::fill && item.color == layout.colors[raised] && item.r.x == scene.layout.drawer.x && item.r.h == 34;
+                return item.mark == Mark::fill && item.color == layout.colors[raised] &&
+                       item.r.x == scene.layout.drawer.x && item.r.h == 34;
             });
             CHECK(footerIt != layout.items.end());
             const auto& footer = *footerIt;
@@ -272,7 +282,8 @@ void test_studio() {
             if (height == 680) CHECK(scrollbar);
             const R card{(width - 260) / 2, (height - 56) / 2, 260, 56};
             const auto sameCard = [&](const Item& i) {
-                return i.r.x == card.x && i.r.y == card.y && i.r.w == card.w && i.r.h == card.h && i.size == Tokens::card;
+                return i.r.x == card.x && i.r.y == card.y && i.r.w == card.w && i.r.h == card.h &&
+                       i.size == Tokens::card;
             };
             CHECK(std::ranges::any_of(layout.items, [&](const Item& i) {
                 return i.mark == Mark::fill && i.color == layout.colors[white] && sameCard(i);
@@ -282,7 +293,8 @@ void test_studio() {
             CHECK(title != layout.items.end() && hint != layout.items.end());
             CHECK(title->size == Tokens::title && (title->flags & 1) && title->color == layout.colors[primary]);
             CHECK(hint->size == Tokens::small && !(hint->flags & 1) && hint->color == layout.colors[muted]);
-            CHECK(title->r.y >= card.y && title->r.y + title->r.h < hint->r.y && hint->r.y + hint->r.h <= card.y + card.h);
+            CHECK(title->r.y >= card.y && title->r.y + title->r.h < hint->r.y &&
+                  hint->r.y + hint->r.h <= card.y + card.h);
         }
         scene.dragHover = false;
         scene.resize(1024, 680);
@@ -292,7 +304,8 @@ void test_studio() {
                 return mark.mark == ui::Mark::dot && r.contains(mark.r.x, mark.r.y) && mark.color == ink;
             }));
         };
-        for (auto [name, ink] : {std::pair{"TFT A01", 0x36765au}, {"TFT A03", 0x8a6415u}, {"TFT A04", 0xa23b52u}}) {
+        for (auto [name, ink] :
+             {std::pair{"TFT A01", 0x36765au}, {"TFT A03", 0x8a6415u}, {"TFT A04", 0xa23b52u}}) {
             auto row = std::ranges::find(w.results, name, &Result::device);
             CHECK(row != w.results.end());
             checkDot(target(scene, w, ui::Act::device, size_t(row - w.results.begin())), ink);
@@ -304,7 +317,7 @@ void test_studio() {
         CHECK(ui::status(states.results.front()) == ui::State::geometry);
         checkDot(target(scene, states, ui::Act::device, 0), 0x8a6415u);
         scene.key(w, '2', false);
-        for (bool rejected : {false,true}) {
+        for (bool rejected : {false, true}) {
             if (rejected) {
                 Text error;
                 states = w;
@@ -326,13 +339,15 @@ void test_studio() {
         CHECK(doc.load({&csv, 1}, error) && doc.results.size() == 1 && doc.save(opened, error));
         CHECK(doc.load({&opened, 1}, error) && !doc.dirty());
         Studio scene;
-        scene.resize(1024,680);
-        const auto row = target(scene,doc,ui::Act::device);
+        scene.resize(1024, 680);
+        const auto row = target(scene, doc, ui::Act::device);
         scene.hover(row.x + row.w - 15, row.y + 13);
         const auto& hovered = StudioTestAccess::layout(scene, doc).items;
-        CHECK(std::ranges::any_of(hovered, [&](const auto& i) { return i.mark == ui::Mark::close && row.contains(i.r.x, i.r.y); }));
-        CHECK(std::ranges::any_of(hovered, [&](const auto& i) { return i.mark == ui::Mark::dot && row.contains(i.r.x, i.r.y); }));
-        CHECK(press(scene,doc,ui::Act::remove) == StudioAction::none);
+        CHECK(std::ranges::any_of(
+            hovered, [&](const auto& i) { return i.mark == ui::Mark::close && row.contains(i.r.x, i.r.y); }));
+        CHECK(std::ranges::any_of(
+            hovered, [&](const auto& i) { return i.mark == ui::Mark::dot && row.contains(i.r.x, i.r.y); }));
+        CHECK(press(scene, doc, ui::Act::remove) == StudioAction::none);
         for (int pass = 0; pass < 2; ++pass) {
             CHECK(doc.results.empty() && doc.hasDocument());
             CHECK(scene.key(doc, 'S', true) == StudioAction::save);
@@ -356,7 +371,8 @@ void test_studio() {
             csv += "DataName,VG [V],ID [A],IG [A]\n";
             for (int j = -12; j <= 20; ++j) {
                 const double v = j / 2.;
-                csv += "DataValue," + number(-v) + "," + number(-1e-7 * (v < 1 ? std::pow(10., v - 1) : v*v)) + ",1e-12\n";
+                csv += "DataValue," + number(-v) + "," + number(-1e-7 * (v < 1 ? std::pow(10., v - 1) : v * v)) +
+                       ",1e-12\n";
             }
         }
         const Text single = pathText(data.dir / "single-width.csv");
@@ -368,26 +384,31 @@ void test_studio() {
         const Text input = pathText(data.dir / "mixed-widths.csv");
         const Text opened = pathText(data.dir / "mixed-widths.paramex");
         CHECK(writeBytes(input, csv, error));
-        CHECK(writeBytes(opened, R"({"version":2,"cohorts":[{"name":"Audit","geometry":{"widthUm":200,"lengthUm":20,"ci":20},"substrates":[{"name":"S","devices":[{"name":"D","files":[{"path":"mixed-widths.csv","family":"Transfer"}]}]}]}]})", error));
+        CHECK(writeBytes(
+            opened,
+            R"({"version":2,"cohorts":[{"name":"Audit","geometry":{"widthUm":200,"lengthUm":20,"ci":20},"substrates":[{"name":"S","devices":[{"name":"D","files":[{"path":"mixed-widths.csv","family":"Transfer"}]}]}]}]})",
+            error));
         Workspace doc;
         CHECK(doc.load({&opened, 1}, error) && doc.results.size() == 3);
         CHECK(doc.load({&single, 1}, error) && doc.save(opened, error) && doc.load({&opened, 1}, error));
         CHECK(!std::isfinite(doc.device(0)->geometry.widthUm) && !doc.dirty() && doc.results.size() == 4);
         Studio scene;
-        scene.resize(1024,900);
+        scene.resize(1024, 900);
         press(scene, doc, ui::Act::toggleInspector);
         for (size_t i : {0, 1, 2}) {
             press(scene, doc, ui::Act::row, i);
             const double width = widths[i];
             CHECK(scene.selected == i && doc.results[i].fitGeometry->widthUm == width);
-            const auto& layout = StudioTestAccess::layout(scene,doc);
+            const auto& layout = StudioTestAccess::layout(scene, doc);
             const auto cell = target(scene, doc, ui::Act::edit, size_t(ui::Field::width));
             CHECK(std::ranges::any_of(layout.items, [&](const auto& item) {
-                return cell.contains(item.r.x, item.r.y) && item.text == number(width) && item.color == layout.colors[ui::primary];
+                return cell.contains(item.r.x, item.r.y) && item.text == number(width) &&
+                       item.color == layout.colors[ui::primary];
             }));
             CHECK(std::ranges::any_of(layout.items, [&](const auto& item) {
-                return cell.contains(item.r.x, item.r.y) && item.text == "µm" && item.color == layout.colors[ui::muted] &&
-                       item.size == 11 && item.flags >> 2 == 2 && item.r.x + item.r.w == cell.x + cell.w - 9;
+                return cell.contains(item.r.x, item.r.y) && item.text == "µm" &&
+                       item.color == layout.colors[ui::muted] && item.size == 11 && item.flags >> 2 == 2 &&
+                       item.r.x + item.r.w == cell.x + cell.w - 9;
             }));
             const auto* mu = ui::findMetric(doc.results[i], "mu_sat", "Forward");
             CHECK(mu && std::abs(mu->value - 200 / width) < 1e-9);
@@ -404,7 +425,8 @@ void test_studio() {
         }
         press(scene, doc, ui::Act::apply);
         CHECK(doc.save(opened, error) && doc.load({&opened, 1}, error));
-        for (const auto& r : doc.results) CHECK(r.fitGeometry->widthUm == 250); // Also overrides per-sweep metadata.
+        for (const auto& r : doc.results)
+            CHECK(r.fitGeometry->widthUm == 250); // Also overrides per-sweep metadata.
     }
     {
         Text error;
@@ -425,8 +447,8 @@ void test_studio() {
             auto csv = readBytes(pathText(data.dir / f.path), error);
             const auto header = csv.find('\n');
             CHECK(header != Text::npos);
-            csv.insert(header + 1, i == 1 ? "MetaData,Length,20 um\nMetaData,Width,210 um\n"
-                                         : "MetaData,Width,210 um\n");
+            csv.insert(header + 1,
+                       i == 1 ? "MetaData,Length,20 um\nMetaData,Width,210 um\n" : "MetaData,Width,210 um\n");
             d.geometry.widthUm = i == 0 ? 210 : missing;
             if (i != 0) d.geometry.lengthUm = missing;
             if (i == 3) f.lengthUm = lengths[i];
@@ -443,9 +465,8 @@ void test_studio() {
                 CHECK(r->lengthUm == lengths[i] && r->fitGeometry->lengthUm == lengths[i]);
                 CHECK(r->fitGeometry->widthUm == width);
             }
-            auto group = std::ranges::find_if(state.results, [](const Result& r) {
-                return r.family == "TLM" && r.source.empty();
-            });
+            auto group = std::ranges::find_if(
+                state.results, [](const Result& r) { return r.family == "TLM" && r.source.empty(); });
             CHECK(group != state.results.end());
             for (int gate = 1; gate <= 10; ++gate) {
                 const auto* fit = ui::findMetric(*group, "Rsh", "VGS=" + std::to_string(gate) + " V");
@@ -487,10 +508,10 @@ void test_studio() {
         } else if (r.device == "TFT A03") {
             CHECK(std::any_of(r.analysis.metrics.begin(), r.analysis.metrics.end(), [](const Metric& m) {
                 return m.key == "SS" && m.status == "Err" && !std::isfinite(m.value) &&
-                           m.reason.starts_with("Insufficient leakage-qualified");
+                       m.reason.starts_with("Insufficient leakage-qualified");
             }));
-            for (auto branch : {"Forward","Backward"}) {
-                const auto* von = ui::findMetric(r,"Von",branch);
+            for (auto branch : {"Forward", "Backward"}) {
+                const auto* von = ui::findMetric(r, "Von", branch);
                 CHECK(von && !std::isfinite(von->value) && von->reason == "Turn-on is masked by gate leakage.");
             }
         } else if (r.device == "TFT A04") {
@@ -505,7 +526,8 @@ void test_studio() {
                 return item.text == message && failed.layout.stage.contains(item.r.x, item.r.y);
             }));
             CHECK(std::ranges::any_of(scene.items, [&](const auto& item) {
-                return !item.text.empty() && message.starts_with(item.text) && failed.layout.rail.contains(item.r.x, item.r.y);
+                return !item.text.empty() && message.starts_with(item.text) &&
+                       failed.layout.rail.contains(item.r.x, item.r.y);
             }));
             CHECK(std::ranges::none_of(scene.targets, [](const auto& t) {
                 return t.act == ui::Act::edit && t.index == size_t(ui::Field::fallback);
@@ -515,18 +537,18 @@ void test_studio() {
     {
         Workspace doc = w;
         Text error;
-        CHECK(doc.setRegime(0,Regime::lin,error) && ui::findMetric(doc.results[0],"r_lin","Forward"));
-        CHECK(doc.setExcluded(0,true,error) && doc.dirty());
+        CHECK(doc.setRegime(0, Regime::lin, error) && ui::findMetric(doc.results[0], "r_lin", "Forward"));
+        CHECK(doc.setExcluded(0, true, error) && doc.dirty());
         CHECK(doc.results[0].excluded && doc.results[1].excluded); // A01 transfer and output.
         for (const auto& avg : deviceAverages(doc.results)) CHECK(avg.result->device != "TFT A01");
-        CHECK(doc.setExcluded(0,false,error) && !doc.results[1].excluded);
-        CHECK(doc.setRegime(0,Regime::auto_,error) && ui::findMetric(doc.results[0],"r_sat","Forward"));
-        CHECK(!doc.setExcluded(doc.results.size(),true,error) && !error.empty());
-        const auto input = std::ranges::find(doc.results,"L10",&Result::device);
+        CHECK(doc.setExcluded(0, false, error) && !doc.results[1].excluded);
+        CHECK(doc.setRegime(0, Regime::auto_, error) && ui::findMetric(doc.results[0], "r_sat", "Forward"));
+        CHECK(!doc.setExcluded(doc.results.size(), true, error) && !error.empty());
+        const auto input = std::ranges::find(doc.results, "L10", &Result::device);
         CHECK(input != doc.results.end());
         const auto row = size_t(input - doc.results.begin());
-        CHECK(doc.setExcluded(row,true,error) && doc.results[row].excluded);
-        const auto* sheet = ui::findMetric(doc.results.back(),"Rsh","VGS=1 V");
+        CHECK(doc.setExcluded(row, true, error) && doc.results[row].excluded);
+        const auto* sheet = ui::findMetric(doc.results.back(), "Rsh", "VGS=1 V");
         CHECK(sheet && std::isfinite(sheet->value) && sheet->n == 3);
     }
     CHECK(ui::diagnosticText("Turn-on bound unavailable because VT was rejected. (review: VT outlier)") ==
@@ -535,31 +557,30 @@ void test_studio() {
         Workspace imported;
         Text error, outcome;
         const Text files[]{pathText(data.dir / "A01-transfer.csv"), pathText(data.dir / "A04-transfer.xlsx")};
-        CHECK(imported.load(files,error,{},&outcome));
+        CHECK(imported.load(files, error, {}, &outcome));
         CHECK(outcome.starts_with("Files: 1 loaded, 1 rejected.") && outcome.find("Select") != Text::npos);
         Studio counts;
         counts.message = outcome;
         for (float width : {1024.f, 1280.f, 1600.f}) {
             counts.resize(width, 680);
             const auto& layout = StudioTestAccess::layout(counts, imported);
-            CHECK(std::ranges::any_of(layout.items, [](const auto& item) {
-                return item.text == "All 2";
-            }));
+            CHECK(std::ranges::any_of(layout.items, [](const auto& item) { return item.text == "All 2"; }));
             CHECK(std::ranges::none_of(layout.items, [](const auto& item) {
                 return item.text.starts_with("Devices") && item.text.ends_with("loaded");
             }));
         }
         auto partial = pathText(data.dir / "mixed.xlsx");
-        auto bytes = writeWorkbook({{"Transfer",{{"VG","ID [pA]"},{0.,5.},{1.,5.},{2.,5.}}},
-                                    {"TLM",{{"VG","GateV","ID"},{1.,2.,3.}}}},error);
-        CHECK(writeBytes(partial,bytes,error) && imported.load({&partial,1},error,{},&outcome));
+        auto bytes = writeWorkbook({{"Transfer", {{"VG", "ID [pA]"}, {0., 5.}, {1., 5.}, {2., 5.}}},
+                                    {"TLM", {{"VG", "GateV", "ID"}, {1., 2., 3.}}}},
+                                   error);
+        CHECK(writeBytes(partial, bytes, error) && imported.load({&partial, 1}, error, {}, &outcome));
         CHECK(outcome.starts_with("Files: 0 loaded, 0 rejected, 1 partial."));
         CHECK(std::ranges::any_of(imported.results, [](const Result& r) {
             return r.sweep == "TLM" && r.analysis.metrics.empty() && !r.analysis.diagnostics.empty() &&
                    r.analysis.diagnostics.front().starts_with("Ambiguous");
         }));
         auto additional = pathText(data.dir / "A02-transfer.csv");
-        CHECK(imported.load({&additional,1},error,{},&outcome) && outcome == "Files: 1 loaded, 0 rejected");
+        CHECK(imported.load({&additional, 1}, error, {}, &outcome) && outcome == "Files: 1 loaded, 0 rejected");
     }
     {
         using namespace ui;
@@ -587,9 +608,8 @@ void test_studio() {
         CHECK(context(target(scene, w, Act::member, 1)) && scene.selected == 1 && !scene.tlm && scene.outputView);
         auto checkGate = [&](size_t series, RemovalScope scope) {
             const auto& hits = StudioTestAccess::layout(scene, w).targets;
-            const auto row = std::ranges::find_if(hits, [&](const Target& t) {
-                return t.act == Act::row && t.series == series;
-            });
+            const auto row = std::ranges::find_if(
+                hits, [&](const Target& t) { return t.act == Act::row && t.series == series; });
             CHECK(row != hits.end() && state.gate != series);
             const auto r = row->r;
             const auto expected = row->index;
@@ -606,17 +626,19 @@ void test_studio() {
         checkGate(2, RemovalScope::group);
         const auto group = target(scene, w, Act::fold);
         const auto member = target(scene, w, Act::member);
-        CHECK(context(member) && w.results[scene.selected].family == "TLM" && !w.results[scene.selected].source.empty());
+        CHECK(context(member) && w.results[scene.selected].family == "TLM" &&
+              !w.results[scene.selected].source.empty());
         const auto groupMenu = context(group);
-        CHECK(groupMenu && groupMenu->scope == RemovalScope::group && groupMenu->row == scene.selected && state.folded.empty());
+        CHECK(groupMenu && groupMenu->scope == RemovalScope::group && groupMenu->row == scene.selected &&
+              state.folded.empty());
         scene.hover(member.x + 10, member.y + 10);
         const auto& hits = StudioTestAccess::layout(scene, w).targets;
-        const auto remove = std::ranges::find_if(hits, [&](const Target& t) {
-            return t.act == Act::remove && member.contains(t.r.x, t.r.y);
-        });
+        const auto remove = std::ranges::find_if(
+            hits, [&](const Target& t) { return t.act == Act::remove && member.contains(t.r.x, t.r.y); });
         CHECK(remove != hits.end());
         const auto removeMenu = context(remove->r);
-        CHECK(removeMenu && removeMenu->scope == RemovalScope::source && scene.selected == removeMenu->row && !w.dirty());
+        CHECK(removeMenu && removeMenu->scope == RemovalScope::source && scene.selected == removeMenu->row &&
+              !w.dirty());
     }
     checkWorkbench(w);
     checkTextLayout(w);
@@ -628,22 +650,25 @@ void test_studio() {
         Text error, csv = "Vg,Id\n";
         for (int i = -10; i <= 30; ++i) {
             const double v = i / 4.;
-            csv += number(v) + "," + number(1e-7 * (v < 1 ? std::pow(10.,v-1) : v*v)) + "\n";
+            csv += number(v) + "," + number(1e-7 * (v < 1 ? std::pow(10., v - 1) : v * v)) + "\n";
         }
         const auto path = pathText(data.dir / "plain.csv");
-        CHECK(writeBytes(path,csv,error) && plain.load({&path,1},error));
+        CHECK(writeBytes(path, csv, error) && plain.load({&path, 1}, error));
         auto& g = plain.device(0)->geometry;
-        g.ci = 10; g.widthUm = 100; g.lengthUm = 10;
+        g.ci = 10;
+        g.widthUm = 100;
+        g.lengthUm = 10;
         plain.recompute();
         Studio inspector;
-        inspector.resize(1280,800);
+        inspector.resize(1280, 800);
         for (auto bias : {"0.1", ""}) {
             const bool set = bias[0] != 0;
             CHECK(plain.results.front().condition.empty() == set);
             CHECK(press(inspector, plain, ui::Act::edit, size_t(ui::Field::fallback)) == StudioAction::edit);
-            CHECK(inspector.commit(plain,bias,error));
-            CHECK(set ? plain.results.front().condition.starts_with("Fallback VDS=") : plain.results.front().condition.empty());
-            const auto* m = ui::findMetric(plain.results.front(),set ? "mu_lin" : "mu_sat","Forward");
+            CHECK(inspector.commit(plain, bias, error));
+            CHECK(set ? plain.results.front().condition.starts_with("Fallback VDS=")
+                      : plain.results.front().condition.empty());
+            const auto* m = ui::findMetric(plain.results.front(), set ? "mu_lin" : "mu_sat", "Forward");
             CHECK(m && std::isfinite(m->value));
         }
 
@@ -695,7 +720,7 @@ void test_studio() {
         CHECK(inspector.commit(plain, "\t150.0 ", error) && state.field == Field::none && !plain.dirty());
         for (auto field : {Field::epsilon, Field::thickness}) {
             auto& geometry = plain.device(0)->geometry;
-            geometry.layers = {{4,100}};
+            geometry.layers = {{4, 100}};
             geometry.ci = 10;
             geometry.ciSource = "Manual";
             plain.recompute();
@@ -752,9 +777,7 @@ void test_studio() {
     view.key(w, '2', false);
     CHECK(view.tlm);
     const auto& tlmLayout = StudioTestAccess::layout(view, w);
-    CHECK(std::ranges::any_of(tlmLayout.items, [&](const auto& item) {
-        return item.text == "TLM · 1";
-    }));
+    CHECK(std::ranges::any_of(tlmLayout.items, [&](const auto& item) { return item.text == "TLM · 1"; }));
     view.key(w, '3', false);
     CHECK(view.tlm);
     view.key(w, '1', false);
@@ -791,7 +814,7 @@ void test_studio() {
     click(view, w, 100, 100);
     CHECK(!view.guideOpen);
     press(view, w, ui::Act::guide);
-    auto close = StudioTestAccess::layout(view,w).guideClose();
+    auto close = StudioTestAccess::layout(view, w).guideClose();
     view.hover(close.x - 5, close.y + 5);
     CHECK(view.hover(close.x + 5, close.y + 5));
     click(view, w, close.x + 5, close.y + 5);
@@ -950,12 +973,14 @@ void test_studio() {
     press(view, w, ui::Act::workspace, 0);
     CHECK(!view.tlm);
     CHECK(ui::fmt(7.77e8, 3) == "7.77 × 10⁸" && ui::fmt(-2.49e-7, 3) == "−2.49 × 10⁻⁷");
-    CHECK(ui::quality(.99995) == "R² >0.9999" && ui::quality(.99994) == "R² 0.9999" && ui::quality(.99983) == "R² 0.9998" && ui::fmt(1000, 3) == "1000");
+    CHECK(ui::quality(.99995) == "R² >0.9999" && ui::quality(.99994) == "R² 0.9999" &&
+          ui::quality(.99983) == "R² 0.9998" && ui::fmt(1000, 3) == "1000");
     CHECK(ui::fmt(.001, 3) == "0.001" && ui::fmt(100000, 3) == "1 × 10⁵");
     CHECK(ui::fmt(.6, 3, true) == "0.600" && ui::fmt(1.7e8, 3, true) == "1.70 × 10⁸" &&
           ui::fmt(100, 3, true) == "100" && ui::fmt(1000, 3, true) == "1000" && ui::fmt(4, 3, true) == "4.00");
-    constexpr StudioAction actions[]{StudioAction::png, StudioAction::svg, StudioAction::tsv, StudioAction::session,
-                                      StudioAction::bundle, StudioAction::xlsx, StudioAction::csv};
+    constexpr StudioAction actions[]{StudioAction::png,     StudioAction::svg,    StudioAction::tsv,
+                                     StudioAction::session, StudioAction::bundle, StudioAction::xlsx,
+                                     StudioAction::csv};
     for (auto a : actions) {
         press(view, w, ui::Act::exports);
         CHECK(press(view, w, ui::Act::choice, size_t(a)) == a);
@@ -987,7 +1012,8 @@ void test_studio() {
     CHECK(press(view, w, ui::Act::apply) == StudioAction::none);
     CHECK(lot.geometry.widthUm == 320 && lot.geometry.lengthUm == 32);
     CHECK(!std::isfinite(inherited.geometry.widthUm) && !std::isfinite(inherited.geometry.lengthUm));
-    CHECK(inherited.geometry.extra == R"("note":7)" && inheritGeometry(lot.geometry, inherited.geometry).widthUm == 320);
+    CHECK(inherited.geometry.extra == R"("note":7)" &&
+          inheritGeometry(lot.geometry, inherited.geometry).widthUm == 320);
     CHECK(!std::isfinite(specific.geometry.widthUm) && !std::isfinite(specific.geometry.lengthUm));
     CHECK(specific.files.front().lengthUm == 13 && w.session.cohorts.back().geometry.widthUm == 420);
     CHECK(!std::isfinite(manual.widthUm) && !std::isfinite(manual.lengthUm) && manual.ci == 40.25);
@@ -1013,8 +1039,8 @@ void test_studio() {
     CHECK(press(view, w, ui::Act::applyLotCi) == StudioAction::none);
     CHECK(lot.geometry.ciSource == "Stack" && lot.geometry.layers.size() == 2);
     CHECK(stack.widthUm == 360 && stack.ciSource.empty() && stack.layers.empty());
-    for (const auto& r : w.results) if (r.fitGeometry)
-        CHECK(std::abs(resolvedCi(*r.fitGeometry) - 885.41878128 / (100 / 3.9 + 1)) < 1e-8);
+    for (const auto& r : w.results)
+        if (r.fitGeometry) CHECK(std::abs(resolvedCi(*r.fitGeometry) - 885.41878128 / (100 / 3.9 + 1)) < 1e-8);
     // Editing one inherited value copies both complete layers onto the device.
     auto& local = w.device(view.selected)->geometry;
     local.ci = 20;

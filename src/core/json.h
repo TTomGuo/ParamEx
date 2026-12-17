@@ -21,4 +21,4 @@ struct Json {
 Json parseJson(std::string_view text, Text& error);
 Text writeJson(const Json& json, Text& error);
 void appendJsonString(Text& out, std::string_view text, Text& error);
-}
+} // namespace px

@@ -55,7 +55,7 @@ fs::path resolveFrom(const Text& base, const Text& ref, Text& error) {
 bool equalPath(const fs::path& a, const fs::path& b) {
     return CompareStringOrdinal(a.c_str(), -1, b.c_str(), -1, TRUE) == CSTR_EQUAL;
 }
-}
+} // namespace
 Text environmentPath(const wchar_t* name) {
     wchar_t path[32768];
     auto n = GetEnvironmentVariableW(name, path, static_cast<DWORD>(std::size(path)));
@@ -76,14 +76,15 @@ void saveRecentSessions(const Text& file, const Vector<Text>& paths) {
     auto bytes = writeJson(array, error);
     if (makeDirectories(parentPath(file), error)) writeBytes(file, bytes, error);
 }
-}
+} // namespace
 bool loadDarkTheme(const Text& file) {
     Text error;
     return !file.empty() && trimWhitespace(readBytes(file, error)) == "dark";
 }
 void saveTheme(const Text& file, bool dark) {
     Text error;
-    if (!file.empty() && makeDirectories(parentPath(file), error)) writeBytes(file, dark ? "dark" : "light", error);
+    if (!file.empty() && makeDirectories(parentPath(file), error))
+        writeBytes(file, dark ? "dark" : "light", error);
 }
 Vector<Text> loadRecentSessions(const Text& file) {
     Text error;
@@ -96,7 +97,9 @@ Vector<Text> loadRecentSessions(const Text& file) {
         Text problem;
         const auto& path = entry.text;
         if (entry.kind != Json::String || !sessionPath(path) || !fs::is_regular_file(fileStatus(path, problem)) ||
-            !problem.empty() || std::ranges::any_of(paths, [&](const Text& p) { return samePath(path, p, problem); })) continue;
+            !problem.empty() ||
+            std::ranges::any_of(paths, [&](const Text& p) { return samePath(path, p, problem); }))
+            continue;
         paths.push_back(path);
         if (paths.size() == recentLimit) break;
     }
@@ -117,7 +120,8 @@ void removeRecentSession(const Text& file, Vector<Text>& sessions, const Text& p
     if (std::erase_if(sessions, [&](const Text& p) {
             Text error;
             return samePath(p, path, error);
-        })) saveRecentSessions(file, sessions);
+        }))
+        saveRecentSessions(file, sessions);
 }
 Text absolutePath(const Text& path, Text& error) {
     return utf8Path(resolve(nativePath(path, error), error), error);
@@ -153,10 +157,12 @@ Text relativePath(const Text& path, const Text& base, Text& error, bool preserve
 
     // The first component after a UNC server names the share. Keep it inside the volume boundary.
     auto dest = target.relative_path(), source = from.relative_path();
-    auto [next, parent] = std::mismatch(dest.begin(), dest.end(), source.begin(), source.end(),
+    auto [next, parent] = std::mismatch(
+        dest.begin(), dest.end(), source.begin(), source.end(),
         [preserveCase](const fs::path& a, const fs::path& b) { return preserveCase ? a == b : equalPath(a, b); });
     if (root.native().starts_with(L"\\\\") && (next != dest.end() || parent != source.end())) {
-        const bool extendedUnc = root == L"\\\\?" && dest.begin() != dest.end() && equalPath(*dest.begin(), L"UNC");
+        const bool extendedUnc =
+            root == L"\\\\?" && dest.begin() != dest.end() && equalPath(*dest.begin(), L"UNC");
         const auto volumeComponents = extendedUnc ? 3 : 1;
         if (std::distance(dest.begin(), next) < volumeComponents) return utf8Path(target, error);
     }
@@ -194,7 +200,8 @@ void enumerate(const fs::path& dir, bool recursive, const fs::path& exclude, Vec
             } else if (recursive && !equalPath(path, exclude)) {
                 // Windows also has directory reparse points other than symlinks and junctions.
                 auto attributes = GetFileAttributesW(path.c_str());
-                if (attributes == INVALID_FILE_ATTRIBUTES) fail("Cannot inspect", name, problem);
+                if (attributes == INVALID_FILE_ATTRIBUTES)
+                    fail("Cannot inspect", name, problem);
                 else if (!(attributes & FILE_ATTRIBUTE_REPARSE_POINT))
                     enumerate(path, true, exclude, files, problem);
             }
@@ -210,7 +217,7 @@ void enumerate(const fs::path& dir, bool recursive, const fs::path& exclude, Vec
         appendProblem(error, problem);
     }
 }
-}
+} // namespace
 Vector<Text> listFiles(const Text& directory, Text& error, bool recursive, const Text& exclude) {
     auto dir = resolve(nativePath(directory, error), error);
     auto skip = exclude.empty() ? fs::path{} : resolve(nativePath(exclude, error), error);
@@ -243,12 +250,13 @@ bool makeDirectories(const Text& path, Text& error) {
     if (ec) fail("Cannot create directory", path, error, ec.value());
     return error.empty();
 }
-bool flushFile(const Text& path,Text& error) {
-    auto w=widePath(path,error);
+bool flushFile(const Text& path, Text& error) {
+    auto w = widePath(path, error);
     if (!error.empty()) return false;
-    auto file = fileHandle(CreateFileW(w.data(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr));
+    auto file =
+        fileHandle(CreateFileW(w.data(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr));
     if (!file) {
-        fail("Cannot open for flush",path,error);
+        fail("Cannot open for flush", path, error);
         return false;
     }
     if (!FlushFileBuffers(file.get())) fail("Cannot flush", path, error);
@@ -267,8 +275,8 @@ bool renameFile(const Text& from, const Text& to, Text& error) {
     }
     return error.empty();
 }
-PublicationLock::PublicationLock(const Text& directory,Text& error) {
-    auto lock=widePath(directory+"/.paramex-publish.lock",error);
+PublicationLock::PublicationLock(const Text& directory, Text& error) {
+    auto lock = widePath(directory + "/.paramex-publish.lock", error);
     if (!error.empty()) return;
     handle = fileHandle(CreateFileW(lock.data(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
                                     FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr));
@@ -283,29 +291,44 @@ bool discardStaging(const Text& dir, Text& error) {
     if (ec) fail("Cannot remove", dir, error, ec.value());
     return error.empty();
 }
-Text readBytes(const Text& path,Text& error) {
-    auto w=widePath(path,error);
+Text readBytes(const Text& path, Text& error) {
+    auto w = widePath(path, error);
     if (!error.empty()) return {};
-    FILE* raw=nullptr;
-    if (auto code = _wfopen_s(&raw,w.data(),L"rb")) {
-        error=(code == ENOENT ? "Cannot open missing file " : "Cannot open ") + path;
+    FILE* raw = nullptr;
+    if (auto code = _wfopen_s(&raw, w.data(), L"rb")) {
+        error = (code == ENOENT ? "Cannot open missing file " : "Cannot open ") + path;
         return {};
     }
-    std::unique_ptr<FILE,int(*)(FILE*)> file(raw,std::fclose);
-    if (_fseeki64(raw,0,SEEK_END)) { error="Cannot seek "+path; return {}; }
-    auto len=_ftelli64(raw);
-    if (len<0 || _fseeki64(raw,0,SEEK_SET)) { error="Cannot measure "+path; return {}; }
-    Text data(static_cast<size_t>(len),'\0');
-    if (std::fread(data.data(),1,data.size(),raw)!=data.size()) { error="Short read "+path; return {}; }
+    std::unique_ptr<FILE, int (*)(FILE*)> file(raw, std::fclose);
+    if (_fseeki64(raw, 0, SEEK_END)) {
+        error = "Cannot seek " + path;
+        return {};
+    }
+    auto len = _ftelli64(raw);
+    if (len < 0 || _fseeki64(raw, 0, SEEK_SET)) {
+        error = "Cannot measure " + path;
+        return {};
+    }
+    Text data(static_cast<size_t>(len), '\0');
+    if (std::fread(data.data(), 1, data.size(), raw) != data.size()) {
+        error = "Short read " + path;
+        return {};
+    }
     return data;
 }
-bool writeBytes(const Text& path,std::string_view bytes,Text& error) {
-    auto w=widePath(path,error);
+bool writeBytes(const Text& path, std::string_view bytes, Text& error) {
+    auto w = widePath(path, error);
     if (!error.empty()) return false;
-    FILE* raw=nullptr;
-    if (_wfopen_s(&raw,w.data(),L"wb")) { error="Cannot create "+path; return false; }
-    bool complete=std::fwrite(bytes.data(),1,bytes.size(),raw)==bytes.size();
-    if (std::fclose(raw)!=0 || !complete) { error="Write failed "+path; return false; }
+    FILE* raw = nullptr;
+    if (_wfopen_s(&raw, w.data(), L"wb")) {
+        error = "Cannot create " + path;
+        return false;
+    }
+    bool complete = std::fwrite(bytes.data(), 1, bytes.size(), raw) == bytes.size();
+    if (std::fclose(raw) != 0 || !complete) {
+        error = "Write failed " + path;
+        return false;
+    }
     return true;
 }
-}
+} // namespace px

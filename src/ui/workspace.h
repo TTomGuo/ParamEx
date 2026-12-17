@@ -24,7 +24,8 @@ struct Workspace {
     static void clearGlobalWL(Device&);
     void remove(size_t row, RemovalScope scope);
     bool seedFrom(const Workspace& original, Text& error);
-    bool load(std::span<const Text> paths, Text& error, const Text& excludeDirectory = {}, Text* importOutcome = nullptr);
+    bool load(std::span<const Text> paths, Text& error, const Text& excludeDirectory = {},
+              Text* importOutcome = nullptr);
     void recompute();
     const Device* device(size_t row) const;
     const Cohort* cohort(size_t row) const;
@@ -48,7 +49,7 @@ private:
     };
     static Input readInput(const Source&, const Text& path, Text problem = {});
     Vector<Input> inputs;
-    Text savedContent; // Normalized in-memory document at the last open/save, not raw disk bytes.
+    Text savedContent;     // Normalized in-memory document at the last open/save, not raw disk bytes.
     Text savedFingerprint; // The exact last read/written document, for safe in-place Save.
     bool unsaved = false;
     void checkChanges();

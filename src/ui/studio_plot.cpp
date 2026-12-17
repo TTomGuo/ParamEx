@@ -24,11 +24,12 @@ struct ChipWidths {
 };
 constexpr auto boundUnit = " V";
 ChipWidths measureChip(DirectWriteMeasurer& measure, double left, double right, double r2) {
-    return {std::max(42.f, measure.layout(boundValue(left), 11, false).advance + 4),
-            std::max(52.f, measure.layout(boundValue(right) + boundUnit, 11, false).advance + 4),
-            measure.layout(" → ", 11, false).advance,
-            std::max(measure.advance("R² >0.9999", Tokens::caption),
-                     measure.advance(quality(r2), Tokens::caption)) + 9};
+    return {
+        std::max(42.f, measure.layout(boundValue(left), 11, false).advance + 4),
+        std::max(52.f, measure.layout(boundValue(right) + boundUnit, 11, false).advance + 4),
+        measure.layout(" → ", 11, false).advance,
+        std::max(measure.advance("R² >0.9999", Tokens::caption), measure.advance(quality(r2), Tokens::caption)) +
+            9};
 }
 } // namespace
 void Studio::Impl::inspect(const Result& res, R r) {
@@ -36,7 +37,8 @@ void Studio::Impl::inspect(const Result& res, R r) {
     Str branch = branches.empty() ? Str{} : branches[tr ? branchIndex : gate];
     if (res.analysis.curves.empty()) {
         Text reason;
-        if (!res.analysis.diagnostics.empty()) reason = diagnosticText(res.analysis.diagnostics.front());
+        if (!res.analysis.diagnostics.empty())
+            reason = diagnosticText(res.analysis.diagnostics.front());
         else {
             for (const auto& m : res.analysis.metrics)
                 if (!m.reason.empty() && (branch.empty() || m.branch == branch)) {
@@ -62,7 +64,8 @@ void Studio::Impl::inspect(const Result& res, R r) {
             for (Str key : {"VT", "SS"}) {
                 const auto* m = findMetric(res, key, branches[i]);
                 if (!m) continue;
-                const bool editing = dragging >= 0 && dragMoved && draft.metric == key && draft.branch == branches[i];
+                const bool editing =
+                    dragging >= 0 && dragMoved && draft.metric == key && draft.branch == branches[i];
                 const auto chip = editing ? measureChip(measure, draft.xMin, draft.xMax, preview.r2)
                                           : measureChip(measure, m->xMin, m->xMax, m->r2);
                 widestChip = std::max(widestChip, chip.total());
@@ -79,9 +82,10 @@ void Studio::Impl::inspect(const Result& res, R r) {
             add(Mark::zoom, toggle, colors[muted]);
             hit(toggle, Act::zoom, length ? 1 : side);
         }
-        const Plot kind = tr ? (side ? Plot::log : Plot::threshold)
-                        : length ? (zoom == 1 ? Plot::contact : Plot::length)
-                        : res.family == "Output" ? Plot::output : Plot::input;
+        const Plot kind = tr                       ? (side ? Plot::log : Plot::threshold)
+                          : length                 ? (zoom == 1 ? Plot::contact : Plot::length)
+                          : res.family == "Output" ? Plot::output
+                                                   : Plot::input;
         chart(res, inner, kind, branch, widestChip);
         r.x += r.w;
     }
@@ -115,7 +119,10 @@ void Studio::Impl::chart(const Result& res, R r, Plot kind, Str branch, float wi
             }
         }
     // Include exactly the series drawn below, in data coordinates, before rounding either axis.
-    struct Comparison { const Curve* curve; size_t series; };
+    struct Comparison {
+        const Curve* curve;
+        size_t series;
+    };
     Vector<Comparison> comparisons;
     bool plotted[std::size(seriesInk)]{true};
     for (size_t i = 1; i < overlay.size(); ++i) {
@@ -148,13 +155,14 @@ void Studio::Impl::chart(const Result& res, R r, Plot kind, Str branch, float wi
     xr.finish();
     double left = m && std::isfinite(m->xMin) ? m->xMin : xr.lo;
     double right = m && std::isfinite(m->xMax) ? m->xMax : xr.hi;
-    bool editing = m && draft.metric == m->key && draft.branch == m->branch &&
-                   dragMoved && dragging == static_cast<int>(bandCount);
+    bool editing = m && draft.metric == m->key && draft.branch == m->branch && dragMoved &&
+                   dragging == static_cast<int>(bandCount);
     if (editing) {
         left = draft.xMin;
         right = draft.xMax;
     }
-    // Include extrapolated Output fit endpoints without letting steep Transfer fits distort log or zero-based scales.
+    // Include extrapolated Output fit endpoints without letting steep Transfer fits distort log or zero-based
+    // scales.
     const Metric* fit = editing ? &preview : m;
     if (out && fit && std::isfinite(fit->value)) {
         auto include = [&](double v) { yr[0].add((fit->slope * std::abs(v) + fit->intercept) * mult); };
@@ -167,7 +175,9 @@ void Studio::Impl::chart(const Result& res, R r, Plot kind, Str branch, float wi
     const bool transferPlot = log || kind == Plot::threshold || kind == Plot::linear;
     const float legendGap = transferPlot ? 4.f : 10.f;
     const Str currentLabel = kind == Plot::threshold ? "|I_{D}|^{1/2}" : "|I_{D}|";
-    auto legendWidth = [&](Str name, bool active = false) { return 14 + measure.advance(name, Tokens::caption, active); };
+    auto legendWidth = [&](Str name, bool active = false) {
+        return 14 + measure.advance(name, Tokens::caption, active);
+    };
     float legendW = transferPlot ? legendWidth(currentLabel) : 0;
     if (transferPlot && hasOther) legendW += legendGap + legendWidth(log ? "|I_{G}|" : "g_{m}");
     if (transferPlot && !log) legendW += legendGap + legendWidth("Fit");
@@ -193,7 +203,8 @@ void Studio::Impl::chart(const Result& res, R r, Plot kind, Str branch, float wi
         chip.h = 24;
         headerRight = secondLine ? headerEnd : chip.x - 4;
     }
-    centerText({r.x, r.y, titleW, 24}, middle(measure, title, titleW, Tokens::title, true), {Tokens::title, primary, true});
+    centerText({r.x, r.y, titleW, 24}, middle(measure, title, titleW, Tokens::title, true),
+               {Tokens::title, primary, true});
     float legendX = legendY > r.y ? r.x : r.x + titleW + 5;
     auto legend = [&](Str name, Ink ink, bool dashed, size_t series = Str::npos) {
         const bool active = series != Str::npos && series == gate;
@@ -221,8 +232,7 @@ void Studio::Impl::chart(const Result& res, R r, Plot kind, Str branch, float wi
         legendY = r.y + 24;
         headerRight = r.x + r.w;
         float widest = 1;
-        for (auto name : branches)
-            widest = std::max(widest, legendWidth(branchName(name), true) + legendGap);
+        for (auto name : branches) widest = std::max(widest, legendWidth(branchName(name), true) + legendGap);
         const auto pageSize = std::max<size_t>(1, static_cast<size_t>((r.w + legendGap) / widest));
         const size_t first = gate / pageSize * pageSize;
         for (size_t j = first; j < std::min(first + pageSize, branches.size()); ++j)
@@ -279,9 +289,11 @@ void Studio::Impl::chart(const Result& res, R r, Plot kind, Str branch, float wi
             lastLabelEnd = tx + tw + 3;
         }
     }
-    add(Mark::verticalText, {r.x, frame.y, 16, frame.h}, colors[secondary ? shade : muted], Tokens::caption, 0, primaryUnit);
+    add(Mark::verticalText, {r.x, frame.y, 16, frame.h}, colors[secondary ? shade : muted], Tokens::caption, 0,
+        primaryUnit);
     if (secondary)
-        add(Mark::verticalText, {r.x + r.w - 16, frame.y, 16, frame.h}, colors[green], Tokens::caption, 2, secondaryUnit);
+        add(Mark::verticalText, {r.x + r.w - 16, frame.y, 16, frame.h}, colors[green], Tokens::caption, 2,
+            secondaryUnit);
     label({frame.x, frame.y + frame.h + 22, frame.w, 18},
           length                                 ? "L (µm)"
           : out || measured->key == "TlmDrainId" ? "V_{DS} (V)"
@@ -323,23 +335,25 @@ void Studio::Impl::chart(const Result& res, R r, Plot kind, Str branch, float wi
         const auto [lowerW, upperW, arrowW, qualityW] = widths;
         for (int side = 0; side < 2; ++side) {
             R bound{chip.x + 4 + (side ? lowerW + arrowW : 0), chip.y + 2, side ? upperW : lowerW, chip.h - 4};
-            add(Mark::boundText, centeredLine(bound, measure.layout("0", Tokens::small, false)),
-                colors[shade], Tokens::small, idx * 2 + side, side ? boundUnit : "");
+            add(Mark::boundText, centeredLine(bound, measure.layout("0", Tokens::small, false)), colors[shade],
+                Tokens::small, idx * 2 + side, side ? boundUnit : "");
             if (!s.readOnly) hit(bound, Act::bound, idx * 2 + side);
         }
         centerText({chip.x + 4 + lowerW, chip.y, arrowW, chip.h}, "→", {11, shade, false, 1});
         float separator = chip.x + chip.w - qualityW - 3;
         line(separator, chip.y + 4, separator, chip.y + 20, edge);
         R qualityBox{separator + 3, chip.y, qualityW - 5, chip.h};
-        add(Mark::fitText, centeredLine(qualityBox, measure.layout("R²", Tokens::caption, false)),
-            colors[muted], Tokens::caption, idx, quality(m->r2));
+        add(Mark::fitText, centeredLine(qualityBox, measure.layout("R²", Tokens::caption, false)), colors[muted],
+            Tokens::caption, idx, quality(m->r2));
     } else if (m)
         centerText({headerEnd - resetW - 82, r.y, 80, 24}, quality(m->r2), {11, shade, false, 2});
     const bool manualFit = m && m->manual;
     const auto resetAct = !manualFit || s.readOnly ? Act::none : length ? Act::resetLengths : Act::reset;
     const size_t resetIndex = length ? gate : idx >= 0 ? size_t(idx) : 0;
     if (manualFit)
-        compactButton({(secondLine ? r.x + r.w : headerEnd) - resetW + resetGap, secondLine ? chip.y : r.y, resetW - resetGap, 24}, "Reset", resetAct, resetIndex);
+        compactButton({(secondLine ? r.x + r.w : headerEnd) - resetW + resetGap, secondLine ? chip.y : r.y,
+                       resetW - resetGap, 24},
+                      "Reset", resetAct, resetIndex);
     auto nextTrace = [&](size_t count) -> Trace& {
         if (traceCount == traces.size()) traces.emplace_back();
         auto& tr = traces[traceCount++];
@@ -409,23 +423,22 @@ void Studio::Impl::chart(const Result& res, R r, Plot kind, Str branch, float wi
                 tr.points.push_back({x(p.x), y(ordinate(p.y), secondary && other)});
             }
             if (&c == measured)
-                plots.back().hasSample = std::ranges::any_of(tr.points, [](Point p) {
-                    return std::isfinite(p.x) && std::isfinite(p.y);
-                });
+                plots.back().hasSample = std::ranges::any_of(
+                    tr.points, [](Point p) { return std::isfinite(p.x) && std::isfinite(p.y); });
             Color ink = colors[!comparisons.empty() && !other ? spectrum[0]
-                               : out || kind == Plot::input    ? spectrum[j++ % std::size(spectrum)]
-                               : length                        ? spectrum[gate % std::size(spectrum)]
-                               : tr.dashed                     ? gray
-                               : secondary && other            ? green
-                                                               : spectrum[0]];
+                               : out || kind == Plot::input   ? spectrum[j++ % std::size(spectrum)]
+                               : length                       ? spectrum[gate % std::size(spectrum)]
+                               : tr.dashed                    ? gray
+                               : secondary && other           ? green
+                                                              : spectrum[0]];
             ink = tone(ink, 0, transferPlot && both && c.branch != branch);
             add(Mark::trace, {}, ink, tr.dots ? 3.f : 2.2f, int(traceCount - 1));
             // A lone valid gate beside breaks has no line segment to paint.
             if (kind == Plot::contact && !tr.dots) {
                 for (size_t k = 0; k < tr.points.size(); ++k) {
                     const auto p = tr.points[k];
-                    if (std::isfinite(p.y) && (k == 0 || !std::isfinite(tr.points[k-1].y)) &&
-                        (k+1 == tr.points.size() || !std::isfinite(tr.points[k+1].y)))
+                    if (std::isfinite(p.y) && (k == 0 || !std::isfinite(tr.points[k - 1].y)) &&
+                        (k + 1 == tr.points.size() || !std::isfinite(tr.points[k + 1].y)))
                         add(Mark::dot, {float(p.x), float(p.y), 0, 0}, ink, 3);
                 }
             }
@@ -448,17 +461,19 @@ void Studio::Impl::chart(const Result& res, R r, Plot kind, Str branch, float wi
         const auto& points = traces[plots.back().trace].points;
         R best{};
         size_t fewest = Str::npos;
-        for (float px : {cx + 8, cx - w - 8}) for (float py : {cy - 24, cy + 6}) {
-            if (py < frame.y + 1 || py + 18 >= frame.y + frame.h) continue;
-            R tag{std::clamp(px, frame.x + 2, frameRight - w - 2), py, w, 18};
-            size_t covered = std::ranges::count_if(points, [&](Point q) { return tag.contains(float(q.x), float(q.y)); });
-            for (double endpoint : {band.left, band.right})
-                if (tag.contains(band.screenX(endpoint), py)) ++covered;
-            if (covered < fewest) {
-                best = tag;
-                fewest = covered;
+        for (float px : {cx + 8, cx - w - 8})
+            for (float py : {cy - 24, cy + 6}) {
+                if (py < frame.y + 1 || py + 18 >= frame.y + frame.h) continue;
+                R tag{std::clamp(px, frame.x + 2, frameRight - w - 2), py, w, 18};
+                size_t covered =
+                    std::ranges::count_if(points, [&](Point q) { return tag.contains(float(q.x), float(q.y)); });
+                for (double endpoint : {band.left, band.right})
+                    if (tag.contains(band.screenX(endpoint), py)) ++covered;
+                if (covered < fewest) {
+                    best = tag;
+                    fewest = covered;
+                }
             }
-        }
         if (best.w) add(Mark::pin, best, colors[ink], 0, idx, text);
     };
     if (idx >= 0 && m->key == "VT") {
@@ -470,15 +485,16 @@ void Studio::Impl::chart(const Result& res, R r, Plot kind, Str branch, float wi
         constexpr float radius = 4, inset = radius + .75f; // Include half the highlight stroke.
         const auto* von = findMetric(res, "Von", branch);
         if (von && std::isfinite(von->value) && frame.w >= 2 * inset && frame.h >= 2 * inset) {
-            for (auto p : measured->points) if (p.x == von->value && p.y > 0 && std::isfinite(p.y)) {
-                const float cx = std::clamp(x(p.x), frame.x + inset, frameRight - inset);
-                const float cy = std::clamp(y(ordinate(p.y), 0), frame.y + inset, frame.y + frame.h - inset);
-                R ring{cx - radius, cy - radius, 2 * radius, 2 * radius};
-                box(ring, surface, radius);
-                add(Mark::highlight, ring, colors[primary], radius);
-                if (idx >= 0) pin(cx, cy, "V_{on} " + fmt(von->value, 3) + " V", primary);
-                break;
-            }
+            for (auto p : measured->points)
+                if (p.x == von->value && p.y > 0 && std::isfinite(p.y)) {
+                    const float cx = std::clamp(x(p.x), frame.x + inset, frameRight - inset);
+                    const float cy = std::clamp(y(ordinate(p.y), 0), frame.y + inset, frame.y + frame.h - inset);
+                    R ring{cx - radius, cy - radius, 2 * radius, 2 * radius};
+                    box(ring, surface, radius);
+                    add(Mark::highlight, ring, colors[primary], radius);
+                    if (idx >= 0) pin(cx, cy, "V_{on} " + fmt(von->value, 3) + " V", primary);
+                    break;
+                }
         }
     }
     if (dragging >= 0)
@@ -513,7 +529,8 @@ void Studio::Impl::readout(const Result& res) {
         cx = b.screenX(b.right);
         cy = frame.y + frame.h / 2;
         value(metricName(b.metric), preview.value, metricUnit(b.metric));
-        if (!previewDerived.key.empty()) value(metricName(previewDerived.key), previewDerived.value, metricUnit(previewDerived.key));
+        if (!previewDerived.key.empty())
+            value(metricName(previewDerived.key), previewDerived.value, metricUnit(previewDerived.key));
         rows[count++] = previewLabel;
     } else {
         const auto* plot = samplePlotAt(pointerX, pointerY);
@@ -559,7 +576,8 @@ void Studio::Impl::readout(const Result& res) {
                 if (c.branch != curve.branch) continue;
                 // TLM inserts independent line breaks on the two axes. Transfer samples share indices.
                 if (key == "mu0") {
-                    for (auto q : c.points) if (q.x == p.x && std::isfinite(q.y)) return q.y;
+                    for (auto q : c.points)
+                        if (q.x == p.x && std::isfinite(q.y)) return q.y;
                 } else if (sample < c.points.size() && c.points[sample].x == p.x)
                     return c.points[sample].y;
             }
@@ -575,8 +593,10 @@ void Studio::Impl::readout(const Result& res) {
         } else {
             value(plot->kind == Plot::output || curve.key == "TlmDrainId" ? "V_{DS}" : "V_{GS}", p.x, "V");
             value("|I_{D}|", plot->kind == Plot::threshold ? related("Id") : p.y, "A");
-            if (plot->kind == Plot::linear) value("g_{m}", related("gm"), "S");
-            else if (const double ig = related("Ig"); std::isfinite(ig)) value("|I_{G}|", ig, "A");
+            if (plot->kind == Plot::linear)
+                value("g_{m}", related("gm"), "S");
+            else if (const double ig = related("Ig"); std::isfinite(ig))
+                value("|I_{G}|", ig, "A");
         }
     }
     float widest = 0;
@@ -594,7 +614,8 @@ void Studio::Impl::readout(const Result& res) {
     card.x = std::clamp(card.x, frame.x + 4, frame.x + frame.w - card.w - 4);
     // When both positions fit, keep the side with fewer measured points under the card.
     const float above = cy - card.h - 12;
-    if (card.y + card.h > frame.y + frame.h - 4) card.y = above;
+    if (card.y + card.h > frame.y + frame.h - 4)
+        card.y = above;
     else if (above >= frame.y + 4) {
         int covered = 0;
         for (auto p : samples) {
@@ -609,7 +630,7 @@ void Studio::Impl::readout(const Result& res) {
     const float size = Tokens::small * std::min(1.f, (card.w - 19) / widest);
     const auto lineHeight = measure.layout("M", size, false);
     for (int i = 0; i < count; ++i)
-        label(centeredLine({card.x + 9, card.y + 5 + rowH * i, card.w - 18, rowH}, lineHeight),
-              rows[i], {size, i ? primary : shade, i == 0});
+        label(centeredLine({card.x + 9, card.y + 5 + rowH * i, card.w - 18, rowH}, lineHeight), rows[i],
+              {size, i ? primary : shade, i == 0});
 }
 } // namespace px

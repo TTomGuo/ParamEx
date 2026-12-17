@@ -11,8 +11,7 @@ D2D1_ROUNDED_RECT box(float x, float y, float w, float h, float r) {
     return {{x, y, x + w, y + h}, r, r};
 }
 // Snapshot dynamic points and placements, including non-finite path breaks.
-template<class T>
-std::string_view bytes(std::span<const T> values) {
+template <class T> std::string_view bytes(std::span<const T> values) {
     return {reinterpret_cast<const char*>(values.data()), values.size_bytes()};
 }
 struct GeometryCache {
@@ -26,11 +25,12 @@ struct GeometryCache {
     Entry entries[32]{};
     size_t next = 0;
 
-    Entry& lookup(std::string_view shape, float x = 0, float y = 0, float scale = 0,
-                  TableId paths = {}, TableId offsets = {}) {
+    Entry& lookup(std::string_view shape, float x = 0, float y = 0, float scale = 0, TableId paths = {},
+                  TableId offsets = {}) {
         for (auto& e : entries)
-            if (e.geometry && e.x == x && e.y == y && e.scale == scale && e.shape == shape &&
-                e.paths == paths && e.offsets == offsets) return e;
+            if (e.geometry && e.x == x && e.y == y && e.scale == scale && e.shape == shape && e.paths == paths &&
+                e.offsets == offsets)
+                return e;
         auto& e = entries[next++ % std::size(entries)];
         e = {Text(shape), paths, offsets, x, y, scale, {}};
         return e;
@@ -111,8 +111,7 @@ bool Painter::backdrop(void* scene, uint64_t revision, void (*draw)(Painter&, vo
     auto& d = *data;
     if (!d.screen) return false;
     if (!d.layer) {
-        if (FAILED(d.target->CreateCompatibleRenderTarget(&d.layer)) ||
-            FAILED(d.layer->GetBitmap(&d.bitmap))) {
+        if (FAILED(d.target->CreateCompatibleRenderTarget(&d.layer)) || FAILED(d.layer->GetBitmap(&d.bitmap))) {
             d.screen = false;
             return false;
         }
@@ -139,19 +138,23 @@ void Painter::fill(float x, float y, float w, float h, uint32_t c, float r) {
 // All distances are DIPs. The target handles scaling, including fractional DPI.
 void Painter::shadow(float x, float y, float w, float h, float radius, uint32_t tint, Elevation level) {
     if (w <= 0 || h <= 0) return;
-    struct Profile { int passes; float reach, drop, weight; };
+    struct Profile {
+        int passes;
+        float reach, drop, weight;
+    };
     constexpr Profile profiles[]{{4, 3, 1, .8f}, {10, 16, 4, .45f}, {14, 26, 8, .44f}};
     const auto [passes, reach, drop, weight] = profiles[static_cast<int>(level)];
     // Nested passes accumulate near the contact edge. Reuse the target's solid brush.
     for (int j = passes; j > 0; --j) {
         const float t = float(j) / passes, d = reach * t * t;
         const auto alpha = uint32_t((tint >> 24) * weight * (1.1f - t) + .5f);
-        if (alpha) fill(x - d, y - d + drop * t, w + 2 * d, h + 2 * d,
-                        (tint & 0xffffff) | (alpha << 24), radius + d);
+        if (alpha)
+            fill(x - d, y - d + drop * t, w + 2 * d, h + 2 * d, (tint & 0xffffff) | (alpha << 24), radius + d);
     }
 }
 void Painter::stroke(float x, float y, float w, float h, uint32_t c, float thickness, float r, bool dashed) {
-    data->target->DrawRoundedRectangle(box(x, y, w, h, r), data->ink(c), thickness, dashed ? data->pen(true,thickness) : nullptr);
+    data->target->DrawRoundedRectangle(box(x, y, w, h, r), data->ink(c), thickness,
+                                       dashed ? data->pen(true, thickness) : nullptr);
 }
 void Painter::line(float x1, float y1, float x2, float y2, uint32_t c, float thickness) {
     data->target->DrawLine({x1, y1}, {x2, y2}, data->ink(c), thickness);
@@ -177,7 +180,8 @@ void Painter::path(std::span<const Point> points, uint32_t color, float width, b
     ComPtr<ID2D1PathGeometry> geometry;
     ComPtr<ID2D1GeometrySink> sink;
     if (!checkGraphics(data->factory->CreatePathGeometry(&geometry), "Create path", data->error) ||
-        !checkGraphics(geometry->Open(&sink), "Open path", data->error)) return;
+        !checkGraphics(geometry->Open(&sink), "Open path", data->error))
+        return;
     constexpr auto end = D2D1_FIGURE_END_OPEN;
     bool open = false;
     for (auto p : points) {
@@ -198,8 +202,10 @@ void Painter::path(std::span<const Point> points, uint32_t color, float width, b
 }
 void Painter::glyphs(float x, float y, float scale, uint32_t color, std::span<const uint8_t> paths,
                      std::span<const uint16_t> offsets, std::span<const GlyphPlacement> placements) {
-    auto& cached = data->equations.lookup(bytes(placements), x, y, scale, {paths.data(), paths.size()},
-                                         {offsets.data(), offsets.size()}).geometry;
+    auto& cached =
+        data->equations
+            .lookup(bytes(placements), x, y, scale, {paths.data(), paths.size()}, {offsets.data(), offsets.size()})
+            .geometry;
     if (cached) {
         data->target->FillGeometry(cached.Get(), data->ink(color));
         return;
@@ -207,7 +213,8 @@ void Painter::glyphs(float x, float y, float scale, uint32_t color, std::span<co
     ComPtr<ID2D1PathGeometry> geometry;
     ComPtr<ID2D1GeometrySink> sink;
     if (!checkGraphics(data->factory->CreatePathGeometry(&geometry), "Create glyphs", data->error) ||
-        !checkGraphics(geometry->Open(&sink), "Open glyphs", data->error)) return;
+        !checkGraphics(geometry->Open(&sink), "Open glyphs", data->error))
+        return;
     sink->SetFillMode(D2D1_FILL_MODE_WINDING);
     for (auto placement : placements) {
         const auto* cursor = paths.data() + offsets[placement.glyph];
@@ -235,9 +242,15 @@ void Painter::glyphs(float x, float y, float scale, uint32_t color, std::span<co
                     sink->BeginFigure(point(), D2D1_FIGURE_BEGIN_FILLED);
                     open = true;
                     break;
-                case 1: sink->AddLine(point()); break;
-                case 2: sink->AddQuadraticBezier(D2D1_QUADRATIC_BEZIER_SEGMENT{point(), point()}); break;
-                case 3: sink->AddBezier(D2D1_BEZIER_SEGMENT{point(), point(), point()}); break;
+                case 1:
+                    sink->AddLine(point());
+                    break;
+                case 2:
+                    sink->AddQuadraticBezier(D2D1_QUADRATIC_BEZIER_SEGMENT{point(), point()});
+                    break;
+                case 3:
+                    sink->AddBezier(D2D1_BEZIER_SEGMENT{point(), point(), point()});
+                    break;
                 }
             }
         }
@@ -259,12 +272,13 @@ void Painter::tftMark(float x, float y, float size, uint32_t ink, uint32_t signa
         ComPtr<ID2D1PathGeometry> rail;
         ComPtr<ID2D1GeometrySink> sink;
         if (!checkGraphics(data->factory->CreatePathGeometry(&rail), "Create TFT rail", data->error) ||
-            !checkGraphics(rail->Open(&sink), "Open TFT rail", data->error)) return;
+            !checkGraphics(rail->Open(&sink), "Open TFT rail", data->error))
+            return;
         sink->BeginFigure(pt(active ? 59.f : 78.f, 76), D2D1_FIGURE_BEGIN_HOLLOW);
         if (!active) sink->AddLine(pt(59, 76));
         auto arc = [&](float u, float v) {
-            sink->AddArc(D2D1::ArcSegment(pt(u, v), {10 * scale, 10 * scale}, 0,
-                                          D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL));
+            sink->AddArc(D2D1::ArcSegment(pt(u, v), {10 * scale, 10 * scale}, 0, D2D1_SWEEP_DIRECTION_CLOCKWISE,
+                                          D2D1_ARC_SIZE_SMALL));
         };
         arc(49, 66);
         sink->AddLine(pt(49, 34));
@@ -272,7 +286,10 @@ void Painter::tftMark(float x, float y, float size, uint32_t ink, uint32_t signa
         sink->AddLine(pt(active ? 70.f : 78.f, 24));
         sink->EndFigure(D2D1_FIGURE_END_OPEN);
         if (!checkGraphics(sink->Close(), "Close TFT rail", data->error)) return;
-        data->target->DrawGeometry(rail.Get(), data->ink(active ? signal : (ink & 0xffffff) | ((ink >> 24 ? (ink >> 24) / 4 + 1 : 64) << 24)), width, pen);
+        data->target->DrawGeometry(
+            rail.Get(),
+            data->ink(active ? signal : (ink & 0xffffff) | ((ink >> 24 ? (ink >> 24) / 4 + 1 : 64) << 24)), width,
+            pen);
     }
     auto* gate = data->ink(ink);
     data->target->DrawLine(pt(33, 28), pt(33, 72), gate, width, pen);
@@ -319,7 +336,8 @@ void Painter::text(float x, float y, float w, float h, std::string_view value, f
             if (!measured.layout) return;
             float top = y;
             if (script) top += baseline - measured.baseline + size * (script == '_' ? .19f : -.36f);
-            data->target->DrawTextLayout({pen, top}, measured.layout, data->ink(c), D2D1_DRAW_TEXT_OPTIONS_NO_SNAP);
+            data->target->DrawTextLayout({pen, top}, measured.layout, data->ink(c),
+                                         D2D1_DRAW_TEXT_OPTIONS_NO_SNAP);
             pen += measured.advance;
         });
         if (end == value.npos) break;

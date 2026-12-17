@@ -16,6 +16,7 @@ inline R centeredLine(R box, const MeasuredText& line) {
     box.h = line.height;
     return box;
 }
+// Studio geometry and hit targets use client DIPs. Only the desktop and render backend scale to pixels.
 struct BoxOffset {
     short x, y, w, h;
 };
@@ -37,21 +38,62 @@ struct Tokens {
     static constexpr float pad = 12, gap = 4, controlH = 28, rowH = 32, headerH = 34;
 };
 enum Ink : uint8_t {
-    bg, railBg, surface, raised, edge, grid,
-    primary, muted, gray, accent, shade, selectedFill, cyan,
-    okInk, okFill, warnInk, warnFill, errorInk, errorFill, infoInk, infoFill,
-    seriesOne, rose, violet,
-    actionInk, selection, brandBg, white,
-    accentBg, reticle, scrim, dropWash, shadow, welcomeBg,
+    bg,
+    railBg,
+    surface,
+    raised,
+    edge,
+    grid,
+    primary,
+    muted,
+    gray,
+    accent,
+    shade,
+    selectedFill,
+    cyan,
+    okInk,
+    okFill,
+    warnInk,
+    warnFill,
+    errorInk,
+    errorFill,
+    infoInk,
+    infoFill,
+    seriesOne,
+    rose,
+    violet,
+    actionInk,
+    selection,
+    brandBg,
+    white,
+    accentBg,
+    reticle,
+    scrim,
+    dropWash,
+    shadow,
+    welcomeBg,
     inkCount,
-    actionFill = accent, actionHover = shade, checkInk = actionInk,
-    red = errorInk, green = okInk, divider = edge, mat = raised
+    actionFill = accent,
+    actionHover = shade,
+    checkInk = actionInk,
+    red = errorInk,
+    green = okInk,
+    divider = edge,
+    mat = raised
 };
 inline constexpr Ink seriesInk[]{seriesOne, cyan, green, rose, violet, warnInk};
 enum class Plot { threshold, log, length, contact, output, input, linear };
 enum class Act {
     none,
-    toggleRail, toggleInspector, toggleTable, search, clearSearch, filter, compare, check, legend,
+    toggleRail,
+    toggleInspector,
+    toggleTable,
+    search,
+    clearSearch,
+    filter,
+    compare,
+    check,
+    legend,
     resetAll,
     theme,
     zoom,
@@ -94,7 +136,10 @@ enum class Act {
     bound
 };
 enum class Field { none, width, length, ci, layerLabel, epsilon, thickness, lower, upper, gateValue, fallback };
-struct RegimeOption { Str title; Regime value; };
+struct RegimeOption {
+    Str title;
+    Regime value;
+};
 inline constexpr RegimeOption regimeOptions[]{{"Auto", Regime::auto_}, {"Lin", Regime::lin}, {"Sat", Regime::sat}};
 enum class Chevron { none, right, down };
 struct ButtonStyle {
@@ -123,10 +168,14 @@ enum class Mark {
     fitText,
     boundText,
     equation,
-    pane, search, caret, tft,
+    pane,
+    search,
+    caret,
+    tft,
     theme,
     zoom,
-    folder, document,
+    folder,
+    document,
     downChevron,
     rightChevron,
     close
@@ -152,7 +201,7 @@ struct Target {
     // A retained control owns its mark range until the next layout.
     Feedback feedback = Feedback::none;
     size_t first = 0, end = 0;
-    ButtonStyle style;
+    ButtonStyle style{};
     R editorRect() const;
 };
 struct Band {
@@ -203,7 +252,10 @@ Text middle(DirectWriteMeasurer&, Str, float width, float size, bool bold);
 Text diagnosticText(Str);
 Str metricName(Str key);
 Str metricUnit(Str key);
-struct DisplayUnit { Str label; double scale = 1; };
+struct DisplayUnit {
+    Str label;
+    double scale = 1;
+};
 DisplayUnit displayUnit(Str key);
 const Metric* findMetric(const Result& r, Str key, Str branch);
 // A key can occur on multiple branches. Keep every match in acquisition order.
@@ -228,6 +280,7 @@ struct Studio::Impl {
     size_t filter = 0;
     Text query;
     Vector<size_t> compared;
+    // Borrows Workspace rows in display order. Rebuild before drawing after any structural change.
     Vector<const Result*> overlay;
     void elevate(R, float radius, Elevation level = Elevation::control);
     void sidePanel(R, bool overlayPanel);
@@ -309,7 +362,7 @@ struct Studio::Impl {
     Metric preview;
     Text previewLabel;
     Metric previewDerived;
-    double currentValue(const Metric* metric, bool selected) const;
+    double currentValue(const Metric* metric, bool activeRow) const;
     size_t lastSelected = Str::npos;
     size_t lastFetRow = Str::npos, lastTlmRow = Str::npos;
     int lastTableRow = -1;
@@ -363,7 +416,7 @@ struct Studio::Impl {
     R guideClose() const { return ui::itemRect(guideBox, {28, 14, 28, 28}, true); }
     void selectDevice(Workspace&, size_t);
     void selectTarget(Workspace&, ui::Act, size_t row, size_t series);
-    void enterTab(bool tlm, size_t row);
+    void enterTab(bool toTlm, size_t row);
     void setTab(Workspace&, bool toTlm);
     StudioAction dataAction(Workspace&, const ui::Target&);
     bool commitData(Workspace&, Str, Text&);
@@ -390,9 +443,7 @@ struct Studio::Impl {
     std::optional<Point> thresholdIntercept(int bandIndex) const;
     void select(size_t row);
     void scrollSelection();
-    void touch() {
-        dirty = true;
-    }
+    void touch() { dirty = true; }
     void change();
     ui::Item& add(ui::Mark, R, ui::Color = 0, float size = 0, int flags = 0);
     void add(ui::Mark mark, R r, ui::Color c, float size, int flags, Str value) {
@@ -410,7 +461,8 @@ struct Studio::Impl {
         std::optional<ui::Color> overrideColor;
         LabelStyle(float sizeDip, ui::Ink ink = ui::primary, bool strong = false, int align = 0,
                    std::optional<ui::Color> tint = {})
-            : size(sizeDip), color(ink), bold(strong), alignment(static_cast<uint8_t>(align)), overrideColor(tint) {}
+            : size(sizeDip), color(ink), bold(strong), alignment(static_cast<uint8_t>(align)),
+              overrideColor(tint) {}
     };
     void label(R, Str, LabelStyle);
     float centerText(R, Str, LabelStyle); // Returns the baseline for adjacent text.
@@ -418,8 +470,8 @@ struct Studio::Impl {
     void hit(R, ui::Act, size_t index = 0);
     float badge(R, ui::State, Str title = {}, bool right = false);
     void button(R, Str, ui::Act, ui::ButtonStyle = {}, size_t index = 0);
-    void compactButton(R r, Str title, ui::Act act, size_t index = 0,
-                       ui::Chevron chevron = ui::Chevron::none, bool expanded = false) {
+    void compactButton(R r, Str title, ui::Act act, size_t index = 0, ui::Chevron chevron = ui::Chevron::none,
+                       bool expanded = false) {
         button(r, title, act, {ui::Tokens::small, chevron, false, expanded}, index);
     }
     void segment(R, Str, ui::Act, size_t index, bool active, short inset = 0);

@@ -7,14 +7,14 @@ namespace px {
 struct Result {
     Text cohort, substrate, device, family, source, sweep, condition;
     Analysis analysis;
-    double lengthUm = missing; // Effective channel length of this raw TLM input.
+    double lengthUm = missing;             // Effective channel length of this raw TLM input.
     std::optional<Geometry> fitGeometry{}; // Resolved inputs of this sweep, shared by the solver and Studio.
     bool excluded = false;
     // Stable through workspace copies. Rebuilt with the rows after structural changes.
     struct Origin {
         size_t cohort = Text::npos, substrate = Text::npos, device = Text::npos;
         size_t firstInput = 0, input = Text::npos, sweep = Text::npos;
-    } origin;
+    } origin{};
     bool inTlmGroup(std::string_view lot, std::string_view sub) const {
         return !excluded && family == "TLM" && !source.empty() && cohort == lot && substrate == sub;
     }
@@ -33,4 +33,4 @@ struct DeviceAverage {
 Vector<DeviceAverage> deviceAverages(std::span<const Result> results);
 // The Results and Diagnostics sheets retain source identity. Summary counts physical devices.
 Vector<Sheet> resultTables(std::span<const Result> results);
-}
+} // namespace px

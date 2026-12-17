@@ -10,3 +10,4 @@ AllowShortLoopsOnASingleLine: true
 BreakBeforeBraces: Attach
 DerivePointerAlignment: false
 SortIncludes: Never
+LineEnding: LF

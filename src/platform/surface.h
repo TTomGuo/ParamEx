@@ -14,6 +14,6 @@ private:
     struct Buffers;
     std::unique_ptr<Buffers> buffers;
 };
-bool writePreviewPng(const Text& path, unsigned widthDip, unsigned heightDip, unsigned dpi, PaintFn,
-                     void* context, Text& error);
+bool writePreviewPng(const Text& path, unsigned widthDip, unsigned heightDip, unsigned dpi, PaintFn, void* context,
+                     Text& error);
 } // namespace px

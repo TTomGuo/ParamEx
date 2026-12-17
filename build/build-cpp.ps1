@@ -1,6 +1,7 @@
 param([string]$OutDir, [string]$RenderPreviews)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
+& "$PSScriptRoot\check-source.ps1"
 $src = Join-Path $root 'src'
 $objDir = Join-Path $root 'obj\cpp-release'
 $dist = if ($OutDir) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutDir) }
@@ -23,7 +24,7 @@ $appObjects = @()
 $testObjects = @()
 foreach ($layer in ($portable + @('platform','ui','app','tests'))) {
     $dir = if ($layer -eq 'tests') { Join-Path $root 'tests' } else { Join-Path $src $layer }
-    if (!(Test-Path -LiteralPath $dir)) { continue }
+    if (!(Test-Path -LiteralPath $dir)) { throw "Missing source directory $dir" }
     foreach ($file in (Get-ChildItem -LiteralPath $dir -Filter '*.cpp' -File)) {
         # Compile each source independently. The trailing check catches transitive SDK includes as well.
         $name = "$layer-$($file.BaseName)"

@@ -21,13 +21,14 @@ struct Sweep {
     std::map<Text, Text> meta;
     Vector<Text> diagnostics;
     const Vector<double>* get(Role role) const {
-        for (auto& column : columns) if (column.role == role) return &column.values;
+        for (auto& column : columns)
+            if (column.role == role) return &column.values;
         return nullptr;
     }
 };
 struct DielectricLayer {
     double epsilonR = missing, thicknessNm = missing;
-    Text label;
+    Text label{};
     bool blank() const { return !std::isfinite(epsilonR) && !std::isfinite(thicknessNm) && label.empty(); }
 };
 enum class Regime : uint8_t { auto_, sat, lin };
@@ -43,5 +44,7 @@ struct Override {
     Text reason;
     bool hasReason() const { return reason.find_first_not_of(" \t\r\n") != Text::npos; }
 };
-struct Point { double x, y; };
-}
+struct Point {
+    double x, y;
+};
+} // namespace px

@@ -40,11 +40,11 @@ Fixture::Fixture(bool preview) {
             const double v = 6 - (preview ? .05 : .25) * (k <= steps ? k : steps * 2 - k);
             const double t = -v + .12 * i - (k > steps ? (preview ? .46 + .005 * i : .48) : 0);
             const double scale = (.75 + .08 * i) * 1e-7;
-            const double amps = preview
-                                    ? scale * (t < 1 ? std::pow(10., (t - 1) / (.64 + .022 * i) - .006 * (t - 1) * (t - 1))
-                                                     : t * t / (1 + .005 * t)) +
-                                          1.1e-13
-                                    : scale * (t < 1 ? std::pow(10., t - 1) : t * t);
+            const double amps =
+                preview ? scale * (t < 1 ? std::pow(10., (t - 1) / (.64 + .022 * i) - .006 * (t - 1) * (t - 1))
+                                         : t * t / (1 + .005 * t)) +
+                              1.1e-13
+                        : scale * (t < 1 ? std::pow(10., t - 1) : t * t);
             const double leakage = (i == 3 ? 1.8e-6 : (preview ? 2.2e-13 : 1.6e-12)) * (1 + .025 * std::abs(v));
             csv += "DataValue," + number(v) + "," + number(-amps) + "," + number(leakage) + "\n";
         }
@@ -54,8 +54,7 @@ Fixture::Fixture(bool preview) {
             for (int g = 0; g <= 5; ++g)
                 for (int j = 0; j <= (g == 5 ? 18 : 36); ++j) {
                     double vd = -.5 * j;
-                    const double amps =
-                        2e-7 * (g * g + 1) * (1 - std::exp(vd / (1 + .55 * g))) * (1 - .012 * vd);
+                    const double amps = 2e-7 * (g * g + 1) * (1 - std::exp(vd / (1 + .55 * g))) * (1 - .012 * vd);
                     csv += "DataValue," + number(-2 * g) + "," + number(vd) + "," + number(-amps) + "\n";
                 }
             source(d, "A01-output.csv", "Output", csv);
@@ -72,8 +71,8 @@ Fixture::Fixture(bool preview) {
         csv += "DataName,VG [V],ID [A],IS [A]\n";
         for (int j = 1; j <= 10; ++j) {
             const double resistance = 1600. + 35 * (10 - j) + length / 200. * 1.8e5 / j;
-            csv += "DataValue," + number(j) + "," + number(.101 / resistance) + "," +
-                   number(-.10 / resistance) + "\n";
+            csv += "DataValue," + number(j) + "," + number(.101 / resistance) + "," + number(-.10 / resistance) +
+                   "\n";
         }
         source(d, d.name + ".csv", "TLM", csv);
     }
@@ -88,8 +87,8 @@ Fixture::Fixture(bool preview) {
         for (size_t i = 0; i < work.results.size(); ++i) {
             const auto& r = work.results[i];
             if (r.family != "Transfer" || (r.device != "TFT A02" && r.device != "TFT A05")) continue;
-            const auto* fit = ui::findMetric(r,"VT","Forward");
-            CHECK(fit && work.review(i,{"VT","Forward",fit->xMin,fit->xMax,"Stable slope"},error));
+            const auto* fit = ui::findMetric(r, "VT", "Forward");
+            CHECK(fit && work.review(i, {"VT", "Forward", fit->xMin, fit->xMax, "Stable slope"}, error));
         }
     }
 }
@@ -110,15 +109,17 @@ StudioAction click(Studio& view, Workspace& w, float x, float y) {
     return action == StudioAction::none ? release : action;
 }
 StudioRect target(Studio& view, Workspace& w, ui::Act act, size_t index, size_t series) {
-    const auto& hits = StudioTestAccess::layout(view,w).targets;
+    const auto& hits = StudioTestAccess::layout(view, w).targets;
     for (const auto& t : hits)
-        if (t.act == act && (index == Text::npos || index == t.index) && (series == Text::npos || series == t.series)) return t.r;
+        if (t.act == act && (index == Text::npos || index == t.index) &&
+            (series == Text::npos || series == t.series))
+            return t.r;
     std::fprintf(stderr, "Missing Studio target %d / %zu\n", int(act), index);
     CHECK(false);
     return {};
 }
 StudioAction press(Studio& view, Workspace& w, ui::Act act, size_t index, size_t series) {
-    auto r = target(view,w,act,index,series);
-    return click(view,w,r.x + r.w / 2,r.y + r.h / 2);
+    auto r = target(view, w, act, index, series);
+    return click(view, w, r.x + r.w / 2, r.y + r.h / 2);
 }
 } // namespace px::test

@@ -13,8 +13,12 @@ inline size_t nthDistinctVoltage(std::span<const Point> points, size_t n) {
     return points.size();
 }
 
-inline bool positive(double value) { return std::isfinite(value) && value > 0; }
-inline double drainTolerance(double bias) { return (std::max)(.002,.001*std::abs(bias)); }
+inline bool positive(double value) {
+    return std::isfinite(value) && value > 0;
+}
+inline double drainTolerance(double bias) {
+    return (std::max)(.002, .001 * std::abs(bias));
+}
 inline double cell(const Vector<double>* column, size_t index) {
     return column && index < column->size() ? (*column)[index] : noMetric;
 }
@@ -22,7 +26,7 @@ inline double parameter(const Sweep& s, const char* key) {
     auto found = s.meta.find(key);
     if (found == s.meta.end()) return noMetric;
     double v = noMetric;
-    return parseNumber(found->second,v) ? v : noMetric;
+    return parseNumber(found->second, v) ? v : noMetric;
 }
 inline Text gateLabel(double gate) {
     // Saved Output and TLM overrides use this label as their branch identifier.
@@ -76,8 +80,8 @@ inline void warnFit(Metric& m, std::string_view warning) {
     m.reason += warning;
 }
 inline void setFit(Metric& m, const Fit& f, std::span<const Point> points, const Override* w) {
-    const auto [low, high] = std::minmax_element(points.begin(), points.end(),
-        [](Point a, Point b) { return a.x < b.x; });
+    const auto [low, high] =
+        std::minmax_element(points.begin(), points.end(), [](Point a, Point b) { return a.x < b.x; });
     m.xMin = low->x;
     m.xMax = high->x;
     m.slope = f.slope;

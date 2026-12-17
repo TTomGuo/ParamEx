@@ -9,7 +9,10 @@ struct PickerSettings {
     GUID client;
     const wchar_t* title;
 };
+// Process-lifetime IDs and titles. Changing an ID resets Explorer history for that workflow.
 const PickerSettings& pickerSettings(Picker kind);
+// Call on the owner's OLE STA. Show borrows the HWND and pumps messages while the owner is disabled.
+// Cancellation returns no paths and leaves error empty.
 Vector<Text> pickPaths(HWND__* owner, Picker kind, Text& error);
 // Successful conversions include the terminating NUL for Win32 calls.
 Vector<wchar_t> widePath(std::string_view text, Text& error);

@@ -153,8 +153,7 @@ bool Surface::paint(HWND hwnd, float dpi, PaintFn draw, void* context, Text& err
     return false;
 }
 namespace {
-bool raster(const Text& path, float width, float height, unsigned dpi, PaintFn draw, void* context,
-            Text& error) {
+bool raster(const Text& path, float width, float height, unsigned dpi, PaintFn draw, void* context, Text& error) {
     if (!error.empty()) return false;
     if (!dpi || !(width > 0) || !(height > 0)) {
         error = "Invalid PNG dimensions";
@@ -220,9 +219,7 @@ bool raster(const Text& path, float width, float height, unsigned dpi, PaintFn d
     if (!error.empty()) return false;
     ComPtr<IWICStream> stream;
     if (!checkGraphics(wic->CreateStream(&stream), "Create PNG stream", error)) return false;
-    if (!checkGraphics(
-            stream->InitializeFromFilename(wide.data(), GENERIC_WRITE),
-            "Open PNG output", error))
+    if (!checkGraphics(stream->InitializeFromFilename(wide.data(), GENERIC_WRITE), "Open PNG output", error))
         return false;
     ComPtr<IWICBitmapEncoder> encoder;
     if (!checkGraphics(wic->CreateEncoder(GUID_ContainerFormatPng, nullptr, &encoder), "Create PNG encoder",

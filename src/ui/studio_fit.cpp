@@ -8,9 +8,9 @@ R ui::itemRect(const R& r, BoxOffset b, bool right) {
 R ui::insetRect(const R& r, BoxOffset m) {
     return {r.x + m.x, r.y + m.y, r.w - m.x - m.w, r.h - m.y - m.h};
 }
-double Studio::Impl::currentValue(const Metric* metric, bool selected) const {
+double Studio::Impl::currentValue(const Metric* metric, bool activeRow) const {
     if (!metric) return missing;
-    if (selected && dragging >= 0 && dragMoved && metric->branch == draft.branch) {
+    if (activeRow && dragging >= 0 && dragMoved && metric->branch == draft.branch) {
         if (metric->key == preview.key) return preview.value;
         if (metric->key == previewDerived.key) return previewDerived.value;
     }
@@ -38,9 +38,13 @@ void Studio::Impl::instrumentStrip(const Result& res, R r) {
     const bool tr = res.family == "Transfer";
     const Str br = branches.empty() ? Str{} : branches[tr ? branchIndex : gate];
     const bool linear = tr && findMetric(res, "gm_max", br);
-    struct FieldSpec { Str key; bool divider = false; };
-    const FieldSpec transfer[]{{"VT"}, {linear ? "mu_lin" : "mu_sat"}, {linear ? "r_lin" : "r_sat"},
-                               {"SS", true}, {"Ion/Ioff"}, {"DeltaVT", true}};
+    struct FieldSpec {
+        Str key;
+        bool divider = false;
+    };
+    const FieldSpec transfer[]{
+        {"VT"},           {linear ? "mu_lin" : "mu_sat"}, {linear ? "r_lin" : "r_sat"}, {"SS", true}, {"Ion/Ioff"},
+        {"DeltaVT", true}};
     constexpr FieldSpec output[]{{"gds"}, {"ro"}, {"VA"}, {"g_ohmic", true}, {"Ron"}};
     constexpr FieldSpec contacts[]{{"RcW"}, {"2Rc"}, {"Rsh", true}, {"LT"}, {"mu0", true}};
     using Fields = std::span<const FieldSpec>;
@@ -62,7 +66,9 @@ void Studio::Impl::instrumentStrip(const Result& res, R r) {
         const double number = currentValue(m, true) * factor;
         auto& a = readings[i];
         a = {m, metricName(key), std::isfinite(number) ? unit : Str{}, fmt(number, 3, true),
-             m && m->status == "Err" ? errorInk : m && m->status == "Warn" ? warnInk : muted};
+             m && m->status == "Err"    ? errorInk
+             : m && m->status == "Warn" ? warnInk
+                                        : muted};
         if (a.ink != muted) available -= 10;
         content += measure.advance(a.label, smallSize, true) + 5 + measure.advance(a.value, valueSize, true);
         if (!a.unit.empty()) content += 3 + measure.advance(a.unit, smallSize);
@@ -103,10 +109,14 @@ void Studio::Impl::instrumentStrip(const Result& res, R r) {
 }
 void Studio::Impl::dropdown() {
     if (menu == Act::none) return;
-    struct Entry { Str title, shortcut; StudioAction action = StudioAction::none; };
+    struct Entry {
+        Str title, shortcut;
+        StudioAction action = StudioAction::none;
+    };
     constexpr Entry open[]{{"Open files or session…", "Ctrl+O", StudioAction::loadFiles},
                            {"Open folder…", "Ctrl+Shift+O", StudioAction::loadFolder}};
-    constexpr Entry save[]{{"Save", "Ctrl+S", StudioAction::save}, {"Save As…", "Ctrl+Shift+S", StudioAction::saveAs}};
+    constexpr Entry save[]{{"Save", "Ctrl+S", StudioAction::save},
+                           {"Save As…", "Ctrl+Shift+S", StudioAction::saveAs}};
     const float opacity = animate(popover, 1, 160);
     const auto first = items.size();
     if (menu == Act::exports) {
@@ -141,8 +151,8 @@ void Studio::Impl::dropdown() {
         fadeItems(first, opacity);
         return;
     }
-    const std::span<const Entry> entries = menu == Act::open ? std::span<const Entry>(open) :
-                                           std::span<const Entry>(save);
+    const std::span<const Entry> entries =
+        menu == Act::open ? std::span<const Entry>(open) : std::span<const Entry>(save);
     R r = menuBox;
     r.w = std::min(width, menu == Act::open ? 242.f : 202.f);
     r.x = std::clamp(r.x, 0.f, width - r.w);
@@ -162,13 +172,15 @@ void Studio::Impl::dropdown() {
         if (a.contains(pointerX, pointerY)) box(a, raised, Tokens::pill);
         auto baseline = centerText(insetRect(a, {7, 0, 4, 0}), entries[i].title, {Tokens::body, primary});
         if (!entries[i].shortcut.empty())
-            baselineText(insetRect(a, {0, 0, 7, 0}), baseline, entries[i].shortcut, {Tokens::small, muted, false, 2});
+            baselineText(insetRect(a, {0, 0, 7, 0}), baseline, entries[i].shortcut,
+                         {Tokens::small, muted, false, 2});
         hit(a, Act::choice, size_t(entries[i].action));
     }
     fadeItems(first, opacity);
 }
 void Studio::Impl::fadeItems(size_t first, float opacity) {
-    if (opacity == 0) items.resize(first);
+    if (opacity == 0)
+        items.resize(first);
     else if (opacity < 1) {
         for (auto& item : std::span(items).subspan(first)) item.color = fade(item.color, opacity);
     }

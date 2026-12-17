@@ -18,7 +18,9 @@ constexpr size_t metadataCap = 256 * 1024, checksumCap = 65536, binaryCap = 16 *
 
 struct InternetHandle {
     HINTERNET h;
-    ~InternetHandle() { if (h) WinHttpCloseHandle(h); }
+    ~InternetHandle() {
+        if (h) WinHttpCloseHandle(h);
+    }
 };
 
 struct Response {
@@ -49,23 +51,25 @@ UpdateFetchResult httpsGet(Str url, size_t cap, HANDLE cancel, Text& bytes) {
     auto userAgent = wideText(Text("ParamEx/").append(appVersion), error);
     auto path = wideText(url.substr(url.find('/', 8)), error);
     if (!error.empty()) return Invalid;
-    InternetHandle session{WinHttpOpen(userAgent.data(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, nullptr,
-                                       nullptr, WINHTTP_FLAG_ASYNC)};
+    InternetHandle session{
+        WinHttpOpen(userAgent.data(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, nullptr, nullptr, WINHTTP_FLAG_ASYNC)};
     if (!session.h || !WinHttpSetTimeouts(session.h, 10000, 10000, 10000, 10000)) return Unavailable;
-    InternetHandle connection{WinHttpConnect(session.h, api ? L"api.github.com" : L"github.com",
-                                             INTERNET_DEFAULT_HTTPS_PORT, 0)};
+    InternetHandle connection{
+        WinHttpConnect(session.h, api ? L"api.github.com" : L"github.com", INTERNET_DEFAULT_HTTPS_PORT, 0)};
     if (!connection.h) return Unavailable;
-    InternetHandle request{WinHttpOpenRequest(connection.h, L"GET", path.data(), nullptr, nullptr,
-                                              nullptr, WINHTTP_FLAG_SECURE)};
+    InternetHandle request{
+        WinHttpOpenRequest(connection.h, L"GET", path.data(), nullptr, nullptr, nullptr, WINHTTP_FLAG_SECURE)};
     auto h = request.h;
     DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
     DWORD off = WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_AUTHENTICATION;
     if (!h || !WinHttpSetOption(h, WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof(policy)) ||
-        !WinHttpSetOption(h, WINHTTP_OPTION_DISABLE_FEATURE, &off, sizeof(off))) return Unavailable;
+        !WinHttpSetOption(h, WINHTTP_OPTION_DISABLE_FEATURE, &off, sizeof(off)))
+        return Unavailable;
     auto r = new Response;
     DWORD_PTR context = reinterpret_cast<DWORD_PTR>(r);
     constexpr DWORD signals = WINHTTP_CALLBACK_FLAG_HANDLES | WINHTTP_CALLBACK_FLAG_SENDREQUEST_COMPLETE |
-        WINHTTP_CALLBACK_FLAG_HEADERS_AVAILABLE | WINHTTP_CALLBACK_FLAG_READ_COMPLETE | WINHTTP_CALLBACK_FLAG_REQUEST_ERROR;
+                              WINHTTP_CALLBACK_FLAG_HEADERS_AVAILABLE | WINHTTP_CALLBACK_FLAG_READ_COMPLETE |
+                              WINHTTP_CALLBACK_FLAG_REQUEST_ERROR;
     if (!r->ready || !WinHttpSetOption(h, WINHTTP_OPTION_CONTEXT_VALUE, &context, sizeof(context)) ||
         WinHttpSetStatusCallback(h, notify, signals, 0) == WINHTTP_INVALID_STATUS_CALLBACK) {
         delete r;
@@ -78,17 +82,24 @@ UpdateFetchResult httpsGet(Str url, size_t cap, HANDLE cancel, Text& bytes) {
         HANDLE events[]{cancel, r->ready.get()};
         auto timeout = static_cast<DWORD>(deadline - now);
         return WaitForMultipleObjects(cancel ? 2 : 1, cancel ? events : events + 1, FALSE, timeout) ==
-                   WAIT_OBJECT_0 + (cancel ? 1u : 0u) && r->status == status;
+                   WAIT_OBJECT_0 + (cancel ? 1u : 0u) &&
+               r->status == status;
     };
     auto headers = api ? L"Accept: application/vnd.github+json" : web ? L"Accept: application/json" : L"";
-    if (!completed(WinHttpSendRequest(h, headers, DWORD(-1), nullptr, 0, 0, context), WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE) ||
-        !completed(WinHttpReceiveResponse(h, nullptr), WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE)) return Unavailable;
+    if (!completed(WinHttpSendRequest(h, headers, DWORD(-1), nullptr, 0, 0, context),
+                   WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE) ||
+        !completed(WinHttpReceiveResponse(h, nullptr), WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE))
+        return Unavailable;
     DWORD status{}, n = sizeof(status);
-    if (!WinHttpQueryHeaders(h, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, nullptr, &status,
-                             &n, nullptr) || status != 200) return Unavailable;
+    if (!WinHttpQueryHeaders(h, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, nullptr, &status, &n,
+                             nullptr) ||
+        status != 200)
+        return Unavailable;
     do {
-        if (!completed(WinHttpReadData(h, r->buffer, sizeof(r->buffer), nullptr), WINHTTP_CALLBACK_STATUS_READ_COMPLETE) ||
-            r->count > cap - bytes.size()) return Invalid;
+        if (!completed(WinHttpReadData(h, r->buffer, sizeof(r->buffer), nullptr),
+                       WINHTTP_CALLBACK_STATUS_READ_COMPLETE) ||
+            r->count > cap - bytes.size())
+            return Invalid;
         bytes.append(Str(r->buffer, r->count));
     } while (r->count);
     return Ok;
@@ -149,9 +160,9 @@ bool checksum(Str lines, Str name, Str& digest) {
         auto filename = line.substr(file);
         if (filename.starts_with('*')) filename.remove_prefix(1);
         if (filename != name) continue;
-        if (!digest.empty() || line.size() < 66 || line[64] != ' ' ||
-            (line[65] != ' ' && line[65] != '*') || line.substr(66) != name ||
-            !validDigest(line.substr(0, 64))) return false;
+        if (!digest.empty() || line.size() < 66 || line[64] != ' ' || (line[65] != ' ' && line[65] != '*') ||
+            line.substr(66) != name || !validDigest(line.substr(0, 64)))
+            return false;
         digest = line.substr(0, 64);
     }
     return true;
@@ -169,19 +180,24 @@ struct InstallLock {
         old = widePath(exe + ".old", error);
         staged = widePath(exe + ".new", error);
         auto lock = widePath(exe + ".update-lock", error);
-        if (error.empty()) h = fileHandle(CreateFileW(lock.data(), DELETE, 0, nullptr,
-            CREATE_NEW, FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr));
+        if (error.empty())
+            h = fileHandle(CreateFileW(lock.data(), DELETE, 0, nullptr, CREATE_NEW,
+                                       FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr));
     }
 };
 
-bool cancelled(HANDLE cancel) { return cancel && WaitForSingleObject(cancel, 0) == WAIT_OBJECT_0; }
+bool cancelled(HANDLE cancel) {
+    return cancel && WaitForSingleObject(cancel, 0) == WAIT_OBJECT_0;
+}
 
 bool moveAside(const wchar_t* from, const wchar_t* to, HANDLE cancel) {
     for (int i = 0; !cancelled(cancel); ++i) {
         if (MoveFileExW(from, to, MOVEFILE_REPLACE_EXISTING)) return true;
         if (GetLastError() != ERROR_ACCESS_DENIED || i == 4) break;
-        if (cancel) WaitForSingleObject(cancel, 100);
-        else Sleep(100);
+        if (cancel)
+            WaitForSingleObject(cancel, 100);
+        else
+            Sleep(100);
     }
     return false;
 }
@@ -201,7 +217,8 @@ struct Stage {
     bool replace(const InstallLock& install, Str bytes, HANDLE cancel, bool allowFirstInstall = false) {
         DWORD written{};
         if (!WriteFile(h.get(), bytes.data(), static_cast<DWORD>(bytes.size()), &written, nullptr) ||
-            written != bytes.size() || !FlushFileBuffers(h.get())) return false;
+            written != bytes.size() || !FlushFileBuffers(h.get()))
+            return false;
         h.reset();
         const auto target = install.target.data(), old = install.old.data();
         // Flush and close .new before moving the running image to .old. Each rename
@@ -217,7 +234,7 @@ struct Stage {
     }
 };
 
-}
+} // namespace
 
 Text updateExePath() {
     wchar_t path[32768];
@@ -274,8 +291,9 @@ bool launchStudio(const Text& exe, const Vector<Text>& arguments) {
     STARTUPINFOW startup{};
     startup.cb = sizeof(startup);
     PROCESS_INFORMATION process{};
-    if (!error.empty() || !CreateProcessW(executable.data(), command.data(), nullptr, nullptr, FALSE, 0,
-                                          nullptr, nullptr, &startup, &process)) return false;
+    if (!error.empty() || !CreateProcessW(executable.data(), command.data(), nullptr, nullptr, FALSE, 0, nullptr,
+                                          nullptr, &startup, &process))
+        return false;
     CloseHandle(process.hThread);
     CloseHandle(process.hProcess);
     return true;
@@ -303,11 +321,10 @@ bool handoffStudio(const Text& exe, const Vector<Text>& arguments) {
     auto target = installStudio(exe, environmentPath(L"LOCALAPPDATA"));
     if (target.empty()) return false;
     auto roaming = environmentPath(L"APPDATA");
-    if (!roaming.empty())
-        saveStudioShortcut(target, roaming + "\\Microsoft\\Windows\\Start Menu\\Programs");
+    if (!roaming.empty()) saveStudioShortcut(target, roaming + "\\Microsoft\\Windows\\Start Menu\\Programs");
     HKEY classes;
-    if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\Classes", 0, nullptr, 0,
-                        KEY_READ | KEY_WRITE, nullptr, &classes, nullptr) == ERROR_SUCCESS) {
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\Classes", 0, nullptr, 0, KEY_READ | KEY_WRITE, nullptr,
+                        &classes, nullptr) == ERROR_SUCCESS) {
         bool changed = registerSessionType(classes, target);
         RegCloseKey(classes);
         if (changed) SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
@@ -377,11 +394,13 @@ UpdateResult checkUpdate(const Text& target, HANDLE cancel, Text& version, Str c
             // The web feed and REST may disagree during publication of a release.
             if (get(apiLatest, metadataCap, bytes) != Ok) return Failed;
             legacy = parseJson(bytes, error);
-            if (!error.empty() || !releaseFlags(legacy, true, stable) || !stable || field(legacy, "tag_name") != tag)
+            if (!error.empty() || !releaseFlags(legacy, true, stable) || !stable ||
+                field(legacy, "tag_name") != tag)
                 return Failed;
             assets = legacy.find("assets");
             if (!(asset = selectApiAsset(assets, prefix, name))) return Failed;
-        } else return Failed; // Never downgrade a broken HTTP 200 manifest to REST.
+        } else
+            return Failed; // Never downgrade a broken HTTP 200 manifest to REST.
     }
 
     if (asset) {
@@ -392,18 +411,18 @@ UpdateResult checkUpdate(const Text& target, HANDLE cancel, Text& version, Str c
         } else {
             const Json* sums = nullptr;
             if (!findAsset(*assets, sumsName, prefix, sums) || !sums ||
-                get(manifestUrl, checksumCap, manifest) != Ok || !checksum(manifest, name, expected)) return Failed;
+                get(manifestUrl, checksumCap, manifest) != Ok || !checksum(manifest, name, expected))
+                return Failed;
         }
     }
     if (!validDigest(expected)) return Failed;
-    if (get(Text(prefix).append(name), binaryCap, bytes) != Ok || bytes.size() < 65536 ||
-        !bytes.starts_with("MZ")) return Failed;
+    if (get(Text(prefix).append(name), binaryCap, bytes) != Ok || bytes.size() < 65536 || !bytes.starts_with("MZ"))
+        return Failed;
     // The MZ prefix catches error pages. Only a SHA-256 match against the selected
     // release asset binds the downloaded bytes to the expected version.
     auto actual = sha256(bytes, error);
-    if (!error.empty() || !asciiEqual(actual, expected) ||
-        !stage.replace(lock, bytes, cancel)) return Failed;
+    if (!error.empty() || !asciiEqual(actual, expected) || !stage.replace(lock, bytes, cancel)) return Failed;
     version = remote;
     return Installed;
 }
-}
+} // namespace px

@@ -3,11 +3,16 @@
 #include "core/model.h"
 
 namespace px {
-struct Settings : Geometry { Text extra; };
-struct Review : Override { Text source, sweep; Text extra; };
+struct Settings : Geometry {
+    Text extra;
+};
+struct Review : Override {
+    Text source, sweep;
+    Text extra;
+};
 struct Source {
     Text path, sha256, family;
-    Text extra;
+    Text extra{};
     double lengthUm = missing;
 };
 struct Device {
@@ -16,8 +21,8 @@ struct Device {
     Vector<Source> files;
     Vector<Review> overrides;
     Text extra;
-    bool reviewed=false;
-    bool excluded=false;
+    bool reviewed = false;
+    bool excluded = false;
 };
 struct Substrate {
     Text name;
@@ -30,9 +35,12 @@ struct Cohort {
     Vector<Substrate> substrates;
     Text extra;
 };
-struct Session { Vector<Cohort> cohorts; Text extra; };
+struct Session {
+    Vector<Cohort> cohorts;
+    Text extra;
+};
 Session readSession(std::string_view text, Text& error);
-using MapPath = Text (*)(const Text& path,const void* context, Text& error);
-Text writeSession(const Session& session,Text& error,MapPath mapPath=nullptr,const void* context=nullptr);
-Geometry inheritGeometry(const Geometry& cohort,const Geometry& device);
-}
+using MapPath = Text (*)(const Text& path, const void* context, Text& error);
+Text writeSession(const Session& session, Text& error, MapPath mapPath = nullptr, const void* context = nullptr);
+Geometry inheritGeometry(const Geometry& cohort, const Geometry& device);
+} // namespace px

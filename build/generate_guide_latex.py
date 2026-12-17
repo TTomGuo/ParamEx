@@ -181,7 +181,10 @@ def generate(work):
     print(f"{len(rows)} rows, {len(glyphs)} glyphs, {len(placements)} placements, {len(rules)} rules, {size} bytes")
     if size >= 16384:
         raise ValueError("Guide equation data exceeds its budget")
-    (ROOT / "src/ui/guide_latex.h").write_bytes("\n".join(lines).encode("ascii"))
+    header = ROOT / "src/ui/guide_latex.h"
+    formatted = subprocess.run(["clang-format", f"--assume-filename={header}"], check=True,
+                               input="\n".join(lines).encode("ascii"), stdout=subprocess.PIPE)
+    header.write_bytes(formatted.stdout)
 
 
 if __name__ == "__main__":

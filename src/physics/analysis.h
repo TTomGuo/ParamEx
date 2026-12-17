@@ -14,14 +14,15 @@ inline constexpr double noMetric = missing;
 inline constexpr double defaultLeakageFactor = 3;
 
 struct Metric {
-    std::string_view key; // Physics vocabulary has static storage; branches and reasons are measured or reviewed text.
+    std::string_view
+        key; // Physics vocabulary has static storage; branches and reasons are measured or reviewed text.
     Text branch;
     double value = noMetric;
     std::string_view status = "Auto";
     Text reason;
     double xMin = noMetric, xMax = noMetric, r2 = noMetric, slope = noMetric, intercept = noMetric;
     size_t n = 0;
-    bool manual = false; // Fit-window provenance, independent of Warn or Err status.
+    bool manual = false;         // Fit-window provenance, independent of Warn or Err status.
     size_t tlmGate = Text::npos; // Index into this analysis's gate scopes, also for derived metrics.
 };
 

@@ -8,9 +8,29 @@ namespace px {
 class Painter;
 class DirectWriteMeasurer;
 enum class StudioAction {
-    none, copy, png, svg, session, tsv, loadFiles, loadFolder, openRecent, removeRecent, save, saveAs, bundle, xlsx, csv, edit, clear, close,
-    checkUpdate, restartUpdate,
-    confirmSave, confirmDiscard, confirmCancel
+    none,
+    copy,
+    png,
+    svg,
+    session,
+    tsv,
+    loadFiles,
+    loadFolder,
+    openRecent,
+    removeRecent,
+    save,
+    saveAs,
+    bundle,
+    xlsx,
+    csv,
+    edit,
+    clear,
+    close,
+    checkUpdate,
+    restartUpdate,
+    confirmSave,
+    confirmDiscard,
+    confirmCancel
 };
 enum class Cursor { arrow, ibeam, sizeWE, sizeNS, hand, cross, sizeAll };
 enum class CaptionButton { none, minimize, maximize, close };

@@ -7,4 +7,4 @@ namespace px {
 using ZipFiles = std::map<Text, Text>;
 ZipFiles readZip(std::string_view archive, Text& error);
 Text writeZip(const ZipFiles& files, Text& error);
-}
+} // namespace px

@@ -9,7 +9,7 @@ struct MeasuredText {
     float advance, baseline, height; // DIPs
 };
 // Split the Studio's inline math notation into baseline, subscript and superscript runs.
-template<class F> void textRuns(std::string_view line, F run) {
+template <class F> void textRuns(std::string_view line, F run) {
     size_t start = 0;
     for (size_t at = 0; at + 1 < line.size(); ++at) {
         if ((line[at] != '_' && line[at] != '^') || line[at + 1] != '{') continue;
@@ -30,8 +30,9 @@ public:
     MeasuredText layout(std::string_view text, float sizeDip, bool bold);
     float advance(std::string_view line, float sizeDip, bool bold = false);
     Text error;
+
 private:
     struct Fonts;
     std::unique_ptr<Fonts> fonts;
 };
-}
+} // namespace px

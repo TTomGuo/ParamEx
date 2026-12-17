@@ -51,8 +51,8 @@ std::string asset(const std::string& name, const std::string& url, const std::st
     return "{\"name\":\"" + name + "\",\"browser_download_url\":\"" + url + "\"" + digestField + "}";
 }
 
-std::string metadata(const std::string& assets, const std::string& tag = "v2.1.0",
-                     bool draft = false, bool prerelease = false) {
+std::string metadata(const std::string& assets, const std::string& tag = "v2.1.0", bool draft = false,
+                     bool prerelease = false) {
     return "{\"tag_name\":\"" + tag + "\",\"draft\":" + (draft ? "true" : "false") +
            ",\"prerelease\":" + (prerelease ? "true" : "false") + ",\"assets\":[" + assets + "]}";
 }
@@ -87,16 +87,15 @@ void checkStudioArguments() {
     CHECK(!stripPortable(argc, argv) && argc == 3);
 
     const Text path = "C:\\App Home\\ParamEx.exe";
-    const Vector<Text> args = {"", "plain", "data \tfile.paramex", "曲線.csv",
-                               "directory ending in\\", "a\\\\\"quoted\"file", "\""};
+    const Vector<Text> args = {
+        "", "plain", "data \tfile.paramex", "曲線.csv", "directory ending in\\", "a\\\\\"quoted\"file", "\""};
     Text error;
     const auto command = wideText(studioCommand(path, args), error);
     CHECK(error.empty());
     int count = 0;
     auto parsed = CommandLineToArgvW(command.data(), &count);
     CHECK(parsed && count == static_cast<int>(args.size()) + 1 && narrowPath(parsed[0], error) == path);
-    for (size_t i = 0; i < args.size(); ++i)
-        CHECK(narrowPath(parsed[i + 1], error) == args[i]);
+    for (size_t i = 0; i < args.size(); ++i) CHECK(narrowPath(parsed[i + 1], error) == args[i]);
     CHECK(error.empty());
     LocalFree(parsed);
 }
@@ -151,7 +150,8 @@ void checkAssociation(const fs::path& exe, const std::wstring& uniqueName) {
     HKEY root{};
     DWORD disposition = 0;
     CHECK(RegCreateKeyExW(HKEY_CURRENT_USER, key.c_str(), 0, nullptr, 0, KEY_ALL_ACCESS, nullptr, &root,
-                          &disposition) == ERROR_SUCCESS && disposition == REG_CREATED_NEW_KEY);
+                          &disposition) == ERROR_SUCCESS &&
+          disposition == REG_CREATED_NEW_KEY);
     const auto path = utf8Path(exe);
     constexpr auto commandKey = L"ParamEx.Session\\shell\\open\\command";
     constexpr auto iconKey = L"ParamEx.Session\\DefaultIcon";
@@ -162,12 +162,12 @@ void checkAssociation(const fs::path& exe, const std::wstring& uniqueName) {
                         regValueEquals(root, iconKey, quoted + L",0") &&
                         regValueEquals(root, commandKey, quoted + L" \"%1\"");
     const bool unchanged = !registerSessionType(root, path);
-    const bool repairedIcon = RegDeleteKeyW(root, iconKey) == ERROR_SUCCESS &&
-                              !registerSessionType(root, path) && regValueEquals(root, iconKey, quoted + L",0");
+    const bool repairedIcon = RegDeleteKeyW(root, iconKey) == ERROR_SUCCESS && !registerSessionType(root, path) &&
+                              regValueEquals(root, iconKey, quoted + L",0");
     constexpr wchar_t stale[] = L"previous.exe";
-    const bool repairedCommand = RegSetKeyValueW(root, commandKey, nullptr, REG_SZ, stale, sizeof(stale)) ==
-                                 ERROR_SUCCESS && registerSessionType(root, path) &&
-                                 regValueEquals(root, commandKey, quoted + L" \"%1\"");
+    const bool repairedCommand =
+        RegSetKeyValueW(root, commandKey, nullptr, REG_SZ, stale, sizeof(stale)) == ERROR_SUCCESS &&
+        registerSessionType(root, path) && regValueEquals(root, commandKey, quoted + L" \"%1\"");
     CHECK(RegCloseKey(root) == ERROR_SUCCESS);
     CHECK(RegDeleteTreeW(HKEY_CURRENT_USER, key.c_str()) == ERROR_SUCCESS);
     CHECK(created && values && unchanged && repairedIcon && repairedCommand);
@@ -182,8 +182,8 @@ void checkStudioInstall(const fs::path& dir) {
     CHECK(installStudio(source, home) == expected && read(exe) == "first");
     CHECK(installStudio(utf8Path(exe.parent_path() / "PARAMEX.EXE"), home) == expected);
     CHECK(!fs::exists(exe.parent_path() / "ParamEx.exe.old"));
-    const HANDLE running = CreateFileW(exe.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE,
-                                       nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    const HANDLE running = CreateFileW(exe.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr,
+                                       OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     CHECK(running != INVALID_HANDLE_VALUE);
     write(downloaded, "replacement");
     CHECK(installStudio(source, home) == expected && read(exe) == "replacement");
@@ -203,20 +203,20 @@ void checkStudioInstall(const fs::path& dir) {
 
 void checkVersions() {
     CHECK(validSemVer(appVersion) && validSemVer("0.0.0"));
-    for (auto bad : {"", "2", "2.1", "2.1.", ".1.0", "2..0", "2.1.0.", "2.1.0.4",
-                     "02.1.0", "2.01.0", "2.1.00", " 2.1.0", "2.1.0\n", "+2.1.0",
-                     "v2.1.0", "2.1.0-beta", "2.1.0+build", "2.1.x"})
+    for (auto bad : {"", "2", "2.1", "2.1.", ".1.0", "2..0", "2.1.0.", "2.1.0.4", "02.1.0", "2.01.0", "2.1.00",
+                     " 2.1.0", "2.1.0\n", "+2.1.0", "v2.1.0", "2.1.0-beta", "2.1.0+build", "2.1.x"})
         CHECK(!validSemVer(bad));
     CHECK(compareSemVer("2.0.0", "2.1.0") < 0 && compareSemVer("2.10.0", "2.2.0") > 0);
     CHECK(compareSemVer("2.1.0", "2.1.0") == 0 && compareSemVer("2.0.10", "2.0.2") > 0);
     CHECK(compareSemVer("100000000000000000000.0.0", "99999999999999999999.9.9") > 0);
 }
-}
+} // namespace
 
 void test_updater() {
     checkVersions();
-    const auto dir = fs::temp_directory_path() / ("ParamEx-update-" +
-        std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    const auto dir =
+        fs::temp_directory_path() /
+        ("ParamEx-update-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     CHECK(fs::create_directory(dir));
     const auto studio = dir / "Studio";
     CHECK(fs::create_directory(studio));
@@ -271,10 +271,10 @@ void test_updater() {
     CHECK(mock.requests == std::vector<std::string>{webLatest});
     CHECK(read(staged) == "stale" && fs::remove(lockPath));
 
-    for (Str release : {"{", "null", R"({"tag_name":12})", R"({"tag_name":"v2.1"})",
-                        R"({"tag_name":"v2.1.0/other"})", R"({"tag_name":"v2.1.0","draft":null})",
-                        R"({"tag_name":"v2.1.0","prerelease":"false"})",
-                        R"({"tag_name":"v2.1.0","draft":true,"prerelease":0})"}) {
+    for (Str release :
+         {"{", "null", R"({"tag_name":12})", R"({"tag_name":"v2.1"})", R"({"tag_name":"v2.1.0/other"})",
+          R"({"tag_name":"v2.1.0","draft":null})", R"({"tag_name":"v2.1.0","prerelease":"false"})",
+          R"({"tag_name":"v2.1.0","draft":true,"prerelease":0})"}) {
         mock.responses = {{webLatest, Text(release)}, {apiLatest, metadata(exeAsset)}};
         check(UpdateResult::Failed);
         CHECK(mock.requests == std::vector<std::string>{webLatest} && read(staged) == "stale");
@@ -290,13 +290,16 @@ void test_updater() {
     }
 
     // Broken HTTP 200 manifests must not downgrade to the API, even when the API works.
-    for (const auto& sums : {std::string{}, hex + "  other.exe", primarySum + primarySum,
-                             genericSum + primarySum + primarySum, genericSum + genericSum,
-                             genericSum + hex.substr(1) + "  " + primary,
-                             genericSum + std::string(64, 'g') + "  " + primary,
-                             genericSum + hex + "\t" + primary, primarySum + std::string(65536, '\n')}) {
-        mock.responses = {{webLatest, webRelease}, {base + manifest, sums}, {base + fallback, image},
-                          {base + primary, image}, {apiLatest, metadata(exeAsset)}};
+    for (const auto& sums :
+         {std::string{}, hex + "  other.exe", primarySum + primarySum, genericSum + primarySum + primarySum,
+          genericSum + genericSum, genericSum + hex.substr(1) + "  " + primary,
+          genericSum + std::string(64, 'g') + "  " + primary, genericSum + hex + "\t" + primary,
+          primarySum + std::string(65536, '\n')}) {
+        mock.responses = {{webLatest, webRelease},
+                          {base + manifest, sums},
+                          {base + fallback, image},
+                          {base + primary, image},
+                          {apiLatest, metadata(exeAsset)}};
         check(UpdateResult::Failed);
         CHECK((mock.requests == std::vector<std::string>{webLatest, base + manifest}) && !fs::exists(staged));
     }
@@ -309,8 +312,10 @@ void test_updater() {
     for (const auto& bytes : {image + "tamper", image.substr(0, 65535), std::string(65536, 'x')}) {
         // A valid digest alone is not enough for a short or non-MZ file.
         auto hash = bytes.size() > image.size() ? hex : digest(bytes);
-        mock.responses = {{webLatest, webRelease}, {base + manifest, hash + "  " + primary},
-                          {base + primary, bytes}, {apiLatest, metadata(exeAsset)}};
+        mock.responses = {{webLatest, webRelease},
+                          {base + manifest, hash + "  " + primary},
+                          {base + primary, bytes},
+                          {apiLatest, metadata(exeAsset)}};
         check(UpdateResult::Failed);
         CHECK((mock.requests == std::vector<std::string>{webLatest, base + manifest, base + primary}));
         CHECK(!fs::exists(staged));
@@ -345,8 +350,8 @@ void test_updater() {
     check(UpdateResult::Failed);
     CHECK((mock.requests == std::vector<std::string>{webLatest, apiLatest}) && !fs::exists(staged));
 
-    for (const auto& release : {metadata("", "V2.0.0"), metadata("", "1.99.9"),
-                                metadata("", "v2.1.0", true), metadata("", "v2.1.0", false, true)}) {
+    for (const auto& release : {metadata("", "V2.0.0"), metadata("", "1.99.9"), metadata("", "v2.1.0", true),
+                                metadata("", "v2.1.0", false, true)}) {
         mock.responses = {{apiLatest, release}};
         check(UpdateResult::Current);
         CHECK((mock.requests == std::vector<std::string>{webLatest, apiLatest}) && !fs::exists(staged));
@@ -380,12 +385,15 @@ void test_updater() {
                              hex + "  " + fallback + "\n" + hex + "  " + fallback}) {
         mock.responses[base + manifest] = sums;
         check(UpdateResult::Failed);
-        CHECK((mock.requests == std::vector<std::string>{webLatest, apiLatest, base + manifest}) && !fs::exists(staged));
+        CHECK((mock.requests == std::vector<std::string>{webLatest, apiLatest, base + manifest}) &&
+              !fs::exists(staged));
     }
     // A present but invalid native digest cannot be replaced with a valid manifest checksum.
-    for (const auto& field : {native(hex.substr(1)), native(std::string(64, 'g')), std::string(",\"digest\":null")}) {
+    for (const auto& field :
+         {native(hex.substr(1)), native(std::string(64, 'g')), std::string(",\"digest\":null")}) {
         mock.responses = {{apiLatest, metadata(asset(primary, base + primary, field) + "," + sumsAsset)},
-                          {base + manifest, hex + "  " + primary}, {base + primary, image}};
+                          {base + manifest, hex + "  " + primary},
+                          {base + primary, image}};
         check(UpdateResult::Failed);
         CHECK((mock.requests == std::vector<std::string>{webLatest, apiLatest}) && !fs::exists(staged));
     }
@@ -404,13 +412,14 @@ void test_updater() {
         CHECK((mock.requests == std::vector<std::string>{webLatest, apiLatest}) && !fs::exists(staged));
     }
     mock.responses = {{apiLatest, metadata(asset(primary, base + primary) + "," +
-                                        asset(manifest, "https://example.com/SHA256SUMS.txt"))}};
+                                           asset(manifest, "https://example.com/SHA256SUMS.txt"))}};
     check(UpdateResult::Failed);
     CHECK((mock.requests == std::vector<std::string>{webLatest, apiLatest}) && !fs::exists(staged));
 
     mock.responses = {{apiLatest, metadata(exeAsset)}, {base + primary, image + "tamper"}};
     check(UpdateResult::Failed);
-    CHECK((mock.requests == std::vector<std::string>{webLatest, apiLatest, base + primary}) && !fs::exists(staged));
+    CHECK((mock.requests == std::vector<std::string>{webLatest, apiLatest, base + primary}) &&
+          !fs::exists(staged));
     for (const auto& bytes : {std::string(65536, 'x'), image.substr(0, 65535)}) {
         mock.responses = {{apiLatest, metadata(asset(primary, base + primary, native(digest(bytes))))},
                           {base + primary, bytes}};
@@ -428,8 +437,8 @@ void test_updater() {
     CHECK(!fs::exists(staged));
 
     // A sharing violation during the first move must leave a later check free to retry.
-    const HANDLE busy = CreateFileW(target.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
-                                    OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    const HANDLE busy = CreateFileW(target.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                                    FILE_ATTRIBUTE_NORMAL, nullptr);
     CHECK(busy != INVALID_HANDLE_VALUE);
     check(UpdateResult::Failed);
     CHECK(!fs::exists(staged));

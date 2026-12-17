@@ -73,8 +73,8 @@ void checkInstrumentStrip() {
         int rules = 0, values = 0;
         for (const auto& item : scene.items) {
             const auto r = item.r;
-            if (item.mark == Mark::line && r.x == strip.x && r.w == strip.x + strip.w &&
-                r.y == strip.y + 34.5f && r.h == r.y && item.size == 1 && item.color == scene.colors[edge])
+            if (item.mark == Mark::line && r.x == strip.x && r.w == strip.x + strip.w && r.y == strip.y + 34.5f &&
+                r.h == r.y && item.size == 1 && item.color == scene.colors[edge])
                 ++rules;
             // The navigator's full-height border occupies the first DIP of the stage.
             if (!strip.contains(r.x, r.y) || r.x < strip.x + 1) continue;
@@ -99,19 +99,23 @@ void checkInstrumentStrip() {
                 } else {
                     CHECK(item.size == 10.5f);
                     if (bold) groups.push_back(item.text);
-                    const Ink ink = flagged && item.text == metricName("VT") ? warnInk :
-                                    flagged && item.text == "SS" ? errorInk : muted;
+                    const Ink ink = flagged && item.text == metricName("VT") ? warnInk
+                                    : flagged && item.text == "SS"           ? errorInk
+                                                                             : muted;
                     CHECK(item.color == scene.colors[ink]);
                 }
             }
         }
         CHECK(rules == 1 && std::ranges::equal(groups, expected));
         CHECK(values == int(expected.size() - std::ranges::count(groups, "|")));
-        if (flagged) CHECK(dots.size() == 2 && dots[0] == scene.colors[warnInk] && dots[1] == scene.colors[errorInk]);
-        else CHECK(dots.empty());
+        if (flagged)
+            CHECK(dots.size() == 2 && dots[0] == scene.colors[warnInk] && dots[1] == scene.colors[errorInk]);
+        else
+            CHECK(dots.empty());
         CHECK(view.cursorAt(strip.x + 50, strip.y + 17) == Cursor::arrow);
     };
-    const std::initializer_list<Str> transfer{"V_{TH}", "µ_{sat}", "r_{sat}", "|", "SS", "I_{on}/I_{off}", "|", "ΔV_{TH}"};
+    const std::initializer_list<Str> transfer{"V_{TH}", "µ_{sat}",        "r_{sat}", "|",
+                                              "SS",     "I_{on}/I_{off}", "|",       "ΔV_{TH}"};
     check(transfer);
     check(transfer, true);
     view.dark = true;
@@ -132,12 +136,13 @@ void checkInstrumentStrip() {
     scene.instrumentStrip(w.results[view.selected], {0, 0, 500, 34});
     float end = 0;
     int numbers = 0;
-    for (const auto& i : scene.items) if (i.mark == Mark::text) {
-        CHECK(i.r.x >= end && i.r.x + i.r.w <= 500 && i.r.y >= 0 && i.r.y + i.r.h <= 34);
-        CHECK(scene.measure.advance(i.text, i.size, i.flags & 1) <= i.r.w + .01f);
-        end = i.r.x + i.r.w;
-        if (!i.metric.empty()) ++numbers;
-    }
+    for (const auto& i : scene.items)
+        if (i.mark == Mark::text) {
+            CHECK(i.r.x >= end && i.r.x + i.r.w <= 500 && i.r.y >= 0 && i.r.y + i.r.h <= 34);
+            CHECK(scene.measure.advance(i.text, i.size, i.flags & 1) <= i.r.w + .01f);
+            end = i.r.x + i.r.w;
+            if (!i.metric.empty()) ++numbers;
+        }
     CHECK(numbers == 6);
     view.invalidate();
     press(view, w, Act::ivView, 1);
@@ -228,108 +233,117 @@ void checkPlotGeometry() {
         {Plot::input, "TlmGateId", "", "", "|I_{D}| (µA)", "", "V_{GS} (V)"},
         {Plot::input, "TlmDrainId", "", "", "|I_{D}| (µA)", "", "V_{DS} (V)"},
     };
-    for (const auto& spec : cases) for (float width : {217.f, 254.f, 366.f, 640.f}) {
-        const bool log = spec.kind == Plot::log, secondary = *spec.rightUnit != '\0';
-        Result r;
-        r.analysis.curves.push_back({spec.curve, "Forward", log ? Vector<Point>{{0, 1e-14}, {4, 1e-10}, {8, 1e-6}}
-                                                              : Vector<Point>{{0, -1.5e-4}, {8, -1e-4}}});
-        if (*spec.other) r.analysis.curves.push_back({spec.other, "Forward", {{0, 1e-14}, {8, 1e-6}}});
-        if (*spec.metric) {
-            auto& m = r.analysis.metrics.emplace_back();
-            m.key = spec.metric;
-            m.branch = "Forward";
-            m.xMin = 4;
-            m.xMax = 8;
-            m.value = 0;
-            m.slope = 1;
-            m.intercept = 0;
-            m.r2 = .99999;
-            m.manual = true;
-        }
-        Studio view;
-        const R rect{37.25f, 60.75f, width, 262.5f};
-        const auto near = [](double a, double b) { return std::abs(a - b) < .02; };
-        // Interior Von coincides with the lower SS handle; also exercise both frame corners and no match.
-        for (double von : log ? Vector<double>{0, 4, 8, 2, missing} : Vector<double>{missing}) {
-            if (log) {
-                r.analysis.metrics.resize(2);
-                auto& m = r.analysis.metrics.back();
-                m.key = "Von";
+    for (const auto& spec : cases)
+        for (float width : {217.f, 254.f, 366.f, 640.f}) {
+            const bool log = spec.kind == Plot::log, secondary = *spec.rightUnit != '\0';
+            Result r;
+            r.analysis.curves.push_back({spec.curve, "Forward",
+                                         log ? Vector<Point>{{0, 1e-14}, {4, 1e-10}, {8, 1e-6}}
+                                             : Vector<Point>{{0, -1.5e-4}, {8, -1e-4}}});
+            if (*spec.other) r.analysis.curves.push_back({spec.other, "Forward", {{0, 1e-14}, {8, 1e-6}}});
+            if (*spec.metric) {
+                auto& m = r.analysis.metrics.emplace_back();
+                m.key = spec.metric;
                 m.branch = "Forward";
-                m.value = von;
+                m.xMin = 4;
+                m.xMax = 8;
+                m.value = 0;
+                m.slope = 1;
+                m.intercept = 0;
+                m.r2 = .99999;
+                m.manual = true;
             }
-            Studio::Impl scene(view);
-            scene.chart(r, rect, spec.kind, "Forward");
-            const auto clip = std::ranges::find(scene.items, Mark::clip, &Item::mark);
-            CHECK(clip != scene.items.end());
-            const auto frame = clip->r;
-            const float bottom = frame.y + frame.h, right = frame.x + frame.w;
-            CHECK(near(frame.x, rect.x + 68) && near(right, rect.x + rect.w - (secondary ? 64 : 10)));
-            CHECK(near(bottom, rect.y + rect.h - 40));
-            auto text = [&](Str value) -> const Item& {
-                const auto it = std::ranges::find(scene.items, value, &Item::text);
-                CHECK(it != scene.items.end());
-                return *it;
-            };
-            const auto& unit = text(spec.unit);
-            CHECK(unit.mark == Mark::verticalText && unit.flags == 0 && unit.r.x == rect.x && unit.r.w == 16);
-            CHECK(unit.r.y == frame.y && unit.r.h == frame.h && scene.measure.advance(unit.text, unit.size) <= unit.r.h);
-            if (spec.kind == Plot::threshold) {
-                const auto& legend = text("|I_{D}|^{1/2}");
-                CHECK(legend.mark == Mark::text && legend.r.y < frame.y);
-                CHECK(scene.measure.advance(legend.text, legend.size) <= legend.r.w);
-            }
-            if (secondary) {
-                const auto& unit2 = text(spec.rightUnit);
-                CHECK(unit2.mark == Mark::verticalText && unit2.flags == 2 && unit2.r.x == right + 48 && unit2.r.w == 16);
-                CHECK(unit2.r.y == frame.y && unit2.r.h == frame.h);
-            }
-            const auto& xUnit = text(spec.xUnit);
-            CHECK(xUnit.r.y == bottom + 22 && xUnit.r.h == 18 && xUnit.r.y + xUnit.r.h <= rect.y + rect.h);
-            size_t yTicks = 0, xTicks = 0;
-            for (const auto& item : scene.items) if (item.mark == Mark::text) {
-                if ((item.flags >> 2) == 2 && item.r.x < frame.x && item.r.y >= frame.y - 8) {
-                    ++yTicks;
-                    CHECK(item.r.x >= rect.x && item.r.x + item.r.w <= frame.x - 4 && separate(unit.r, item.r));
-                    CHECK(scene.measure.advance(item.text, item.size) <= item.r.w);
-                } else if (secondary && item.r.x == right + 3) {
-                    CHECK(item.r.w == 42 && separate(text(spec.rightUnit).r, item.r));
-                    CHECK(scene.measure.advance(item.text, item.size) <= item.r.w);
-                } else if ((item.flags >> 2) == 1 && item.r.y >= bottom && &item != &xUnit) {
-                    ++xTicks;
-                    CHECK(near(item.r.y + item.r.h / 2, bottom + 4 + 18 / 2));
-                    CHECK(item.r.x >= rect.x && item.r.x + item.r.w <= rect.x + rect.w && item.r.y + item.r.h <= xUnit.r.y);
-                    CHECK(scene.measure.advance(item.text, item.size) <= item.r.w);
+            Studio view;
+            const R rect{37.25f, 60.75f, width, 262.5f};
+            const auto near = [](double a, double b) { return std::abs(a - b) < .02; };
+            // Interior Von coincides with the lower SS handle; also exercise both frame corners and no match.
+            for (double von : log ? Vector<double>{0, 4, 8, 2, missing} : Vector<double>{missing}) {
+                if (log) {
+                    r.analysis.metrics.resize(2);
+                    auto& m = r.analysis.metrics.back();
+                    m.key = "Von";
+                    m.branch = "Forward";
+                    m.value = von;
                 }
+                Studio::Impl scene(view);
+                scene.chart(r, rect, spec.kind, "Forward");
+                const auto clip = std::ranges::find(scene.items, Mark::clip, &Item::mark);
+                CHECK(clip != scene.items.end());
+                const auto frame = clip->r;
+                const float bottom = frame.y + frame.h, right = frame.x + frame.w;
+                CHECK(near(frame.x, rect.x + 68) && near(right, rect.x + rect.w - (secondary ? 64 : 10)));
+                CHECK(near(bottom, rect.y + rect.h - 40));
+                auto text = [&](Str value) -> const Item& {
+                    const auto it = std::ranges::find(scene.items, value, &Item::text);
+                    CHECK(it != scene.items.end());
+                    return *it;
+                };
+                const auto& unit = text(spec.unit);
+                CHECK(unit.mark == Mark::verticalText && unit.flags == 0 && unit.r.x == rect.x && unit.r.w == 16);
+                CHECK(unit.r.y == frame.y && unit.r.h == frame.h &&
+                      scene.measure.advance(unit.text, unit.size) <= unit.r.h);
+                if (spec.kind == Plot::threshold) {
+                    const auto& legend = text("|I_{D}|^{1/2}");
+                    CHECK(legend.mark == Mark::text && legend.r.y < frame.y);
+                    CHECK(scene.measure.advance(legend.text, legend.size) <= legend.r.w);
+                }
+                if (secondary) {
+                    const auto& unit2 = text(spec.rightUnit);
+                    CHECK(unit2.mark == Mark::verticalText && unit2.flags == 2 && unit2.r.x == right + 48 &&
+                          unit2.r.w == 16);
+                    CHECK(unit2.r.y == frame.y && unit2.r.h == frame.h);
+                }
+                const auto& xUnit = text(spec.xUnit);
+                CHECK(xUnit.r.y == bottom + 22 && xUnit.r.h == 18 && xUnit.r.y + xUnit.r.h <= rect.y + rect.h);
+                size_t yTicks = 0, xTicks = 0;
+                for (const auto& item : scene.items)
+                    if (item.mark == Mark::text) {
+                        if ((item.flags >> 2) == 2 && item.r.x < frame.x && item.r.y >= frame.y - 8) {
+                            ++yTicks;
+                            CHECK(item.r.x >= rect.x && item.r.x + item.r.w <= frame.x - 4 &&
+                                  separate(unit.r, item.r));
+                            CHECK(scene.measure.advance(item.text, item.size) <= item.r.w);
+                        } else if (secondary && item.r.x == right + 3) {
+                            CHECK(item.r.w == 42 && separate(text(spec.rightUnit).r, item.r));
+                            CHECK(scene.measure.advance(item.text, item.size) <= item.r.w);
+                        } else if ((item.flags >> 2) == 1 && item.r.y >= bottom && &item != &xUnit) {
+                            ++xTicks;
+                            CHECK(near(item.r.y + item.r.h / 2, bottom + 4 + 18 / 2));
+                            CHECK(item.r.x >= rect.x && item.r.x + item.r.w <= rect.x + rect.w &&
+                                  item.r.y + item.r.h <= xUnit.r.y);
+                            CHECK(scene.measure.advance(item.text, item.size) <= item.r.w);
+                        }
+                    }
+                CHECK(yTicks >= 2 && xTicks >= 2);
+                const auto quality = std::ranges::find(scene.items, Mark::fitText, &Item::mark);
+                if (width == 217 && (log || spec.kind == Plot::linear || spec.kind == Plot::threshold))
+                    CHECK(quality != scene.items.end() && quality->r.y > rect.y + 24);
+                if (quality != scene.items.end() && quality->r.y > rect.y + 24) {
+                    const float qRight = quality->r.x + quality->r.w;
+                    CHECK(qRight <= rect.x + rect.w);
+                    CHECK(quality->r.y + quality->r.h < frame.y);
+                }
+                if (!log) continue;
+                CHECK(text("10⁻¹⁴").r.x == rect.x + 20 && text("10⁻⁶").r.x == rect.x + 20);
+                const auto ring = std::ranges::find(scene.items, Mark::highlight, &Item::mark);
+                if (!std::isfinite(von) || von == 2) {
+                    CHECK(ring == scene.items.end());
+                    continue;
+                }
+                const auto fit = std::ranges::find(scene.items, Mark::fit, &Item::mark);
+                const auto end = std::ranges::find(scene.items, Mark::endClip, &Item::mark);
+                CHECK(clip < fit && fit < end && end < ring && ring != scene.items.end());
+                const auto& fill = *std::prev(ring);
+                CHECK(fill.mark == Mark::fill && fill.color == 0xffffff && fill.size == 4 &&
+                      fill.r.x == ring->r.x && fill.r.y == ring->r.y && fill.r.w == 8 && fill.r.h == 8);
+                CHECK(ring->color == 0x1b2332 && ring->size == 4 && ring->r.w == 8 && ring->r.h == 8);
+                const float cx = ring->r.x + 4, cy = ring->r.y + 4;
+                CHECK(near(cx, von == 0   ? frame.x + 4.75f
+                               : von == 8 ? right - 4.75f
+                                          : scene.bands.front().screenX(4)));
+                CHECK(near(cy, von == 0 ? bottom - 4.75f : von == 8 ? frame.y + 4.75f : frame.y + frame.h / 2));
             }
-            CHECK(yTicks >= 2 && xTicks >= 2);
-            const auto quality = std::ranges::find(scene.items, Mark::fitText, &Item::mark);
-            if (width == 217 && (log || spec.kind == Plot::linear || spec.kind == Plot::threshold))
-                CHECK(quality != scene.items.end() && quality->r.y > rect.y + 24);
-            if (quality != scene.items.end() && quality->r.y > rect.y + 24) {
-                const float qRight = quality->r.x + quality->r.w;
-                CHECK(qRight <= rect.x + rect.w);
-                CHECK(quality->r.y + quality->r.h < frame.y);
-            }
-            if (!log) continue;
-            CHECK(text("10⁻¹⁴").r.x == rect.x + 20 && text("10⁻⁶").r.x == rect.x + 20);
-            const auto ring = std::ranges::find(scene.items, Mark::highlight, &Item::mark);
-            if (!std::isfinite(von) || von == 2) {
-                CHECK(ring == scene.items.end());
-                continue;
-            }
-            const auto fit = std::ranges::find(scene.items, Mark::fit, &Item::mark);
-            const auto end = std::ranges::find(scene.items, Mark::endClip, &Item::mark);
-            CHECK(clip < fit && fit < end && end < ring && ring != scene.items.end());
-            const auto& fill = *std::prev(ring);
-            CHECK(fill.mark == Mark::fill && fill.color == 0xffffff && fill.size == 4 &&
-                  fill.r.x == ring->r.x && fill.r.y == ring->r.y && fill.r.w == 8 && fill.r.h == 8);
-            CHECK(ring->color == 0x1b2332 && ring->size == 4 && ring->r.w == 8 && ring->r.h == 8);
-            const float cx = ring->r.x + 4, cy = ring->r.y + 4;
-            CHECK(near(cx, von == 0 ? frame.x + 4.75f : von == 8 ? right - 4.75f : scene.bands.front().screenX(4)));
-            CHECK(near(cy, von == 0 ? bottom - 4.75f : von == 8 ? frame.y + 4.75f : frame.y + frame.h / 2));
         }
-    }
 }
 } // namespace
 
@@ -343,7 +357,8 @@ static void checkStudioActions() {
         scene.build(w);
         CHECK(view.searchFocused() && view.caretVisible);
         CHECK(std::ranges::any_of(scene.items, [&](const Item& i) {
-            return i.mark == Mark::caret && i.live && i.color == scene.colors[accent] && i.r.w == 1.5f && i.r.x == x;
+            return i.mark == Mark::caret && i.live && i.color == scene.colors[accent] && i.r.w == 1.5f &&
+                   i.r.x == x;
         }));
     };
     const auto blurred = [&] {
@@ -409,7 +424,8 @@ static void checkStudioActions() {
         view.toggleCaret();
         view.key(w, 8, false);
         caret(filterX + scene.measure.advance("a05", 12));
-        CHECK(scene.query == "a05" && scene.tree.size() == 1 && w.results[scene.tree.front().row].device == "TFT A05");
+        CHECK(scene.query == "a05" && scene.tree.size() == 1 &&
+              w.results[scene.tree.front().row].device == "TFT A05");
         view.toggleCaret();
         view.key(w, key, true);
         caret(filterX + scene.measure.advance("a05", 12));
@@ -459,7 +475,8 @@ static void checkStudioActions() {
     CHECK(scene.overlay.size() == 3 && scene.plots.size() == 2);
     const auto peer = scene.compared.front();
     for (auto& c : w.results[peer].analysis.curves)
-        if (c.key == "sqrtId") for (auto& p : c.points) p.y *= 100;
+        if (c.key == "sqrtId")
+            for (auto& p : c.points) p.y *= 100;
     view.invalidate();
     scene.build(w);
     const auto legend = target(view, w, Act::legend, 1);
@@ -467,9 +484,8 @@ static void checkStudioActions() {
     scene.build(w);
     CHECK(scene.overlay[1] == &w.results[peer]);
     const auto frame = scene.plots.front().frame;
-    CHECK(std::ranges::any_of(scene.items, [](const auto& item) {
-        return item.mark == Mark::trace && item.color >> 24 == 0x30;
-    }));
+    CHECK(std::ranges::any_of(
+        scene.items, [](const auto& item) { return item.mark == Mark::trace && item.color >> 24 == 0x30; }));
     CHECK(!scene.traces.front().points.empty());
     for (auto p : scene.traces.front().points) CHECK(p.y >= frame.y && p.y <= frame.y + frame.h);
     press(view, w, Act::check, peer);
@@ -538,7 +554,8 @@ void checkPlotCases() {
         Band b{};
         b.lo = 0;
         b.hi = 6;
-        if (snap) for (int i = 1; i <= 5; ++i) b.samples.push_back(i);
+        if (snap)
+            for (int i = 1; i <= 5; ++i) b.samples.push_back(i);
         for (int delta = -8; delta <= 8; ++delta) {
             b.pan(2, 3, delta / 6.);
             const int left = std::clamp(2 + delta, snap ? 1 : 0, snap ? 4 : 5);
@@ -563,9 +580,8 @@ void checkPlotCases() {
     Studio::Impl scene(view);
     constexpr StudioRect rect{0, 0, 366, 260};
     auto hasText = [&](Str text) {
-        return std::any_of(scene.items.begin(), scene.items.end(), [&](const Item& item) {
-            return item.mark == Mark::text && item.text == text;
-        });
+        return std::any_of(scene.items.begin(), scene.items.end(),
+                           [&](const Item& item) { return item.mark == Mark::text && item.text == text; });
     };
     Geometry geometry;
     geometry.widthUm = 100;
@@ -604,7 +620,9 @@ void checkPlotCases() {
                 float end = width == 1024 ? title->r.x : title->r.x + title->r.w;
                 for (auto name : {"|I_{D}|", "g_{m}", "Fit"}) {
                     const auto entry = std::ranges::find(layout.items, name, &Item::text);
-                    CHECK(entry != layout.items.end() && std::abs(entry->r.y + entry->r.h / 2 - title->r.y - title->r.h / 2) < 24 && entry->r.x > end);
+                    CHECK(entry != layout.items.end() &&
+                          std::abs(entry->r.y + entry->r.h / 2 - title->r.y - title->r.h / 2) < 24 &&
+                          entry->r.x > end);
                     end = entry->r.x + entry->r.w;
                 }
                 const auto bound = std::ranges::find(layout.items, Mark::boundText, &Item::mark);
@@ -619,7 +637,8 @@ void checkPlotCases() {
                     left += item->r.w;
                 }
                 CHECK(std::ranges::any_of(layout.items, [&](const Item& item) {
-                    return item.mark == Mark::fill && item.r.x == forward->r.x - 3 && item.r.x + item.r.w == left + 3;
+                    return item.mark == Mark::fill && item.r.x == forward->r.x - 3 &&
+                           item.r.x + item.r.w == left + 3;
                 }));
                 layout.targets.clear();
                 layout.bands.clear();
@@ -638,13 +657,15 @@ void checkPlotCases() {
     CHECK(intercept && intercept->x == vt.screenX(vt.value) && intercept->y == vt.frame.y + vt.frame.h);
     scene.dragging = dot->flags;
     scene.dragMoved = true;
-    for (double yMin : {-1., 0., 1.}) for (double x : {vt.lo - 1, vt.lo, vt.value, vt.hi, vt.hi + 1, missing}) {
-        scene.bands.front().yLo = yMin;
-        scene.preview.value = x;
-        const auto live = scene.thresholdIntercept(dot->flags);
-        CHECK(live.has_value() == (yMin <= 0 && x >= vt.lo && x <= vt.hi));
-        if (live) CHECK(live->x == vt.screenX(x) && live->y >= vt.frame.y && live->y <= vt.frame.y + vt.frame.h);
-    }
+    for (double yMin : {-1., 0., 1.})
+        for (double x : {vt.lo - 1, vt.lo, vt.value, vt.hi, vt.hi + 1, missing}) {
+            scene.bands.front().yLo = yMin;
+            scene.preview.value = x;
+            const auto live = scene.thresholdIntercept(dot->flags);
+            CHECK(live.has_value() == (yMin <= 0 && x >= vt.lo && x <= vt.hi));
+            if (live)
+                CHECK(live->x == vt.screenX(x) && live->y >= vt.frame.y && live->y <= vt.frame.y + vt.frame.h);
+        }
     scene.dragging = -1;
     scene.dragMoved = false;
     scene.items.clear();
@@ -657,17 +678,17 @@ void checkPlotCases() {
         if (metric.branch == "Forward") metric.branch = "Backward";
     scene.items.clear();
     scene.chart(r, rect, Plot::log, "Backward");
-    const auto trace = std::find_if(scene.items.begin(), scene.items.end(), [](const auto& item) {
-        return item.mark == Mark::trace;
-    });
+    const auto trace = std::find_if(scene.items.begin(), scene.items.end(),
+                                    [](const auto& item) { return item.mark == Mark::trace; });
     CHECK(trace != scene.items.end() && trace->color == Studio::Impl::themeColors[0][accent]);
     const auto legend = std::find_if(scene.items.begin(), scene.items.end(), [](const auto& item) {
         return item.mark == Mark::text && item.text == "|I_{D}|";
     });
-    CHECK(legend != scene.items.end() && std::any_of(scene.items.begin(), scene.items.end(), [&](const auto& item) {
-        return item.mark == Mark::line && item.color == trace->color &&
-               std::abs(item.r.w - (legend->r.x - 3)) < .01f && item.r.y == legend->r.y + legend->r.h / 2;
-    }));
+    CHECK(legend != scene.items.end() &&
+          std::any_of(scene.items.begin(), scene.items.end(), [&](const auto& item) {
+              return item.mark == Mark::line && item.color == trace->color &&
+                     std::abs(item.r.w - (legend->r.x - 3)) < .01f && item.r.y == legend->r.y + legend->r.h / 2;
+          }));
 
     CHECK(branchName("VGS=-12.5 V (-VD)") == "V_{GS} = −12.5 V (−V_{D})");
     r.analysis = {};
@@ -683,12 +704,10 @@ void checkPlotCases() {
     scene.targets.clear();
     scene.chart(r, rect, Plot::output, scene.branches[scene.gate]);
     CHECK(scene.bands.back().yHi >= 7 && scene.bands.back().yLo <= 0);
-    CHECK(std::any_of(scene.targets.begin(), scene.targets.end(), [](const Target& target) {
-        return target.act == Act::gateStep && target.index == 72;
-    }));
-    CHECK(std::any_of(scene.items.begin(), scene.items.end(), [](const Item& i) {
-        return i.mark == Mark::clip && i.r.h > 100;
-    }));
+    CHECK(std::any_of(scene.targets.begin(), scene.targets.end(),
+                      [](const Target& target) { return target.act == Act::gateStep && target.index == 72; }));
+    CHECK(std::any_of(scene.items.begin(), scene.items.end(),
+                      [](const Item& i) { return i.mark == Mark::clip && i.r.h > 100; }));
 }
 
 void checkSweepIdentity(const fs::path& directory) {
@@ -705,65 +724,64 @@ void checkSweepIdentity(const fs::path& directory) {
     }
     auto path = pathText(directory / "paired.csv");
     Workspace w;
-    CHECK(writeBytes(path,csv,error) && w.load({&path,1},error) && w.results.size() == 2);
+    CHECK(writeBytes(path, csv, error) && w.load({&path, 1}, error) && w.results.size() == 2);
     auto& g = w.device(0)->geometry;
     g.lengthUm = 10;
     g.widthUm = 100;
     g.ci = 20;
     w.recompute();
     Studio view;
-    view.resize(1600,900);
-    press(view,w,ui::Act::branch,2);
-    auto& state = StudioTestAccess::layout(view,w);
+    view.resize(1600, 900);
+    press(view, w, ui::Act::branch, 2);
+    auto& state = StudioTestAccess::layout(view, w);
     view.key(w, 'B', false);
     CHECK(StudioTestAccess::layout(view, w).bands.front().branch == "Backward 2");
     view.key(w, 'A', false);
     CHECK(StudioTestAccess::layout(view, w).bands.front().branch == "Forward 2");
     const auto& r = w.results[0];
-    auto pair = ui::findMetric(r,"DeltaVT","Pair"), pair2 = ui::findMetric(r,"DeltaVT","Pair 2");
+    auto pair = ui::findMetric(r, "DeltaVT", "Pair"), pair2 = ui::findMetric(r, "DeltaVT", "Pair 2");
     CHECK(pair && pair2 && std::abs(pair->value - pair2->value) > .5);
-    auto expected = ui::fmt(pair2->value,3,true);
+    auto expected = ui::fmt(pair2->value, 3, true);
     int pairedCells = 0;
     bool context = false;
     for (const auto& item : state.items) {
         if (item.mark != ui::Mark::text) continue;
-        if (view.layout.drawer.contains(item.r.x,item.r.y) && item.text == expected) ++pairedCells;
-        if (item.text == expected && view.layout.stage.contains(item.r.x, item.r.y) && item.r.y < 112) context = true;
+        if (view.layout.drawer.contains(item.r.x, item.r.y) && item.text == expected) ++pairedCells;
+        if (item.text == expected && view.layout.stage.contains(item.r.x, item.r.y) && item.r.y < 112)
+            context = true;
     }
     CHECK(context && pairedCells == 3); // two records and one device-weighted footer
     for (size_t i = 0; i < 2; ++i) {
-        auto* vt = ui::findMetric(w.results[i],"VT","Forward");
-        CHECK(vt && w.review(i, {"vt", "Forward", vt->xMin, i ? vt->xMax : vt->xMin + .01,
-                                 i ? "B" : "A"}, error));
+        auto* vt = ui::findMetric(w.results[i], "VT", "Forward");
+        CHECK(vt && w.review(i, {"vt", "Forward", vt->xMin, i ? vt->xMax : vt->xMin + .01, i ? "B" : "A"}, error));
     }
     view.invalidate();
-    press(view,w,ui::Act::branch,0); // Next pair cycles back to the first.
+    press(view, w, ui::Act::branch, 0); // Next pair cycles back to the first.
     for (size_t i = 0; i < 2; ++i) {
-        auto row = target(view,w,ui::Act::row,i);
-        const auto& items = StudioTestAccess::layout(view,w).items;
-        CHECK(std::any_of(items.begin(),items.end(),[&](const auto& m) {
-            return row.contains(m.r.x,m.r.y) && m.text == "Manual";
-        }));
-        CHECK(std::ranges::any_of(items, [&](const auto& item) {
-            return row.contains(item.r.x, item.r.y) && item.text == "Warn";
-        }) || i == 1);
+        auto row = target(view, w, ui::Act::row, i);
+        const auto& items = StudioTestAccess::layout(view, w).items;
+        CHECK(std::any_of(items.begin(), items.end(),
+                          [&](const auto& m) { return row.contains(m.r.x, m.r.y) && m.text == "Manual"; }));
+        CHECK(std::ranges::any_of(
+                  items,
+                  [&](const auto& item) { return row.contains(item.r.x, item.r.y) && item.text == "Warn"; }) ||
+              i == 1);
     }
     view.key(w, 'B', false);
     for (size_t i = 0; i < 2; ++i) {
-        auto row = target(view,w,ui::Act::row,i);
-        CHECK(std::none_of(state.items.begin(),state.items.end(),[&](const auto& m) {
-            return row.contains(m.r.x,m.r.y) && m.text == "Manual";
-        }));
+        auto row = target(view, w, ui::Act::row, i);
+        CHECK(std::none_of(state.items.begin(), state.items.end(),
+                           [&](const auto& m) { return row.contains(m.r.x, m.r.y) && m.text == "Manual"; }));
     }
-    press(view,w,ui::Act::branch,state.branches.size());
-    StudioTestAccess::layout(view,w);
-    CHECK(std::any_of(state.items.begin(),state.items.end(),[&](const auto& m) {
-        return view.layout.drawer.contains(m.r.x,m.r.y) && m.text == "Backward status";
+    press(view, w, ui::Act::branch, state.branches.size());
+    StudioTestAccess::layout(view, w);
+    CHECK(std::any_of(state.items.begin(), state.items.end(), [&](const auto& m) {
+        return view.layout.drawer.contains(m.r.x, m.r.y) && m.text == "Backward status";
     }));
-    CHECK(w.hasReview(0,"mu_sat","Forward") && w.hasReview(1,"gm_max","Forward"));
-    w.reset(0,"VT","Forward");
-    CHECK(!w.hasReview(0,"vt","Forward") && w.hasReview(1,"VT","Forward"));
-    w.reset(1,"K","Forward");
+    CHECK(w.hasReview(0, "mu_sat", "Forward") && w.hasReview(1, "gm_max", "Forward"));
+    w.reset(0, "VT", "Forward");
+    CHECK(!w.hasReview(0, "vt", "Forward") && w.hasReview(1, "VT", "Forward"));
+    w.reset(1, "K", "Forward");
     CHECK(w.device(0)->overrides.empty());
 
     // Reopen reviews saved under the old return-leg names on a two-cycle sweep.

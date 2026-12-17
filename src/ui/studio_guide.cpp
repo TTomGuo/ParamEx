@@ -8,51 +8,43 @@ namespace {
 struct SpecRow {
     Str key, value, detail{};
 };
-constexpr SpecRow specs[][6]{
-    {{"Required", "V_{GS}, I_{D}"},
-     {"Optional", "I_{G} (leakage), V_{DS}"},
-     {"Mobility", "W, L, C_{ox}"},
-     {"Saturation", "Half-window slope shift ≤ 10%"},
-     {"Swing", "≥ 1 dec (R² ≥ 0.99)", "≥ 0.3 dec (R² ≥ 0.90, Warn)"},
-     {"Manual", "Drag handles to resize", "Double-click window to reset"}},
-    {{"Required", "V_{DS}, I_{D}"},
-     {"Gate steps", "V_{GS} column or fixed bias"},
-     {"Ohmic", "Lowest 30% of |V_{DS}|, ≤ 0.2 V"},
-     {"Saturation", "Top 30% of |V_{DS}| (≥ 3 voltages)"},
-     {"Polarities", "+V_{DS} and −V_{DS} fit separately"},
-     {"Manual", "Drag handles to resize", "Double-click window to reset"}},
-    {{"Required", "I_{D}, V_{DS}, W, L"},
-     {"Optional", "I_{S}, I_{G} (leakage)"},
-     {"Lengths", "≥ 3 distinct lengths", "Positive slope, R² ≥ 0.98"},
-     {"Length L", "Metadata or inline edit", "Folder / name (L50, 50um)"},
-     {"Mobility", "Adjacent gate steps", "Shared positive C_{ox}"},
-     {"Reset", "Clears active gate override only"}}
-};
+constexpr SpecRow specs[][6]{{{"Required", "V_{GS}, I_{D}"},
+                              {"Optional", "I_{G} (leakage), V_{DS}"},
+                              {"Mobility", "W, L, C_{ox}"},
+                              {"Saturation", "Half-window slope shift ≤ 10%"},
+                              {"Swing", "≥ 1 dec (R² ≥ 0.99)", "≥ 0.3 dec (R² ≥ 0.90, Warn)"},
+                              {"Manual", "Drag handles to resize", "Double-click window to reset"}},
+                             {{"Required", "V_{DS}, I_{D}"},
+                              {"Gate steps", "V_{GS} column or fixed bias"},
+                              {"Ohmic", "Lowest 30% of |V_{DS}|, ≤ 0.2 V"},
+                              {"Saturation", "Top 30% of |V_{DS}| (≥ 3 voltages)"},
+                              {"Polarities", "+V_{DS} and −V_{DS} fit separately"},
+                              {"Manual", "Drag handles to resize", "Double-click window to reset"}},
+                             {{"Required", "I_{D}, V_{DS}, W, L"},
+                              {"Optional", "I_{S}, I_{G} (leakage)"},
+                              {"Lengths", "≥ 3 distinct lengths", "Positive slope, R² ≥ 0.98"},
+                              {"Length L", "Metadata or inline edit", "Folder / name (L50, 50um)"},
+                              {"Mobility", "Adjacent gate steps", "Shared positive C_{ox}"},
+                              {"Reset", "Clears active gate override only"}}};
 struct Shortcut {
     Str key, alternate, action;
 };
-constexpr Shortcut navigation[]{
-    {"Ctrl+F", "Ctrl+K", "Filter FETs or TLM arrays"},
-    {"J", "K", "Next or previous device"},
-    {"1", "2", "FET or TLM workspace (when both are present; also Ctrl+1 / Ctrl+2)"},
-    {"[", "]", "Toggle navigator or inspector"},
-    {"F1", "?", "Toggle the guide. Use 1–4 or ← and → to change pages."},
-    {"Esc", {}, "Close the guide or cancel an edit"}
-};
-constexpr Shortcut analysis[]{
-    {"A", "B", "Forward or Backward sweep"},
-    {"F", "Z", "Focus a plot or restore the workspace"},
-    {"C", {}, "Toggle Compare"},
-    {"X", {}, "Exclude or include the selected device"},
-    {"T", {}, "Switch between light and dark themes"},
-    {"Double-click", {}, "Reset a fit window or the summary split"}
-};
-constexpr Shortcut files[]{
-    {"Ctrl+O", "Ctrl+Shift+O", "Open files or a folder"},
-    {"Ctrl+S", "Ctrl+Shift+S", "Save or Save As"},
-    {"Ctrl+C", {}, "Copy the Lot Summary as TSV"},
-    {"Ctrl+E", {}, "Export the complete bundle"}
-};
+constexpr Shortcut navigation[]{{"Ctrl+F", "Ctrl+K", "Filter FETs or TLM arrays"},
+                                {"J", "K", "Next or previous device"},
+                                {"1", "2", "FET or TLM workspace (when both are present; also Ctrl+1 / Ctrl+2)"},
+                                {"[", "]", "Toggle navigator or inspector"},
+                                {"F1", "?", "Toggle the guide. Use 1–4 or ← and → to change pages."},
+                                {"Esc", {}, "Close the guide or cancel an edit"}};
+constexpr Shortcut analysis[]{{"A", "B", "Forward or Backward sweep"},
+                              {"F", "Z", "Focus a plot or restore the workspace"},
+                              {"C", {}, "Toggle Compare"},
+                              {"X", {}, "Exclude or include the selected device"},
+                              {"T", {}, "Switch between light and dark themes"},
+                              {"Double-click", {}, "Reset a fit window or the summary split"}};
+constexpr Shortcut files[]{{"Ctrl+O", "Ctrl+Shift+O", "Open files or a folder"},
+                           {"Ctrl+S", "Ctrl+Shift+S", "Save or Save As"},
+                           {"Ctrl+C", {}, "Copy the Lot Summary as TSV"},
+                           {"Ctrl+E", {}, "Export the complete bundle"}};
 } // namespace
 
 void Studio::Impl::drawEquation(Painter& painter, const Item& item) {
@@ -110,10 +102,11 @@ void Studio::Impl::guide() {
     centerText({left, footer, 200, 48}, Text("ParamEx v").append(appVersion), {12, muted, true});
     constexpr const char* statuses[]{"Check for updates", "Checking…", "Up to date", "Check failed · Retry",
                                      "App folder read-only · Retry"};
-    const auto title = s.updateVersion.empty()
-        ? Text(statuses[static_cast<size_t>(s.updateState)]) : "Restart to v" + s.updateVersion;
-    const auto update = !s.updateVersion.empty() ? Act::restartUpdate
-                      : s.updateState == UpdateView::checking ? Act::none : Act::checkUpdate;
+    const auto title = s.updateVersion.empty() ? Text(statuses[static_cast<size_t>(s.updateState)])
+                                               : "Restart to v" + s.updateVersion;
+    const auto update = !s.updateVersion.empty()                ? Act::restartUpdate
+                        : s.updateState == UpdateView::checking ? Act::none
+                                                                : Act::checkUpdate;
     compactButton({right - 164, footer + 9, 164, 30}, middle(measure, title, 154, 11, true), update);
     if (!s.guideOpen) targets.resize(firstTarget);
 }
@@ -190,24 +183,27 @@ void Studio::Impl::guideBody(R body, size_t page, bool outgoing) {
         y += bandH;
     };
     if (page == 0) {
-        formula("Threshold & Mobility", "In the linear fit, use − for n-channel and + for p-channel devices.", 0, 2);
-        formula("Choi Reliability (%)", "I_{0} is |I_{D}| at V_{GS} = 0. V_{pk} is the gate bias at peak |I_{D}|.", 10);
-        formula("Subthreshold Swing & Hysteresis", "Hysteresis compares gate voltages at matched currents where the sweeps overlap.", 2, 2);
-        formula("Gate Capacitance", "Dielectric layers in series determine the gate capacitance per unit area.", 4);
+        formula("Threshold & Mobility", "In the linear fit, use − for n-channel and + for p-channel devices.", 0,
+                2);
+        formula("Choi Reliability (%)", "I_{0} is |I_{D}| at V_{GS} = 0. V_{pk} is the gate bias at peak |I_{D}|.",
+                10);
+        formula("Subthreshold Swing & Hysteresis",
+                "Hysteresis compares gate voltages at matched currents where the sweeps overlap.", 2, 2);
+        formula("Gate Capacitance", "Dielectric layers in series determine the gate capacitance per unit area.",
+                4);
     } else if (page == 1) {
         formula("Low-Field Ohmic Conductance", "The low-bias fit requires a positive slope.", 5);
-        formula("High-Field Saturation & Early Voltage", "A zero slope leaves the Early voltage V_{A} undefined.", 6);
+        formula("High-Field Saturation & Early Voltage", "A zero slope leaves the Early voltage V_{A} undefined.",
+                6);
     } else if (page == 2) {
         formula("Width-Normalized Length Fit", "Use µm for channel length L and Ω·cm for R_{tot}·W.", 7, 2);
         formula("Intrinsic Mobility", "Adjacent gate steps must share the same positive gate capacitance.", 9);
     } else {
         formula("Summary Statistics", "Average repeats per device. Dispersion requires at least two devices.", 11);
-        constexpr SpecRow rules[]{
-            {"Ratio CoV %", "µ_{lin}, µ_{sat}, µ_{0}, SS, K, I_{on}, R_{c}·W, R_{sh}"},
-            {"Log GSD", "I_{off}, I_{on}/I_{off}"},
-            {"Offset SD", "V_{TH}, V_{on}, ΔV_{TH}, r, Output"},
-            {"Supported Files", ".csv · .tsv · .txt · .dat · .xlsx · .paramex"}
-        };
+        constexpr SpecRow rules[]{{"Ratio CoV %", "µ_{lin}, µ_{sat}, µ_{0}, SS, K, I_{on}, R_{c}·W, R_{sh}"},
+                                  {"Log GSD", "I_{off}, I_{on}/I_{off}"},
+                                  {"Offset SD", "V_{TH}, V_{on}, ΔV_{TH}, r, Output"},
+                                  {"Supported Files", ".csv · .tsv · .txt · .dat · .xlsx · .paramex"}};
         y += 10;
         for (const auto& row : rules) {
             line(left, y, right, y, grid);
@@ -248,8 +244,13 @@ void Studio::Impl::savePrompt() {
 
     // Lay out from the right edge in reverse visual order.
     using enum StudioAction;
-    struct Button { Str label; float width; StudioAction action; };
-    constexpr Button buttons[]{{"Save", 76, confirmSave}, {"Discard", 82, confirmDiscard}, {"Cancel", 76, confirmCancel}};
+    struct Button {
+        Str label;
+        float width;
+        StudioAction action;
+    };
+    constexpr Button buttons[]{
+        {"Save", 76, confirmSave}, {"Discard", 82, confirmDiscard}, {"Cancel", 76, confirmCancel}};
     float right = r.x + w - pad;
     for (const auto& button : buttons) {
         const R cell{right - button.width, r.y + h - pad - buttonHeight, button.width, buttonHeight};
@@ -259,7 +260,8 @@ void Studio::Impl::savePrompt() {
             elevate(cell, Tokens::control);
             box(cell, over ? actionHover : actionFill, Tokens::control);
         } else
-            plate(cell, over ? (discard ? errorFill : raised) : surface, over && discard ? errorInk : edge, Tokens::control);
+            plate(cell, over ? (discard ? errorFill : raised) : surface, over && discard ? errorInk : edge,
+                  Tokens::control);
         centerText(cell, button.label, {Tokens::body, save ? actionInk : discard ? rose : primary, save, 1});
         hit(cell, Act::confirm, static_cast<size_t>(button.action));
         right = cell.x - gap;

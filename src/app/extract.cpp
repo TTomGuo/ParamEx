@@ -22,8 +22,10 @@ int extract(std::span<const Text> inputs, const Text& outputDir, Text& error) {
     if (!workspace.bundle(workspace.base, error)) return 1;
     std::printf("Published %zu measurement and group records to %s\n", workspace.results.size(),
                 workspace.base.c_str());
-    if (workspace.results.empty()) std::fputs("No measurements in this session.\n", stderr);
-    else if (failed) std::fputs("See Results.csv and Diagnostics.csv for failed inputs or fits.\n", stderr);
+    if (workspace.results.empty())
+        std::fputs("No measurements in this session.\n", stderr);
+    else if (failed)
+        std::fputs("See Results.csv and Diagnostics.csv for failed inputs or fits.\n", stderr);
     return failed ? 2 : 0;
 }
 } // namespace px

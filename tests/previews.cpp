@@ -172,7 +172,8 @@ void render_previews(const std::filesystem::path& dir) {
     view.invalidate();
     view.resize(1024, 680);
     StudioTestAccess::layout(view, w);
-    CHECK(std::ranges::any_of(items, [](const auto& i) { return i.text.starts_with("Overall (n = ") && i.r.y >= 646; }));
+    CHECK(std::ranges::any_of(items,
+                              [](const auto& i) { return i.text.starts_with("Overall (n = ") && i.r.y >= 646; }));
     render("compact-drag-over", 1024, 680, 96);
     view.dragHover = false;
     CHECK(w.dirty()); // The preview fixture has reviewed fit windows that have not been saved.
@@ -260,7 +261,8 @@ void render_previews(const std::filesystem::path& dir) {
     view.dark = false;
     view.invalidate();
     for (auto [status, name] : {std::pair{UpdateView::checking, "update-checking"},
-         {UpdateView::current, "update-current"}, {UpdateView::notWritable, "update-read-only"}}) {
+                                {UpdateView::current, "update-current"},
+                                {UpdateView::notWritable, "update-read-only"}}) {
         view.updateState = status;
         pair(name);
     }
@@ -275,12 +277,14 @@ void render_previews(const std::filesystem::path& dir) {
     press(view, w, source);
     Text error;
     auto& geometry = w.device(view.selected)->geometry;
-    for (auto [field, value] : {std::pair{ui::Field::layerLabel, "SiO2"}, {ui::Field::epsilon, "3.9"}, {ui::Field::thickness, "100"}}) {
+    for (auto [field, value] :
+         {std::pair{ui::Field::layerLabel, "SiO2"}, {ui::Field::epsilon, "3.9"}, {ui::Field::thickness, "100"}}) {
         CHECK(press(view, w, edit, size_t(field)) == StudioAction::edit);
         CHECK(view.commit(w, value, error));
     }
     press(view, w, addLayer);
-    for (auto [field, value] : {std::pair{ui::Field::layerLabel, "HfO2"}, {ui::Field::epsilon, "20"}, {ui::Field::thickness, "20"}}) {
+    for (auto [field, value] :
+         {std::pair{ui::Field::layerLabel, "HfO2"}, {ui::Field::epsilon, "20"}, {ui::Field::thickness, "20"}}) {
         CHECK(press(view, w, edit, size_t(field), 1) == StudioAction::edit);
         CHECK(view.commit(w, value, error));
     }

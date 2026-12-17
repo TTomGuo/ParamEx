@@ -10,7 +10,9 @@ bool sameGroup(const Result& a, const Result& b) {
     return a.cohort == b.cohort && a.substrate == b.substrate;
 }
 RemovalScope scopeFor(Act act) {
-    return act == Act::group ? RemovalScope::group : act == Act::device ? RemovalScope::device : RemovalScope::source;
+    return act == Act::group    ? RemovalScope::group
+           : act == Act::device ? RemovalScope::device
+                                : RemovalScope::source;
 }
 bool failed(const Result& r) {
     return r.analysis.metrics.empty() && !r.analysis.diagnostics.empty();
@@ -29,15 +31,14 @@ Text diagnostic(const Result& r, Str branch) {
     }
     if (!r.analysis.diagnostics.empty()) return describe(r.analysis.diagnostics.front());
     for (const auto& m : r.analysis.metrics)
-        if ((branch.empty() || m.branch == branch) && !m.reason.empty() && (m.status == "Warn" || m.status == "Err"))
+        if ((branch.empty() || m.branch == branch) && !m.reason.empty() &&
+            (m.status == "Warn" || m.status == "Err"))
             return describe(m.reason);
     return {};
 }
 size_t fitLine(DirectWriteMeasurer& measure, Str text, float width, float size) {
     text = text.substr(0, text.find_first_of("\r\n"));
-    auto fits = [&](size_t end) {
-        return measure.layout(text.substr(0, end), size, false).advance <= width;
-    };
+    auto fits = [&](size_t end) { return measure.layout(text.substr(0, end), size, false).advance <= width; };
     size_t lo = 0, hi = text.size();
     if (fits(hi)) return hi;
     while (lo < hi) {
@@ -55,8 +56,7 @@ Geometry geometryAt(const Workspace& w, size_t row) {
     if (row < w.results.size() && w.results[row].fitGeometry) return *w.results[row].fitGeometry;
     auto* c = w.cohort(row);
     if (!c) return {};
-    if (auto* d = w.device(row))
-        return inheritGeometry(c->geometry, d->geometry);
+    if (auto* d = w.device(row)) return inheritGeometry(c->geometry, d->geometry);
     Geometry g = c->geometry;
     bool first = true;
     for (size_t k = 0; k < w.results.size(); ++k) {
@@ -99,12 +99,9 @@ struct Parameter {
     Field id;
     double Geometry::* member;
 };
-constexpr Parameter parameters[] = {{Field::width, &Geometry::widthUm},
-                                    {Field::length, &Geometry::lengthUm},
-                                    {Field::ci, &Geometry::ci},
-                                    {Field::epsilon, nullptr},
-                                    {Field::thickness, nullptr},
-                                    {Field::gateValue, nullptr},
+constexpr Parameter parameters[] = {{Field::width, &Geometry::widthUm}, {Field::length, &Geometry::lengthUm},
+                                    {Field::ci, &Geometry::ci},         {Field::epsilon, nullptr},
+                                    {Field::thickness, nullptr},        {Field::gateValue, nullptr},
                                     {Field::fallback, nullptr}};
 const Parameter& parameter(Field f) {
     for (const auto& p : parameters)
@@ -133,8 +130,10 @@ Text ui::middle(DirectWriteMeasurer& measure, Str name, float width, float size,
     size_t low = 0, high = name.size() - 1;
     while (low < high) {
         const auto keep = low + (high - low + 1) / 2;
-        if (fits(shorten(keep))) low = keep;
-        else high = keep - 1;
+        if (fits(shorten(keep)))
+            low = keep;
+        else
+            high = keep - 1;
     }
     return shorten(low);
 }
@@ -204,7 +203,8 @@ void Studio::Impl::lists(Workspace& w) {
         for (size_t k = first; k < end; ++k) {
             const auto& a = rows[k];
             if (k == main || a.family == "TLM") continue;
-            if (rows[main].family == "Transfer" && a.family == "Output" && !failed(a) && tree[parent].output == Str::npos)
+            if (rows[main].family == "Transfer" && a.family == "Output" && !failed(a) &&
+                tree[parent].output == Str::npos)
                 tree[parent].output = k;
             else
                 tree.push_back({Act::member, k});
@@ -214,7 +214,9 @@ void Studio::Impl::lists(Workspace& w) {
         const auto needle = asciiLower(query);
         std::erase_if(tree, [&](const TreeRow& entry) {
             const auto& r = rows[entry.row];
-            if (!needle.empty() && asciiLower(r.device + " " + r.substrate + " " + r.source).find(needle) == Str::npos) return true;
+            if (!needle.empty() &&
+                asciiLower(r.device + " " + r.substrate + " " + r.source).find(needle) == Str::npos)
+                return true;
             if (!filter) return false;
             const auto manual = [&] { return std::ranges::any_of(r.analysis.metrics, &Metric::manual); };
             if (filter == 2) return !manual();
@@ -233,10 +235,10 @@ void Studio::Impl::lists(Workspace& w) {
     if (s.selected >= rows.size()) return;
     auto& r = rows[s.selected];
     overlay.push_back(&r);
-    std::erase_if(compared, [&](size_t i) {
-        return i == s.selected || i >= rows.size() || !canCompare(r, rows[i]);
-    });
-    if (comparing) for (size_t i : compared) overlay.push_back(&rows[i]);
+    std::erase_if(compared,
+                  [&](size_t i) { return i == s.selected || i >= rows.size() || !canCompare(r, rows[i]); });
+    if (comparing)
+        for (size_t i : compared) overlay.push_back(&rows[i]);
     if (r.family == "TLM") {
         for (const auto& step : r.analysis.tlmGates) branches.push_back(step.branch);
     } else {
@@ -274,7 +276,8 @@ void Studio::Impl::rail(Workspace& w) {
             const float tabW = (ww - 6) / 2;
             beginSegments(workspacePill, x + 3);
             segment({x + 3, top + 3, tabW, 28}, "FET · " + std::to_string(fets.size()), Act::workspace, 0, !s.tlm);
-            segment({x + 3 + tabW, top + 3, tabW, 28}, "TLM · " + std::to_string(tlmGroups.size()), Act::workspace, 1, s.tlm);
+            segment({x + 3 + tabW, top + 3, tabW, 28}, "TLM · " + std::to_string(tlmGroups.size()), Act::workspace,
+                    1, s.tlm);
             top += Tokens::headerH + gap;
         }
         const R search{x, top, ww, Tokens::controlH};
@@ -291,7 +294,8 @@ void Studio::Impl::rail(Workspace& w) {
             if (query.empty()) input = insetRect(input, {4, 0, 0, 0});
         }
         const Str placeholder = s.tlm ? "Filter TLM…" : "Filter FETs…";
-        centerText(input, query.empty() ? placeholder : Str(text), {Tokens::body, query.empty() ? muted : primary});
+        centerText(input, query.empty() ? placeholder : Str(text),
+                   {Tokens::body, query.empty() ? muted : primary});
         hit(search, Act::search);
         if (!query.empty()) {
             const R clear{x + ww - 24, top + 4, 20, 20};
@@ -340,9 +344,14 @@ void Studio::Impl::rail(Workspace& w) {
         if (!s.message.empty() || !problem.empty()) {
             const bool error = !problem.empty() && status(data, br) == State::error;
             if (!problem.empty() && !s.message.empty()) problem.append("\n").append(s.message);
-            notice({x, top + rowH, ww, bottom - top - rowH},
-                   problem.empty() ? Str(s.message) : Str(problem), problem.empty() ? infoFill : error ? errorFill : warnFill,
-                   problem.empty() ? infoInk : error ? rose : warnInk, &railNotice);
+            notice({x, top + rowH, ww, bottom - top - rowH}, problem.empty() ? Str(s.message) : Str(problem),
+                   problem.empty() ? infoFill
+                   : error         ? errorFill
+                                   : warnFill,
+                   problem.empty() ? infoInk
+                   : error         ? rose
+                                   : warnInk,
+                   &railNotice);
             bottom = railNotice.box.y - Tokens::gap;
         }
     }
@@ -374,14 +383,15 @@ void Studio::Impl::rail(Workspace& w) {
             items[card].r = {x, animate(selectionPill, y, 180), ww, item.h};
         } else if (active) {
             box(item, selectedFill, Tokens::pill);
-        } else hoverBox(item, entry.act, entry.row);
+        } else
+            hoverBox(item, entry.act, entry.row);
         hit(item, entry.act, entry.row);
         if (compact) {
             centerText(item, std::to_string(railScroll + j + 1), {12, active ? shade : muted, active, 1});
             continue;
         }
-        const bool companion = entry.output != Str::npos &&
-            (s.selected == entry.output || (comparing && s.outputView));
+        const bool companion =
+            entry.output != Str::npos && (s.selected == entry.output || (comparing && s.outputView));
         const auto& row = companion ? w.results[s.selected] : data;
         auto state = status(row);
         const bool manual = std::ranges::any_of(row.analysis.metrics, &Metric::manual);
@@ -392,7 +402,8 @@ void Studio::Impl::rail(Workspace& w) {
         if (comparing && s.selected < w.results.size() && canCompare(w.results[s.selected], row)) {
             const auto it = std::ranges::find(overlay, &row);
             const R check{actionX - 8, y + 27, 16, 16};
-            if (it == overlay.end()) border(check, edge, 4);
+            if (it == overlay.end())
+                border(check, edge, 4);
             else {
                 box(check, seriesInk[it - overlay.begin()], 4);
                 line(check.x + 4, check.y + 8, check.x + 7, check.y + 11, checkInk, 1.5f);
@@ -416,10 +427,13 @@ void Studio::Impl::rail(Workspace& w) {
             hit(chevron, Act::fold, entry.row);
             if (state == State::ok && std::any_of(w.results.begin(), w.results.end(), [&](const Result& member) {
                     return sameGroup(member, data) && failed(member);
-                })) state = State::warn;
+                }))
+                state = State::warn;
         }
-        const Ink dot = data.excluded ? gray : state == State::error ? errorInk :
-                        state == State::ok ? (manual ? accent : okInk) : warnInk;
+        const Ink dot = data.excluded           ? gray
+                        : state == State::error ? errorInk
+                        : state == State::ok    ? (manual ? accent : okInk)
+                                                : warnInk;
         add(Mark::dot, {x + 12, centered(0)}, colors[dot], 3.5f);
         // Keep Out at the right edge above the check or remove action. Badges grow left.
         float right = x + ww - 8;
@@ -437,23 +451,30 @@ void Studio::Impl::rail(Workspace& w) {
         name = middle(measure, name, nameW, Tokens::body, active);
         centerText({nameX, item.y + 5, nameW, 18}, name, {Tokens::body, data.excluded ? muted : primary, active});
         const bool tr = row.family == "Transfer";
-        const Str br = (companion || entry.row == s.selected) && !branches.empty() ? branches[tr ? branchIndex : gate] : Str{};
+        const Str br = (companion || entry.row == s.selected) && !branches.empty()
+                           ? branches[tr ? branchIndex : gate]
+                           : Str{};
         auto value = [&](Str key, double scale = 1.) {
             auto* m = findMetric(row, key, br);
             return fmt(m ? m->value * scale : missing, 3);
         };
         Text summary;
-        if (row.excluded) summary = "Excluded";
-        else if (row.analysis.curves.empty()) summary = "No valid data";
+        if (row.excluded)
+            summary = "Excluded";
+        else if (row.analysis.curves.empty())
+            summary = "No valid data";
         else if (group) {
             size_t lengths = 0;
             for (const auto& c : curvesFor(row, "RtotW"))
                 if (br.empty() || c.branch == br) lengths = std::max(lengths, c.points.size());
             summary = "R_{c}·W " + value("RcW") + " Ω·cm · " + std::to_string(lengths) + " lengths";
-        } else if (row.family == "TLM") summary = "L " + fmt(row.lengthUm) + " µm";
-        else if (tr) summary = "µ " + value(findMetric(row, "mu_lin", br) ? "mu_lin" : "mu_sat") +
-                               " · V_{TH} " + value("VT") + " V";
-        else summary = "g_{ds} " + value("gds", 1e6) + " µS · V_{A} " + value("VA") + " V";
+        } else if (row.family == "TLM")
+            summary = "L " + fmt(row.lengthUm) + " µm";
+        else if (tr)
+            summary = "µ " + value(findMetric(row, "mu_lin", br) ? "mu_lin" : "mu_sat") + " · V_{TH} " +
+                      value("VT") + " V";
+        else
+            summary = "g_{ds} " + value("gds", 1e6) + " µS · V_{A} " + value("VA") + " V";
         const float space = actionX - 16 - nameX;
         centerText({nameX, y + 23, space, 16}, middle(measure, summary, space, 11.f, false), {11.f, muted});
     }
@@ -481,8 +502,7 @@ R Studio::Impl::notice(R area, Str text, Ink fill, Ink ink, NoticeScroll* scroll
     const int offset = scroll ? std::clamp(scroll->offset, 0, max) : 0;
     if (scroll) *scroll = {rect, offset, max};
     for (int i = 0; i < shown; ++i)
-        centerText({area.x + 9, rect.y + 7 + i * step, lineWidth, step}, lines[offset + i],
-                   {Tokens::small, ink});
+        centerText({area.x + 9, rect.y + 7 + i * step, lineWidth, step}, lines[offset + i], {Tokens::small, ink});
     if (scroll && max) {
         const float unit = (h - 12) / float(lines.size());
         box({area.x + area.w - 7, rect.y + 6 + offset * unit, 3, shown * unit}, ink, 1.5f);
@@ -498,8 +518,8 @@ Studio::Impl::R Studio::Impl::inspectorInput(Target target, Str unit, bool enabl
     if (!unit.empty()) {
         const auto digits = measure.layout("0", 12, true);
         const float baseline = centeredLine(cell, digits).y + digits.baseline;
-        baselineText({cell.x + cell.w - target.suffix, cell.y, target.suffix - 9, cell.h},
-                     baseline, unit, {11, muted, false, 2});
+        baselineText({cell.x + cell.w - target.suffix, cell.y, target.suffix - 9, cell.h}, baseline, unit,
+                     {11, muted, false, 2});
     }
     return target.editorRect();
 }
@@ -521,28 +541,33 @@ void Studio::Impl::inspector(Workspace& w) {
         hit(apply, Act::apply);
     }
     const double voltage = gate < branches.size() ? gateVoltage(branches[gate]) : missing;
-    const bool rawLength = s.tlm && available && w.results[s.selected].family == "TLM" && !w.results[s.selected].source.empty();
+    const bool rawLength =
+        s.tlm && available && w.results[s.selected].family == "TLM" && !w.results[s.selected].source.empty();
     auto fieldBox = [&](float xx, float wwCell, Field id, Str name, Str unit, size_t layer = 0) {
         constexpr float h = Tokens::controlH;
         R cell{xx, y, wwCell, h};
-        const double v = rawLength && id == Field::length ? w.results[s.selected].lengthUm
-                                                         : fieldValue(g, parameter(id), voltage, w.fallbackVds, layer);
+        const double v = rawLength && id == Field::length
+                             ? w.results[s.selected].lengthUm
+                             : fieldValue(g, parameter(id), voltage, w.fallbackVds, layer);
         const bool ohmic = id == Field::gateValue && gate < branches.size() && branches[gate] == "Ohmic";
         const Text value = ohmic ? Text("Ohmic") : fmt(v, 4);
         const bool layerCell = id == Field::epsilon || id == Field::thickness;
         const float pad = layerCell ? measure.advance(name, 11) + 9 : 10;
-        const R numberBox = inspectorInput({cell, Act::edit, size_t(id), layer, pad},
-                                           !ohmic && std::isfinite(v) ? unit : Str{},
-                                           available && (id != Field::gateValue || std::isfinite(voltage)));
-        centerText(layerCell ? R{xx + 4, y, pad - 6, h} : R{x, y, labelWidth, h}, name, {layerCell ? 11.f : 12.f, muted});
+        const R numberBox =
+            inspectorInput({cell, Act::edit, size_t(id), layer, pad}, !ohmic && std::isfinite(v) ? unit : Str{},
+                           available && (id != Field::gateValue || std::isfinite(voltage)));
+        centerText(layerCell ? R{xx + 4, y, pad - 6, h} : R{x, y, labelWidth, h}, name,
+                   {layerCell ? 11.f : 12.f, muted});
         centerText(numberBox, middle(measure, value, numberBox.w, 12, true), {12, primary, true});
     };
     auto row = [&](Field id, Str name, Str unit) {
         fieldBox(valueX, valueW, id, name, unit);
         y += rowStep;
     };
-    if (s.tlm && !rawLength) row(Field::gateValue, "Gate V_{GS}", "V");
-    else if (s.tlm) row(Field::length, "Length L", "µm");
+    if (s.tlm && !rawLength)
+        row(Field::gateValue, "Gate V_{GS}", "V");
+    else if (s.tlm)
+        row(Field::length, "Length L", "µm");
     row(Field::width, "Width W", "µm");
     if (!s.tlm) row(Field::length, "Length L", "µm");
     row(Field::ci, "Gate C_{ox}", "nF/cm²");
@@ -553,7 +578,8 @@ void Studio::Impl::inspector(Workspace& w) {
         const bool over = stack.contains(pointerX, pointerY);
         box(stack, over ? selectedFill : raised, Tokens::control);
         add(Mark::stroke, stack, colors[over ? accent : edge], Tokens::control, 1);
-        centerText({valueX + 10, y, valueW - 36, stack.h}, open ? "Hide calculator" : "C_{ox} calculator", {12, shade, true});
+        centerText({valueX + 10, y, valueW - 36, stack.h}, open ? "Hide calculator" : "C_{ox} calculator",
+                   {12, shade, true});
         centerText({valueX + valueW - 26, y, 24, stack.h}, open ? "−" : "+", {13, shade, false, 1});
         if (!fets.empty()) hit(stack, Act::source);
         y += rowStep;
@@ -569,10 +595,12 @@ void Studio::Impl::inspector(Workspace& w) {
         const float numericX = x + labelW + gap;
         for (size_t i = 0; i < rows; ++i) {
             if (i) y += gap;
-            const Text name = i < g.layers.size() && !g.layers[i].label.empty() ? g.layers[i].label : "L" + std::to_string(i + 1);
+            const Text name = i < g.layers.size() && !g.layers[i].label.empty() ? g.layers[i].label
+                                                                                : "L" + std::to_string(i + 1);
             const R labelCell{x, y, labelW, Tokens::controlH};
             inspectorInput({labelCell, Act::edit, size_t(Field::layerLabel), i}, {}, d != nullptr);
-            centerText(labelCell, middle(measure, name, labelW - 6, Tokens::small, true), {Tokens::small, muted, true, 1});
+            centerText(labelCell, middle(measure, name, labelW - 6, Tokens::small, true),
+                       {Tokens::small, muted, true, 1});
             fieldBox(numericX, cell, Field::epsilon, "ε_{r}", "", i);
             fieldBox(numericX + cell + gap, cell, Field::thickness, "t_{ox}", "nm", i);
             if (rows > 1 && d && !s.readOnly) {
@@ -585,8 +613,10 @@ void Studio::Impl::inspector(Workspace& w) {
             y += Tokens::controlH;
         }
         if (d && !s.readOnly) {
-            if (rows < maxLayers) compactButton({x, y + addGap, ww, addButtonH}, "+ Add layer", Act::addLayer);
-            else centerText({x + 4, y + addGap, ww - 8, addButtonH}, "Max 4 layers", {Tokens::small, muted});
+            if (rows < maxLayers)
+                compactButton({x, y + addGap, ww, addButtonH}, "+ Add layer", Act::addLayer);
+            else
+                centerText({x + 4, y + addGap, ww - 8, addButtonH}, "Max 4 layers", {Tokens::small, muted});
         }
         y += addGap + addButtonH + 1 + rowGap;
         if (reveal < 1) {
@@ -599,8 +629,9 @@ void Studio::Impl::inspector(Workspace& w) {
         }
     }
     const bool transfer = d && available && w.results[s.selected].family == "Transfer";
-    if (s.tlm || (transfer && !w.results[s.selected].analysis.curves.empty() &&
-                  (w.results[s.selected].condition.empty() || w.results[s.selected].condition.starts_with("Fallback"))))
+    if (s.tlm ||
+        (transfer && !w.results[s.selected].analysis.curves.empty() &&
+         (w.results[s.selected].condition.empty() || w.results[s.selected].condition.starts_with("Fallback"))))
         row(Field::fallback, "Fallback V_{DS}", "V");
     if (available && !s.readOnly) {
         R apply{x + ww - 64, y - rowGap, 64, 24};
@@ -632,8 +663,8 @@ void Studio::Impl::inspectorFits(Workspace& w, float y, bool transfer) {
         const float tabW = valueW / std::size(regimeOptions);
         for (size_t i = 0; i < std::size(regimeOptions); ++i) {
             const auto& option = regimeOptions[i];
-            segment({valueX + i * tabW, y, tabW, Tokens::controlH}, option.title, s.readOnly ? Act::none : Act::regime,
-                    i, current == option.value, 2);
+            segment({valueX + i * tabW, y, tabW, Tokens::controlH}, option.title,
+                    s.readOnly ? Act::none : Act::regime, i, current == option.value, 2);
         }
         y += rowStep;
     }
@@ -651,8 +682,9 @@ void Studio::Impl::inspectorFits(Workspace& w, float y, bool transfer) {
             const auto value = boundValue(side ? b.right : b.left);
             const float advance = measure.advance(value, Tokens::body, true);
             const float size = advance > numberBox.w ? Tokens::body * (numberBox.w - 1) / advance : Tokens::body;
-            add(Mark::boundText, centeredLine(numberBox, measure.layout(value, size, true)),
-                colors[primary], size, int(index)).inspectorBound = true;
+            add(Mark::boundText, centeredLine(numberBox, measure.layout(value, size, true)), colors[primary], size,
+                int(index))
+                .inspectorBound = true;
         }
         y += rowStep;
     }
@@ -660,7 +692,8 @@ void Studio::Impl::inspectorFits(Workspace& w, float y, bool transfer) {
         const R exclude{x, r.y + r.h - 8 - Tokens::controlH, ww, Tokens::controlH};
         line(r.x, exclude.y - 8, width, exclude.y - 8, edge);
         plate(exclude, raised, edge, 6);
-        centerText(exclude, w.results[s.selected].excluded ? "Include Device" : "Exclude Device", {12, errorInk, true, 1});
+        centerText(exclude, w.results[s.selected].excluded ? "Include Device" : "Exclude Device",
+                   {12, errorInk, true, 1});
         if (!s.readOnly) hit(exclude, Act::exclude);
     }
 }
@@ -695,8 +728,10 @@ StudioAction Studio::Impl::dataAction(Workspace& w, const Target& t) {
         const bool inherited = g.layers.empty() && !shared.empty();
         if (t.act == Act::addLayer) {
             // Keep untouched inherited rows inherited: a blank placeholder is not a device override.
-            if (inherited) inheritedRows = std::max(shared.size(), inheritedRows) + 1;
-            else g.layers.resize(layerRows(g, 0) + 1);
+            if (inherited)
+                inheritedRows = std::max(shared.size(), inheritedRows) + 1;
+            else
+                g.layers.resize(layerRows(g, 0) + 1);
         } else if (inherited && t.index >= shared.size()) {
             --inheritedRows;
         } else {
@@ -726,8 +761,9 @@ StudioAction Studio::Impl::dataAction(Workspace& w, const Target& t) {
             return StudioAction::edit;
         }
         const double voltage = gate < branches.size() ? gateVoltage(branches[gate]) : missing;
-        const double v = s.tlm && id == Field::length ? w.results[s.selected].lengthUm
-                           : fieldValue(g, parameter(id), voltage, w.fallbackVds, editLayer);
+        const double v = s.tlm && id == Field::length
+                             ? w.results[s.selected].lengthUm
+                             : fieldValue(g, parameter(id), voltage, w.fallbackVds, editLayer);
         setField(id, t.editorRect(), std::isfinite(v) ? number(v) : Text{});
         return StudioAction::edit;
     } else if (t.act == Act::applyLotCi) {
@@ -736,7 +772,8 @@ StudioAction Studio::Impl::dataAction(Workspace& w, const Target& t) {
             s.message = "Applied capacitance to all devices.";
         }
     } else if (t.act == Act::apply) {
-        if (w.setLotWL(s.selected, geometryAt(w, s.selected), s.message)) s.message = "Applied W/L to all devices.";
+        if (w.setLotWL(s.selected, geometryAt(w, s.selected), s.message))
+            s.message = "Applied W/L to all devices.";
     }
     touch();
     return StudioAction::none;
@@ -751,17 +788,23 @@ std::optional<ContextTarget> Studio::contextAt(Workspace& w, float x, float y) {
         if (it != impl->tree.end()) entry = *it;
     } else {
         const auto& targets = impl->targets;
-        auto t = std::find_if(targets.rbegin(), targets.rend(), [&](const Target& hit) { return hit.r.contains(x, y); });
+        auto t = std::find_if(targets.rbegin(), targets.rend(),
+                              [&](const Target& hit) { return hit.r.contains(x, y); });
         if (t == targets.rend()) return {};
-        if (t->act == Act::remove) entry = impl->tree[t->index];
-        else if (t->act == Act::group || t->act == Act::fold) entry = {Act::group, t->index};
-        else if (t->act == Act::device || t->act == Act::member || t->act == Act::row) entry = {t->act, t->index};
-        else return {};
+        if (t->act == Act::remove)
+            entry = impl->tree[t->index];
+        else if (t->act == Act::group || t->act == Act::fold)
+            entry = {Act::group, t->index};
+        else if (t->act == Act::device || t->act == Act::member || t->act == Act::row)
+            entry = {t->act, t->index};
+        else
+            return {};
         if (entry.row < w.results.size()) impl->selectTarget(w, entry.act, entry.row, t->series);
     }
     if (entry.row >= w.results.size()) return {};
     const auto& r = w.results[entry.row];
-    if (entry.act == Act::group || r.source.empty()) return ContextTarget{entry.row, RemovalScope::group, r.substrate, {}};
+    if (entry.act == Act::group || r.source.empty())
+        return ContextTarget{entry.row, RemovalScope::group, r.substrate, {}};
     Text label = r.device + " · " + r.source;
     if (!r.sweep.empty() && r.sweep != fileName(r.source)) label += " · " + r.sweep;
     Text error;
@@ -776,7 +819,7 @@ void Studio::remove(Workspace& w, size_t row, RemovalScope scope) {
     Result key;
     if (remembered < w.results.size()) {
         const auto& r = w.results[remembered];
-        key = {r.cohort, r.substrate, r.device, r.family, r.source, r.sweep};
+        key = {r.cohort, r.substrate, r.device, r.family, r.source, r.sweep, {}, {}};
     } else
         remembered = Str::npos;
     w.remove(row, scope);
@@ -806,7 +849,7 @@ bool Studio::Impl::commitData(Workspace& w, Str value, Text& error) {
     if (label && s.editValue == value) return true;
     double v = missing;
     if (!label && (!parseNumber(value, v) || !std::isfinite(v) ||
-        (field == Field::fallback ? v == 0 : field != Field::gateValue && v <= 0))) {
+                   (field == Field::fallback ? v == 0 : field != Field::gateValue && v <= 0))) {
         error = field == Field::gateValue  ? "Enter a measured gate voltage."
                 : field == Field::fallback ? "Enter a nonzero drain bias, or clear the field."
                                            : "Enter a finite positive number.";
@@ -836,7 +879,8 @@ bool Studio::Impl::commitData(Workspace& w, Str value, Text& error) {
             g.layers.resize(std::max({g.layers.size(), editLayer + 1, inheritedRows}));
             inheritedRows = 0;
             auto& layer = g.layers[editLayer];
-            if (label) layer.label = value;
+            if (label)
+                layer.label = value;
             else {
                 (field == Field::epsilon ? layer.epsilonR : layer.thicknessNm) = v;
                 selectCompleteStack(g);

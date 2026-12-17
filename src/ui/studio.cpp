@@ -256,8 +256,10 @@ float Studio::Impl::animate(Tween& t, float target, float durationMs) {
     if (t.value != target) {
         const float remaining = 1 - float(frameMs - t.startMs) / durationMs;
         const float square = remaining * remaining;
-        if (remaining <= 0) t.value = target;
-        else if (remaining < 1) t.value = target + (t.from - target) * square * remaining;
+        if (remaining <= 0)
+            t.value = target;
+        else if (remaining < 1)
+            t.value = target + (t.from - target) * square * remaining;
         moving |= t.value != target;
     }
     return t.value;
@@ -266,8 +268,8 @@ void Studio::Impl::geometry(const Workspace& w) {
     if (w.results.empty()) {
         constexpr float top = Tokens::commandH;
         const float left = std::clamp(width - 424, 168.f, Tokens::railW);
-        s.layout = {{0, 0, width, top}, {0, top, left, height - top},
-                    {left, top, width - left, height - top}, {}, {}, {}};
+        s.layout = {
+            {0, 0, width, top}, {0, top, left, height - top}, {left, top, width - left, height - top}, {}, {}, {}};
         if (width < 480) {
             // Keep five compact rows available below the actions, even with no history.
             constexpr float railH = 32 + 5 * 40 + 44;
@@ -278,17 +280,22 @@ void Studio::Impl::geometry(const Workspace& w) {
     }
     constexpr float top = Tokens::commandH, half = Tokens::splitHalf;
     constexpr float minSplitY = 332, minDrawer = 168;
-    const float left = Tokens::railW - (Tokens::railW - Tokens::collapsedRailW) * animate(railFold, railClosed, 180);
+    const float left =
+        Tokens::railW - (Tokens::railW - Tokens::collapsedRailW) * animate(railFold, railClosed, 180);
     // A compact inspector floats above the stage. Preserve the user's wide-window dock preference.
     const bool hidden = compactInspector ? !overlayOpen : inspectorClosed;
     const float right = Tokens::inspectorW * (1 - animate(inspectorFold, hidden, 180));
     const float span = width - left - (compactInspector ? 0 : right);
-    const float expanded = std::clamp(
-        splitOrigin + std::round((height - splitOrigin) * split), minSplitY, height - minDrawer);
-    const float splitY = expanded + (height - Tokens::headerH - half - expanded) * animate(tableFold, tableClosed, 180);
-    s.layout = {{0, 0, width, top}, {0, top, left, height - top},
-                {left, top, span, splitY - top - half}, {width - right, top, right, height - top},
-                {left, splitY + half, span, height - splitY - half}, {left, splitY - half, span, 2 * half}};
+    const float expanded =
+        std::clamp(splitOrigin + std::round((height - splitOrigin) * split), minSplitY, height - minDrawer);
+    const float splitY =
+        expanded + (height - Tokens::headerH - half - expanded) * animate(tableFold, tableClosed, 180);
+    s.layout = {{0, 0, width, top},
+                {0, top, left, height - top},
+                {left, top, span, splitY - top - half},
+                {width - right, top, right, height - top},
+                {left, splitY + half, span, height - splitY - half},
+                {left, splitY - half, span, 2 * half}};
 }
 void Studio::resize(float w, float h) {
     if (w != impl->width || h != impl->height) {
@@ -297,7 +304,8 @@ void Studio::resize(float w, float h) {
         const bool compact = w < 1160;
         if (compact != impl->compactInspector) {
             impl->compactInspector = compact;
-            const bool editingInspector = impl->field != Field::none && layout.inspector.contains(editRect.x, editRect.y);
+            const bool editingInspector =
+                impl->field != Field::none && layout.inspector.contains(editRect.x, editRect.y);
             if (!compact && impl->overlayOpen && editingInspector) impl->inspectorClosed = false;
             impl->overlayOpen = compact && editingInspector;
             impl->inspectorFold = {-1};
@@ -387,7 +395,7 @@ Color mix(Color a, Color b, float t) {
     }
     return result >> 24 == 255 ? result & 0xffffff : result;
 }
-}
+} // namespace
 // Only hot controls and their fading predecessors need state. Key them by action,
 // so moving a panel or resizing a row doesn't restart the transition.
 float Studio::Impl::feedback(R r, Act act, size_t index, bool active) {
@@ -395,9 +403,8 @@ float Studio::Impl::feedback(R r, Act act, size_t index, bool active) {
     const bool inGuide = act == Act::guideTab || act == Act::checkUpdate || act == Act::restartUpdate;
     const bool hot = r.contains(pointerX, pointerY) && (!s.savePrompt || act == Act::confirm) &&
                      (!s.guideOpen || inGuide) && (menu == Act::none || menu == act || act == Act::choice);
-    auto it = std::ranges::find_if(interactions, [&](const Interaction& i) {
-        return i.act == act && i.index == index;
-    });
+    auto it =
+        std::ranges::find_if(interactions, [&](const Interaction& i) { return i.act == act && i.index == index; });
     if (it == interactions.end()) {
         if (!hot && !active) return 0;
         const Tween initial = lastSelected == Str::npos ? Tween{-1} : Tween{};
@@ -407,8 +414,8 @@ float Studio::Impl::feedback(R r, Act act, size_t index, bool active) {
     if (it->seen != feedbackFrame) {
         it->seen = feedbackFrame;
         animate(it->hover, active || hot, 140);
-        const bool captured = welcomePress.act == Act::none ||
-                              (welcomePress.act == act && welcomePress.index == index);
+        const bool captured =
+            welcomePress.act == Act::none || (welcomePress.act == act && welcomePress.index == index);
         animate(it->press, hot && pressed && captured, 100);
     }
     return it->hover.value + .35f * it->press.value;
@@ -425,8 +432,9 @@ void Studio::Impl::themeButton(R r, Ink background) {
 void Studio::Impl::hoverBox(R r, Act act, size_t index) {
     const float amount = feedback(r, act, index);
     if (amount <= 0) return;
-    const float radius = act == Act::device || act == Act::member || act == Act::group ||
-                         act == Act::openRecent ? Tokens::pill : Tokens::control;
+    const float radius = act == Act::device || act == Act::member || act == Act::group || act == Act::openRecent
+                             ? Tokens::pill
+                             : Tokens::control;
     const auto first = items.size();
     add(Mark::fill, r, hoverFill(amount), radius);
     fadeItems(first, std::min(amount, 1.f));
@@ -440,7 +448,8 @@ void Studio::Impl::tint(const Target& target) {
     }
     const auto& style = target.style;
     const bool segmented = target.feedback == Feedback::segment;
-    const auto amount = feedback(target.r, target.act, target.index, target.feedback != Feedback::button && style.active);
+    const auto amount =
+        feedback(target.r, target.act, target.index, target.feedback != Feedback::button && style.active);
     const float hot = std::min(1.f, amount);
     if (target.feedback == Feedback::command) {
         const auto plate = hot ? target.r : R{};
@@ -453,20 +462,23 @@ void Studio::Impl::tint(const Target& target) {
         if (target.act == Act::theme) {
             auto& icon = marks.back();
             marks.front().color = icon.color = mix(colors[icon.flags], hoverFill(amount), hot);
-        } else marks.front().color = fade(hoverFill(amount), hot);
+        } else
+            marks.front().color = fade(hoverFill(amount), hot);
         return;
     }
-    const Color ink = segmented ? mix(colors[muted], colors[primary], hot) : style.active ? colors[actionInk] :
-                      mix(colors[primary], colors[shade], style.expanded ? 1.f : hot);
+    const Color ink = segmented      ? mix(colors[muted], colors[primary], hot)
+                      : style.active ? colors[actionInk]
+                                     : mix(colors[primary], colors[shade], style.expanded ? 1.f : hot);
     for (auto& item : marks) {
         if (item.mark == Mark::fill) {
-            item.color = style.active ? mix(colors[actionFill], colors[actionHover], hot) :
-                                        mix(colors[surface], colors[selectedFill], hot);
+            item.color = style.active ? mix(colors[actionFill], colors[actionHover], hot)
+                                      : mix(colors[surface], colors[selectedFill], hot);
             if (target.act == Act::loadFolder && amount > 1)
                 item.color = mix(item.color, colors[brandBg], (amount - 1) * .6f);
         } else if (item.mark == Mark::stroke)
             item.color = mix(colors[edge], colors[accent], std::max(0.f, amount - 1) / .35f);
-        else if (item.mark != Mark::elevation) item.color = ink;
+        else if (item.mark != Mark::elevation)
+            item.color = ink;
     }
 }
 void Studio::Impl::control(Target target, size_t first, ButtonStyle style, Feedback kind) {
@@ -477,8 +489,8 @@ void Studio::Impl::control(Target target, size_t first, ButtonStyle style, Feedb
     target.feedback = kind;
     tint(target);
     const auto panel = s.layout.inspector;
-    if (compactInspector && panel.w && first < inspectorStart &&
-        target.r.y >= Tokens::commandH && target.r.x + target.r.w > panel.x - 16)
+    if (compactInspector && panel.w && first < inspectorStart && target.r.y >= Tokens::commandH &&
+        target.r.x + target.r.w > panel.x - 16)
         target.feedback = Feedback::none;
     else
         for (auto& item : std::span(items).subspan(first)) item.interactive = true;
@@ -489,7 +501,8 @@ void Studio::Impl::button(R r, Str title, Act act, ButtonStyle style, size_t ind
     if (style.active && act != Act::none) {
         elevate(r, Tokens::control);
         box(r, actionFill, Tokens::control);
-    } else plate(r, act == Act::none ? mat : surface, edge, Tokens::control);
+    } else
+        plate(r, act == Act::none ? mat : surface, edge, Tokens::control);
     const bool hasChevron = style.chevron != Chevron::none;
     const short rightInset = hasChevron ? 16 : 4;
     auto labelBox = insetRect(r, {4, 0, rightInset, 0});
@@ -499,7 +512,8 @@ void Studio::Impl::button(R r, Str title, Act act, ButtonStyle style, size_t ind
         const float iconX = r.x + (r.w - groupW) / 2;
         if (act == Act::loadFiles)
             add(Mark::document, {iconX + 2, r.y + (r.h - 11) / 2, 9, 11}, colors[gray]);
-        else add(Mark::folder, {iconX, r.y + (r.h - 10) / 2, 13, 10}, colors[gray]);
+        else
+            add(Mark::folder, {iconX, r.y + (r.h - 10) / 2, 13, 10}, colors[gray]);
         labelBox.x = iconX + 19;
     }
     if (!title.empty()) centerText(labelBox, title, {style.size, gray, true, 1});
@@ -533,12 +547,9 @@ float Studio::Impl::badge(R r, State state, Str title, bool right) {
         Ink fill, ink;
         short width;
     };
-    constexpr static Pill pills[] = {{"Auto", okFill, okInk, 32},
-                                     {"Warn", warnFill, warnInk, 36},
-                                     {"Rejected", errorFill, rose, 50},
-                                     {"Geometry", warnFill, warnInk, 56},
-                                     {"Manual", raised, shade, 45},
-                                     {"Excluded", raised, muted, 54}};
+    constexpr static Pill pills[] = {{"Auto", okFill, okInk, 32},       {"Warn", warnFill, warnInk, 36},
+                                     {"Rejected", errorFill, rose, 50}, {"Geometry", warnFill, warnInk, 56},
+                                     {"Manual", raised, shade, 45},     {"Excluded", raised, muted, 54}};
     auto pill = pills[static_cast<int>(state)];
     float desired = float(pill.width);
     if (title.empty())
@@ -579,33 +590,32 @@ void Studio::Impl::select(size_t row) {
 }
 void Studio::Impl::scrollSelection() {
     auto item = std::ranges::find(tree, s.selected, &TreeRow::row);
-    if (item == tree.end()) item = std::find_if(tree.begin(), tree.end(), [&](const auto& row) {
-        if (s.selected == row.output) return true;
-        if (s.tlm || row.act != Act::device || activeDevice >= devices.size()) return false;
-        auto range = devices[activeDevice];
-        return row.row >= range.first && row.row < range.end && s.selected >= range.first &&
-               s.selected < range.end;
-    });
+    if (item == tree.end())
+        item = std::find_if(tree.begin(), tree.end(), [&](const auto& row) {
+            if (s.selected == row.output) return true;
+            if (s.tlm || row.act != Act::device || activeDevice >= devices.size()) return false;
+            auto range = devices[activeDevice];
+            return row.row >= range.first && row.row < range.end && s.selected >= range.first &&
+                   s.selected < range.end;
+        });
     if (item == tree.end() || railCapacity == 0) return;
     int n = static_cast<int>(item - tree.begin());
     railScroll = std::clamp(railScroll, std::max(0, n - railCapacity + 1), n);
 }
 const Color Studio::Impl::themeColors[2][inkCount] = {
-    { // Studio Stellar Light
-        0xf7f8fa, 0xf1f3f6, 0xffffff, 0xfafbfc, 0xd9dee7, 0xe7eaf0,
-        0x1b2332, 0x596579, 0x8791a1, 0x315ccb, 0x264ca8, 0xe8eeff, 0x187c91,
-        0x36765a, 0xe5f1ea, 0x8a6415, 0xf5eedc, 0xa23b52, 0xf7e8ec, 0x2c6f9b, 0xe7f0f7,
-        0x315ccb, 0xa23b52, 0x716bae,
-        0xffffff, 0xffffff, 0x1b2332, 0xffffff,
-        0x14315ccb, 0x901b2332, 0x59131925, 0x28315ccb, 0x12131925, 0xf6f8fc,
+    {
+        // Studio Stellar Light
+        0xf7f8fa, 0xf1f3f6,   0xffffff,   0xfafbfc,   0xd9dee7,   0xe7eaf0,   0x1b2332, 0x596579, 0x8791a1,
+        0x315ccb, 0x264ca8,   0xe8eeff,   0x187c91,   0x36765a,   0xe5f1ea,   0x8a6415, 0xf5eedc, 0xa23b52,
+        0xf7e8ec, 0x2c6f9b,   0xe7f0f7,   0x315ccb,   0xa23b52,   0x716bae,   0xffffff, 0xffffff, 0x1b2332,
+        0xffffff, 0x14315ccb, 0x901b2332, 0x59131925, 0x28315ccb, 0x12131925, 0xf6f8fc,
     },
-    { // Studio Stellar Dark
-        0x131925, 0x171f2c, 0x1c2533, 0x212c3b, 0x354155, 0x2b3648,
-        0xe6eaf1, 0xa4b0c2, 0x68758b, 0x7998e8, 0x91aaef, 0x293a5c, 0x62c4d4,
-        0x77b99a, 0x263a33, 0xd8b66d, 0x443a28, 0xdb8295, 0x472d38, 0x74b2d6, 0x263947,
-        0x8aa4ff, 0xe08ba0, 0xb4a9ed,
-        0x131925, 0x354155, 0x131925, 0xffffff,
-        0x227998e8, 0x90e6eaf1, 0x92000000, 0x287998e8, 0x34000000, 0x131925,
+    {
+        // Studio Stellar Dark
+        0x131925, 0x171f2c,   0x1c2533,   0x212c3b,   0x354155,   0x2b3648,   0xe6eaf1, 0xa4b0c2, 0x68758b,
+        0x7998e8, 0x91aaef,   0x293a5c,   0x62c4d4,   0x77b99a,   0x263a33,   0xd8b66d, 0x443a28, 0xdb8295,
+        0x472d38, 0x74b2d6,   0x263947,   0x8aa4ff,   0xe08ba0,   0xb4a9ed,   0x131925, 0x354155, 0x131925,
+        0xffffff, 0x227998e8, 0x90e6eaf1, 0x92000000, 0x287998e8, 0x34000000, 0x131925,
     },
 };
 void Studio::Impl::updatePalette() {
@@ -703,7 +713,8 @@ void Studio::Impl::build(Workspace& w) {
                 if (t.r.y < Tokens::commandH) continue;
                 if (t.act == Act::row || t.act == Act::toggleTable)
                     t.r.w = std::min(t.r.w, boundary - t.r.x);
-                else if (t.r.x + t.r.w > boundary) t.r.w = 0;
+                else if (t.r.x + t.r.w > boundary)
+                    t.r.w = 0;
             }
             std::erase_if(targets, [](const Target& t) { return t.r.w <= 0; });
         }
@@ -713,8 +724,10 @@ void Studio::Impl::build(Workspace& w) {
     lastSelected = s.selected;
     handleHeat.resize(2 * bands.size());
     bool high = false;
-    const int nearest = s.readOnly || s.guideOpen || s.savePrompt || menu != Act::none ||
-                        overInspector(pointerX, pointerY) ? -1 : nearestHandle(pointerX, pointerY, high);
+    const int nearest =
+        s.readOnly || s.guideOpen || s.savePrompt || menu != Act::none || overInspector(pointerX, pointerY)
+            ? -1
+            : nearestHandle(pointerX, pointerY, high);
     for (size_t i = 0; i < handleHeat.size(); ++i)
         animate(handleHeat[i], nearest >= 0 && i == size_t(2 * nearest + high), 120);
     if (field != Field::none) {
@@ -722,7 +735,8 @@ void Studio::Impl::build(Workspace& w) {
         auto index = bound ? boundIndex * 2 + (field == Field::upper) : static_cast<size_t>(field);
         for (const auto& target : targets)
             if (target.act == (bound ? Act::bound : Act::edit) && target.index == index &&
-                (bound ? inspectorBound == s.layout.inspector.contains(target.r.x, target.r.y) : target.series == editLayer)) {
+                (bound ? inspectorBound == s.layout.inspector.contains(target.r.x, target.r.y)
+                       : target.series == editLayer)) {
                 s.editRect = target.editorRect();
                 // Clear only the native editor slice, leaving prefixes and units visible.
                 if (bound && !inspectorBound)
@@ -737,8 +751,10 @@ void Studio::Impl::build(Workspace& w) {
     if (animate(guideSlide, s.guideOpen, 180) > 0 || s.guideOpen) guide();
     dropdown();
     if (s.dragHover && !w.results.empty()) dropOverlay();
-    if (s.savePrompt) savePrompt();
-    else modal = {};
+    if (s.savePrompt)
+        savePrompt();
+    else
+        modal = {};
     drawFocus();
     std::erase_if(interactions, [&](const Interaction& i) {
         return i.seen != feedbackFrame || (!i.hover.value && !i.hover.to && !i.press.value && !i.press.to);
@@ -750,11 +766,12 @@ void Studio::paint(Painter& p, Workspace& w) {
     u.build(w);
     const auto count = u.items.size();
     const bool overlay = u.compactInspector && layout.inspector.w;
-    const bool cached = !u.keyboardFocus && !w.results.empty() && !guideOpen && (!u.moving || u.tintOnly) && !savePrompt && !dragHover &&
-        u.field == Field::none && u.menu == Act::none && !u.splitting &&
-        p.backdrop(&u, 2 * u.revision + (u.dragging >= 0), [](Painter& layer, void* scene) {
-            static_cast<Impl*>(scene)->present(layer, Impl::Layer::background);
-        });
+    const bool cached = !u.keyboardFocus && !w.results.empty() && !guideOpen && (!u.moving || u.tintOnly) &&
+                        !savePrompt && !dragHover && u.field == Field::none && u.menu == Act::none &&
+                        !u.splitting &&
+                        p.backdrop(&u, 2 * u.revision + (u.dragging >= 0), [](Painter& layer, void* scene) {
+                            static_cast<Impl*>(scene)->present(layer, Impl::Layer::background);
+                        });
     if (u.guideSlide.value == 0 && selected < w.results.size() && !u.overInspector(u.pointerX, u.pointerY)) {
         if (overlay) u.add(Mark::clip, {0, 0, layout.inspector.x, u.height});
         u.readout(w.results[selected]);
@@ -796,8 +813,9 @@ void Studio::Impl::drawFitWindow(Painter& p, const Item& i) {
     if (i.color && right > left) p.fill(left, r.y, right - left, r.h, i.color);
     auto handle = [&](float x, bool high) {
         const size_t index = size_t(i.flags) * 2 + high;
-        const float heat = dragging >= 0 ? float(dragging == i.flags && (wholeRange || high == upper)) :
-                           index < handleHeat.size() ? handleHeat[index].value : 0.f;
+        const float heat = dragging >= 0 ? float(dragging == i.flags && (wholeRange || high == upper))
+                           : index < handleHeat.size() ? handleHeat[index].value
+                                                       : 0.f;
         const auto ink = mix(colors[accent], colors[shade], heat);
         const float cy = r.y + r.h / 2, half = 3 + 1.5f * heat;
         p.line(x, r.y, x, r.y + r.h, ink, 1.2f + .8f * heat);
@@ -816,8 +834,7 @@ size_t Studio::Impl::fitPath(int index, Point (&path)[3]) const {
     const auto& b = bands[static_cast<size_t>(index)];
     const auto r = b.frame;
     bool editing = dragMoved && dragging == index;
-    double slope = editing ? preview.slope : b.slope,
-           intercept = editing ? preview.intercept : b.intercept;
+    double slope = editing ? preview.slope : b.slope, intercept = editing ? preview.intercept : b.intercept;
     if (!std::isfinite(slope) || (editing && !std::isfinite(preview.value))) return 0;
     auto y = [&](double x) {
         double v = (slope * (b.absX ? std::abs(x) : x) + intercept) * b.scale;
@@ -846,7 +863,8 @@ void Studio::Impl::present(Painter& p, Layer layer) {
     const bool floatingPanel = compactInspector && s.layout.inspector.w;
     for (auto& i : items) {
         const bool panel = floatingPanel && size_t(&i - items.data()) >= inspectorStart;
-        const bool live = i.live || i.mark == Mark::caret ||
+        const bool live =
+            i.live || i.mark == Mark::caret ||
             (dragging >= 0 ? panel || !i.metric.empty() || i.mark == Mark::boundText : i.interactive);
         if (layer != Layer::all && live != (layer == Layer::live)) continue;
         auto r = i.r;
@@ -915,12 +933,13 @@ void Studio::Impl::present(Painter& p, Layer layer) {
             drawTheme(p, i);
             break;
         case Mark::zoom: {
-            for (int a : {-1, 1}) for (int b : {-1, 1}) {
-                const float d = zoom < 0 ? 6.f : 2.f, step = zoom < 0 ? -4.f : 4.f;
-                const float x = r.x + r.w / 2 + a * d, y = r.y + r.h / 2 + b * d;
-                p.line(x, y, x + step * a, y, i.color, 1.5f);
-                p.line(x, y, x, y + step * b, i.color, 1.5f);
-            }
+            for (int a : {-1, 1})
+                for (int b : {-1, 1}) {
+                    const float d = zoom < 0 ? 6.f : 2.f, step = zoom < 0 ? -4.f : 4.f;
+                    const float x = r.x + r.w / 2 + a * d, y = r.y + r.h / 2 + b * d;
+                    p.line(x, y, x + step * a, y, i.color, 1.5f);
+                    p.line(x, y, x, y + step * b, i.color, 1.5f);
+                }
             break;
         }
         case Mark::document: {
@@ -933,8 +952,8 @@ void Studio::Impl::present(Painter& p, Layer layer) {
         }
         case Mark::folder: {
             auto at = [&](double x, double y) { return Point{r.x + x * r.w / 30, r.y + y * r.h / 24}; };
-            const Point points[]{at(3, 2), at(11, 2), at(15, 6), at(27, 6), at(29, 8), at(29, 20),
-                                 at(27, 22), at(3, 22), at(1, 20), at(1, 4), at(3, 2)};
+            const Point points[]{at(3, 2),   at(11, 2), at(15, 6), at(27, 6), at(29, 8), at(29, 20),
+                                 at(27, 22), at(3, 22), at(1, 20), at(1, 4),  at(3, 2)};
             p.path(points, i.color, 1.5f, false);
             break;
         }
@@ -1036,14 +1055,13 @@ bool Studio::hover(float x, float y) {
         rebuild = true;
         break;
     }
-    const bool plot = !savePrompt && !guideOpen && u.menu == Act::none &&
-        std::ranges::any_of(u.plots, [&](const PlotArea& a) {
+    const bool plot =
+        !savePrompt && !guideOpen && u.menu == Act::none && std::ranges::any_of(u.plots, [&](const PlotArea& a) {
             return a.frame.contains(x, y) || a.frame.contains(u.pointerX, u.pointerY);
         });
     if (plot && !readOnly) {
         bool a = false, b = false;
-        if (u.nearestHandle(x, y, a) != u.nearestHandle(u.pointerX, u.pointerY, b) || a != b)
-            rebuild = true;
+        if (u.nearestHandle(x, y, a) != u.nearestHandle(u.pointerX, u.pointerY, b) || a != b) rebuild = true;
     }
     if (u.stageReveal.value >= 0 && u.stageReveal.value < 1 && (plot || layout.stage.contains(x, y))) {
         u.stageReveal = {-1};
@@ -1051,9 +1069,9 @@ bool Studio::hover(float x, float y) {
     }
     u.pointerX = x;
     u.pointerY = y;
-    if (recolor && !rebuild && !u.dirty && (!u.moving || u.tintOnly) && !u.manipulating() &&
-        !guideOpen && !savePrompt && !dragHover && !u.keyboardFocus && u.field == Field::none &&
-        u.menu == Act::none && layout.bar.w) {
+    if (recolor && !rebuild && !u.dirty && (!u.moving || u.tintOnly) && !u.manipulating() && !guideOpen &&
+        !savePrompt && !dragHover && !u.keyboardFocus && u.field == Field::none && u.menu == Act::none &&
+        layout.bar.w) {
         u.tintOnly = true;
         return true;
     }
@@ -1062,7 +1080,8 @@ bool Studio::hover(float x, float y) {
     return rebuild || plot;
 }
 bool Studio::overSplit(float x, float y) const {
-    return !savePrompt && !guideOpen && impl->menu == Act::none && !impl->overInspector(x, y) && layout.split.contains(x, y);
+    return !savePrompt && !guideOpen && impl->menu == Act::none && !impl->overInspector(x, y) &&
+           layout.split.contains(x, y);
 }
 int Studio::Impl::nearestHandle(float x, float y, bool& high) const {
     float best = 8;
@@ -1090,8 +1109,8 @@ Studio::Impl::FitHit Studio::Impl::fitAt(float x, float y) const {
     if (hit.index >= 0) return hit;
     for (size_t i = 0; i < bands.size(); ++i) {
         const auto& b = bands[i];
-        if (y >= b.frame.y && y <= b.frame.y + b.frame.h && b.left < b.right &&
-            x > b.screenX(b.left) && x < b.screenX(b.right))
+        if (y >= b.frame.y && y <= b.frame.y + b.frame.h && b.left < b.right && x > b.screenX(b.left) &&
+            x < b.screenX(b.right))
             return {static_cast<int>(i), false, true};
     }
     return {};
@@ -1102,8 +1121,7 @@ const Target* Studio::Impl::targetAt(float x, float y) const {
         if (s.savePrompt != (t.act == Act::confirm)) continue;
         if (s.savePrompt || menu == Act::none || t.act == Act::choice) return &t;
         if (menu == Act::exports) return nullptr;
-        if (t.act == Act::open || t.act == Act::save || t.act == Act::exports ||
-            t.act == Act::search) return &t;
+        if (t.act == Act::open || t.act == Act::save || t.act == Act::exports || t.act == Act::search) return &t;
     }
     return nullptr;
 }
@@ -1115,7 +1133,8 @@ Cursor Studio::cursorAt(float x, float y) const {
     if (!savePrompt && !guideOpen && u.menu == Act::none) {
         // Closing panels still cover the underlying hits until they slide away.
         if ((u.guideSlide.value > 0 && u.guideBox.contains(x, y)) ||
-            (u.inspectorFold.to == 1 && layout.inspector.contains(x, y))) return Cursor::arrow;
+            (u.inspectorFold.to == 1 && layout.inspector.contains(x, y)))
+            return Cursor::arrow;
         if (!u.overInspector(x, y)) {
             if (layout.split.contains(x, y)) return Cursor::sizeNS;
             if (u.scrub.contains(x, y)) return Cursor::sizeWE;
@@ -1127,10 +1146,17 @@ Cursor Studio::cursorAt(float x, float y) const {
     }
     if (const auto* t = u.targetAt(x, y)) {
         switch (t->act) {
-        case Act::search: case Act::edit: case Act::bound: return Cursor::ibeam;
-        case Act::apply: case Act::applyLotCi:
-        case Act::resetAll: case Act::copy: return Cursor::hand;
-        default: return Cursor::arrow;
+        case Act::search:
+        case Act::edit:
+        case Act::bound:
+            return Cursor::ibeam;
+        case Act::apply:
+        case Act::applyLotCi:
+        case Act::resetAll:
+        case Act::copy:
+            return Cursor::hand;
+        default:
+            return Cursor::arrow;
         }
     }
     return u.canReadout(x, y) && u.samplePlotAt(x, y) ? Cursor::cross : Cursor::arrow;
@@ -1138,7 +1164,10 @@ Cursor Studio::cursorAt(float x, float y) const {
 StudioAction Studio::down(Workspace& w, float x, float y, bool doubleClick) {
     auto& u = *impl;
     u.build(w);
-    if (u.keyboardFocus) { u.keyboardFocus.reset(); u.touch(); }
+    if (u.keyboardFocus) {
+        u.keyboardFocus.reset();
+        u.touch();
+    }
     u.pointerX = x;
     u.pointerY = y;
     if (savePrompt) {
@@ -1226,7 +1255,8 @@ bool Studio::move(Workspace& w, float x, float y) {
     u.pointerX = x;
     u.pointerY = y;
     if (u.splitting) {
-        const float ratio = std::clamp((y - u.splitOffset - Impl::splitOrigin) / (u.height - Impl::splitOrigin), .32f, .74f);
+        const float ratio =
+            std::clamp((y - u.splitOffset - Impl::splitOrigin) / (u.height - Impl::splitOrigin), .32f, .74f);
         if (ratio == u.split) return false;
         u.split = ratio;
         u.touch();
@@ -1240,8 +1270,8 @@ bool Studio::move(Workspace& w, float x, float y) {
         u.dirty = true;
         return true;
     }
-    if (u.dragging < 0 || static_cast<size_t>(u.dragging) >= u.bands.size() ||
-        (!u.dragMoved && x == u.dragStartX)) return false;
+    if (u.dragging < 0 || static_cast<size_t>(u.dragging) >= u.bands.size() || (!u.dragMoved && x == u.dragStartX))
+        return false;
     auto& b = u.bands[static_cast<size_t>(u.dragging)];
     auto track = b.frame;
     const double previousLeft = b.left, previousRight = b.right;
@@ -1268,15 +1298,18 @@ bool Studio::move(Workspace& w, float x, float y) {
     u.preview = u.previewDerived = {};
     for (auto& m : w.previewFit(selected, u.draft).metrics) {
         if (m.branch != b.branch) continue;
-        if (m.key == b.metric) u.preview = std::move(m);
-        else if (m.key == "mu_lin" || m.key == "mu_sat" || m.key == "VA") u.previewDerived = std::move(m);
+        if (m.key == b.metric)
+            u.preview = std::move(m);
+        else if (m.key == "mu_lin" || m.key == "mu_sat" || m.key == "VA")
+            u.previewDerived = std::move(m);
     }
     u.previewLabel = quality(u.preview.r2);
     u.dragMoved = true;
     for (auto& item : u.items) {
         if (!item.metric.empty()) {
-            const auto* live = item.metric == u.preview.key ? &u.preview :
-                               item.metric == u.previewDerived.key ? &u.previewDerived : nullptr;
+            const auto* live = item.metric == u.preview.key          ? &u.preview
+                               : item.metric == u.previewDerived.key ? &u.previewDerived
+                                                                     : nullptr;
             if (live) {
                 item.text = fmt(live->value * displayUnit(item.metric).scale, 3, true);
                 if (u.measure.advance(item.text, item.size, item.flags & 1) > item.r.w + .1f) u.touch();
@@ -1286,7 +1319,8 @@ bool Studio::move(Workspace& w, float x, float y) {
         const bool high = (item.flags & 1) != 0;
         if ((high ? previousRight != b.right : previousLeft != b.left) &&
             ((item.inspectorBound && item.size < Tokens::body) ||
-             u.measure.advance(boundValue(high ? b.right : b.left) + item.text, item.size, item.inspectorBound) > item.r.w))
+             u.measure.advance(boundValue(high ? b.right : b.left) + item.text, item.size, item.inspectorBound) >
+                 item.r.w))
             u.touch();
     }
     return true;
@@ -1318,8 +1352,9 @@ StudioAction Studio::up(Workspace& w, float x, float y) {
         u.dirty = true;
         return StudioAction::none;
     }
-    const bool changed = u.wholeRange ? b.left != u.dragStartLeft || b.right != u.dragStartRight
-                         : x != u.dragStartX && (u.upper ? b.right != u.dragStartRight : b.left != u.dragStartLeft);
+    const bool changed =
+        u.wholeRange ? b.left != u.dragStartLeft || b.right != u.dragStartRight
+                     : x != u.dragStartX && (u.upper ? b.right != u.dragStartRight : b.left != u.dragStartLeft);
     if (!readOnly && changed) w.review(selected, {b.metric, b.branch, b.left, b.right, {}}, message);
     u.dirty = true;
     return StudioAction::none;
@@ -1370,8 +1405,9 @@ void Studio::Impl::drawFocus() {
         keyboardFocus.reset();
         for (size_t i = 0; i < targets.size(); ++i) {
             const auto& t = targets[i];
-            if (t.act != focusTarget.act || t.index != focusTarget.index ||
-                t.series != focusTarget.series || !navigable(t)) continue;
+            if (t.act != focusTarget.act || t.index != focusTarget.index || t.series != focusTarget.series ||
+                !navigable(t))
+                continue;
             const float delta = std::abs(t.r.x - focusTarget.r.x) + std::abs(t.r.y - focusTarget.r.y);
             if (delta < best) {
                 best = delta;
@@ -1382,8 +1418,9 @@ void Studio::Impl::drawFocus() {
     if (!keyboardFocus) return;
     auto r = targets[*keyboardFocus].r;
     const float amount = animate(focus, 1, 120);
-    const bool filled = focusTarget.act == Act::loadFolder || focusTarget.act == Act::exports ||
-                        (focusTarget.act == Act::confirm && focusTarget.index == size_t(StudioAction::confirmSave));
+    const bool filled =
+        focusTarget.act == Act::loadFolder || focusTarget.act == Act::exports ||
+        (focusTarget.act == Act::confirm && focusTarget.index == size_t(StudioAction::confirmSave));
     const auto ring = filled ? insetRect(r, {-3, -3, -3, -3}) : insetRect(r, {1, 1, 1, 1});
     add(Mark::highlight, ring, mix(colors[selectedFill], colors[accent], amount), filled ? 8.f : Tokens::pill);
 }
@@ -1428,15 +1465,16 @@ StudioAction Studio::key(Workspace& w, unsigned vk, bool ctrl, bool shift) {
         u.keyboardFocus.reset();
         u.touch();
     }
-    if (savePrompt) return vk == 13 ? StudioAction::confirmSave
-                         : vk == 27 ? StudioAction::confirmCancel : StudioAction::none;
+    if (savePrompt)
+        return vk == 13 ? StudioAction::confirmSave : vk == 27 ? StudioAction::confirmCancel : StudioAction::none;
     if (vk && u.manipulating()) {
         cancel();
         if (vk == 27) return StudioAction::none;
     }
     u.build(w);
     if (vk == 0x70) { // F1
-        if (guideOpen) cancel();
+        if (guideOpen)
+            cancel();
         else {
             u.menu = Act::none;
             openGuide();
@@ -1445,18 +1483,21 @@ StudioAction Studio::key(Workspace& w, unsigned vk, bool ctrl, bool shift) {
         return StudioAction::none;
     }
     if (guideOpen) {
-        if (vk == 27) cancel();
-        else if (vk >= '1' && vk <= '4') u.selectGuidePage(vk - '1');
-        else if (vk == 37) u.selectGuidePage((guideTab + 3) % 4);
-        else if (vk == 39) u.selectGuidePage((guideTab + 1) % 4);
+        if (vk == 27)
+            cancel();
+        else if (vk >= '1' && vk <= '4')
+            u.selectGuidePage(vk - '1');
+        else if (vk == 37)
+            u.selectGuidePage((guideTab + 3) % 4);
+        else if (vk == 39)
+            u.selectGuidePage((guideTab + 1) % 4);
         return StudioAction::none;
     }
     if (ctrl && (vk == '1' || vk == '2')) {
         u.setTab(w, vk == '2');
         return StudioAction::none;
     }
-    if (ctrl && (vk == 'F' || vk == 'K') && !w.results.empty())
-        return u.activate(w, {{}, Act::search, 0});
+    if (ctrl && (vk == 'F' || vk == 'K') && !w.results.empty()) return u.activate(w, {{}, Act::search, 0});
     if (u.searching) {
         resetCaret();
         if (vk == 27) {
@@ -1495,12 +1536,18 @@ StudioAction Studio::key(Workspace& w, unsigned vk, bool ctrl, bool shift) {
     }
     if (u.field == Field::none) {
         if (vk == 'T') return u.activate(w, {{}, Act::theme, 0});
-        if (vk == 0xdb || vk == 0xdd) return u.activate(w, {{}, vk == 0xdb ? Act::toggleRail : Act::toggleInspector, 0});
+        if (vk == 0xdb || vk == 0xdd)
+            return u.activate(w, {{}, vk == 0xdb ? Act::toggleRail : Act::toggleInspector, 0});
         if ((vk == 'Z' || vk == 'F') && (u.zoom >= 0 || u.plots.size() == 2 || (tlm && !u.plots.empty())))
-            return u.activate(w, {{}, Act::zoom, tlm || (u.plots.size() == 2 && u.plots[1].frame.contains(u.pointerX, u.pointerY)) ? 1u : 0u});
+            return u.activate(
+                w, {{},
+                    Act::zoom,
+                    tlm || (u.plots.size() == 2 && u.plots[1].frame.contains(u.pointerX, u.pointerY)) ? 1u : 0u});
         if (vk == 27) {
-            if (u.overlayOpen) u.overlayOpen = false;
-            else u.zoom = -1;
+            if (u.overlayOpen)
+                u.overlayOpen = false;
+            else
+                u.zoom = -1;
         }
     }
     if (vk == '1' || vk == '2') u.setTab(w, vk == '2');
@@ -1551,8 +1598,10 @@ void Studio::wheel(Workspace& w, float x, float y, int delta, unsigned lines) {
         if (auto& notice = u.railNotice; notice.max && notice.box.contains(x, y)) {
             scroll(notice.offset, std::max(1, int(notice.box.h / 16)));
             notice.offset = std::clamp(notice.offset, 0, notice.max);
-        } else if (layout.rail.contains(x, y)) scroll(u.railScroll, u.railCapacity);
-        else if (layout.drawer.contains(x, y)) scroll(u.tableScroll, u.tableCapacity);
+        } else if (layout.rail.contains(x, y))
+            scroll(u.railScroll, u.railCapacity);
+        else if (layout.drawer.contains(x, y))
+            scroll(u.tableScroll, u.tableCapacity);
     }
 }
 } // namespace px

@@ -13,7 +13,8 @@ bool validSemVer(Str version) {
     for (int i = 0; i < 3; ++i) {
         const Str part = nextComponent(version);
         if (part.empty() || (part.size() > 1 && part.front() == '0')) return false;
-        for (char c : part) if (c < '0' || c > '9') return false;
+        for (char c : part)
+            if (c < '0' || c > '9') return false;
     }
     return version.empty();
 }
@@ -26,4 +27,4 @@ int compareSemVer(Str left, Str right) {
     }
     return 0;
 }
-}
+} // namespace px

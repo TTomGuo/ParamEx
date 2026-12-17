@@ -26,34 +26,43 @@ char32_t nextUtf8(std::string_view text, size_t& offset) {
     auto first = static_cast<unsigned char>(text[offset++]);
     if (first < 128) return first;
     unsigned count = first < 0xe0 ? 1 : first < 0xf0 ? 2 : 3;
-    if (first < 0xc2 || first > 0xf4 || count > text.size()-offset) return invalidCode;
-    char32_t code = first & (0x7f >> (count+1));
-    for (unsigned i=0; i<count; ++i) {
+    if (first < 0xc2 || first > 0xf4 || count > text.size() - offset) return invalidCode;
+    char32_t code = first & (0x7f >> (count + 1));
+    for (unsigned i = 0; i < count; ++i) {
         auto byte = static_cast<unsigned char>(text[offset++]);
         if (!continuation(byte)) return invalidCode;
         code = (code << 6) | (byte & 63);
     }
-    if ((count == 2 && code < 0x800) || (count == 3 && code < 0x10000) ||
-        code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) return invalidCode;
+    if ((count == 2 && code < 0x800) || (count == 3 && code < 0x10000) || code > 0x10ffff ||
+        (code >= 0xd800 && code <= 0xdfff))
+        return invalidCode;
     return code;
 }
 
 bool validUtf8(std::string_view text) {
     // Worksheet XML is mostly ASCII. Only high bytes need scalar decoding.
     for (size_t i = 0; i < text.size();) {
-        if (static_cast<unsigned char>(text[i]) < 0x80) ++i;
-        else if (nextUtf8(text, i) == invalidCode) return false;
+        if (static_cast<unsigned char>(text[i]) < 0x80)
+            ++i;
+        else if (nextUtf8(text, i) == invalidCode)
+            return false;
     }
     return true;
 }
 
 bool appendUtf8(Text& out, char32_t code) {
     if (code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) return false;
-    if (code < 128) { out += static_cast<char>(code); return true; }
+    if (code < 128) {
+        out += static_cast<char>(code);
+        return true;
+    }
     unsigned count = code < 0x800 ? 1 : code < 0x10000 ? 2 : 3;
-    out += static_cast<char>((0xff << (7-count)) | (code >> (6*count)));
-    while (count) { --count; out += static_cast<char>(0x80 | ((code >> (6*count)) & 63)); }
+    out += static_cast<char>((0xff << (7 - count)) | (code >> (6 * count)));
+    while (count) {
+        --count;
+        out += static_cast<char>(0x80 | ((code >> (6 * count)) & 63));
+    }
     return true;
 }
 
-}
+} // namespace px

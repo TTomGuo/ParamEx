@@ -12,7 +12,7 @@ bool require(HRESULT hr, Text& error) {
     error = "DirectWrite could not measure Studio text";
     return false;
 }
-}
+} // namespace
 struct DirectWriteMeasurer::Fonts {
     struct Cached {
         Text text;
@@ -30,7 +30,9 @@ struct DirectWriteMeasurer::Fonts {
     ComPtr<IDWriteFactory> factory;
     ComPtr<IDWriteTypography> tabular;
 };
-DirectWriteMeasurer::DirectWriteMeasurer() { reset(); }
+DirectWriteMeasurer::DirectWriteMeasurer() {
+    reset();
+}
 DirectWriteMeasurer::~DirectWriteMeasurer() = default;
 float DirectWriteMeasurer::advance(std::string_view line, float size, bool bold) {
     float width = 0;
@@ -43,7 +45,9 @@ void DirectWriteMeasurer::reset() {
     error.clear();
     fonts = std::make_unique<Fonts>();
     if (!require(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
-                 reinterpret_cast<IUnknown**>(fonts->factory.GetAddressOf())), error)) return;
+                                     reinterpret_cast<IUnknown**>(fonts->factory.GetAddressOf())),
+                 error))
+        return;
     if (!require(fonts->factory->CreateTypography(&fonts->tabular), error)) return;
     require(fonts->tabular->AddFontFeature({DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES, 1}), error);
 }
@@ -58,14 +62,18 @@ MeasuredText DirectWriteMeasurer::layout(std::string_view text, float size, bool
     if (!error.empty()) return {};
     auto length = static_cast<UINT32>(u.size() - 1);
     ComPtr<IDWriteTextFormat> format;
-    auto weight = !bold ? DWRITE_FONT_WEIGHT_NORMAL :
-                  size >= 18 ? DWRITE_FONT_WEIGHT_BOLD : DWRITE_FONT_WEIGHT_SEMI_BOLD;
+    auto weight = !bold        ? DWRITE_FONT_WEIGHT_NORMAL
+                  : size >= 18 ? DWRITE_FONT_WEIGHT_BOLD
+                               : DWRITE_FONT_WEIGHT_SEMI_BOLD;
     if (!require(fonts->factory->CreateTextFormat(L"Segoe UI", nullptr, weight, DWRITE_FONT_STYLE_NORMAL,
-                 DWRITE_FONT_STRETCH_NORMAL, size, L"en-US", &format), error)) return {};
+                                                  DWRITE_FONT_STRETCH_NORMAL, size, L"en-US", &format),
+                 error))
+        return {};
     if (!require(format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP), error)) return {};
     ComPtr<IDWriteTextLayout> layout;
     if (!require(fonts->factory->CreateTextLayout(u.data(), length, format.Get(), 4096, 256, &layout), error) ||
-        !require(layout->SetTypography(fonts->tabular.Get(), {0, length}), error)) return {};
+        !require(layout->SetTypography(fonts->tabular.Get(), {0, length}), error))
+        return {};
     if (bold) {
         // Some Segoe UI Semibold tnum glyphs are narrower than the other digits.
         ComPtr<IDWriteTextLayout1> spacing;
@@ -78,10 +86,11 @@ MeasuredText DirectWriteMeasurer::layout(std::string_view text, float size, bool
     DWRITE_TEXT_METRICS metrics{};
     DWRITE_LINE_METRICS line{};
     UINT32 count = 0;
-    if (!require(layout->GetMetrics(&metrics), error) || !require(layout->GetLineMetrics(&line, 1, &count), error)) return {};
+    if (!require(layout->GetMetrics(&metrics), error) || !require(layout->GetLineMetrics(&line, 1, &count), error))
+        return {};
     MeasuredText result{layout.Get(), metrics.widthIncludingTrailingWhitespace, line.baseline, line.height};
     auto& run = bucket.runs[bucket.next++ % std::size(bucket.runs)];
     run = {Text(text), size, bold, std::move(layout), result.advance, result.baseline, result.height};
     return result;
 }
-}
+} // namespace px

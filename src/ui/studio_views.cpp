@@ -34,7 +34,8 @@ CaptionButton Studio::captionAt(float x, float y) const {
 }
 bool Studio::isCaptionDrag(float x, float y) const {
     if (y < 0 || y >= Tokens::commandH || x < 0 || x >= impl->width - Tokens::captionW ||
-        impl->scrub.contains(x, y)) return false;
+        impl->scrub.contains(x, y))
+        return false;
     return std::ranges::none_of(impl->targets, [=](const Target& t) { return t.r.contains(x, y); });
 }
 void Studio::Impl::drawCaption(Painter& p) const {
@@ -133,7 +134,9 @@ void Studio::Impl::header(Workspace& w) {
         const float used = lotW + measure.advance(name, 12, true);
         const R save{crumb, 8, nameW, 28};
         const auto first = command(save);
-        if (lotW) centerText({crumb, 0, lotW, s.layout.bar.h}, middle(measure, lot, lotW - 16, 12, false) + "  /", {12, muted});
+        if (lotW)
+            centerText({crumb, 0, lotW, s.layout.bar.h}, middle(measure, lot, lotW - 16, 12, false) + "  /",
+                       {12, muted});
         if (menu == Act::save) menuBox = save;
         centerText({crumb + lotW, 0, deviceW, s.layout.bar.h}, name, {12, primary, true});
         if (pill) {
@@ -154,8 +157,8 @@ void Studio::Impl::header(Workspace& w) {
         beginSegments(viewPill, x);
         for (Str family : {"Transfer", "Output"}) {
             const size_t match = ivRow(w, s.selected, family);
-            tab(family, family == "Transfer" ? 68.f : 62.f, match == Str::npos ? Act::none : Act::ivView,
-                match, data && data->family == family);
+            tab(family, family == "Transfer" ? 68.f : 62.f, match == Str::npos ? Act::none : Act::ivView, match,
+                data && data->family == family);
         }
         x += 11;
     }
@@ -164,13 +167,14 @@ void Studio::Impl::header(Workspace& w) {
         box({x, 5, sweepW, 34}, raised, Tokens::control);
         x += 3;
         beginSegments(branchPill, x);
-        tab(compact ? "Fwd" : "Forward", compact ? shortW : forwardW,
-            branches.empty() ? Act::none : Act::branch, forward, !both && branchIndex == forward);
+        tab(compact ? "Fwd" : "Forward", compact ? shortW : forwardW, branches.empty() ? Act::none : Act::branch,
+            forward, !both && branchIndex == forward);
         tab(compact ? "Bwd" : "Backward", compact ? shortW : backwardW,
             forward + 1 < branches.size() ? Act::branch : Act::none, forward + 1, !both && branchIndex != forward);
         tab("Dual", dualW, forward + 1 < branches.size() ? Act::branch : Act::none, branches.size(), both);
-        if (pairs) compactButton({x + 11, 8, 60, 28}, "Pair " + std::to_string(branchIndex / 2 + 1),
-                                 Act::branch, (forward + 2) % branches.size(), Chevron::right);
+        if (pairs)
+            compactButton({x + 11, 8, 60, 28}, "Pair " + std::to_string(branchIndex / 2 + 1), Act::branch,
+                          (forward + 2) % branches.size(), Chevron::right);
     } else if (group) {
         box({x, 5, 122, 34}, raised, Tokens::control);
         x += 3;
@@ -182,10 +186,12 @@ void Studio::Impl::header(Workspace& w) {
             centerText({scrub.x + scrub.w + 12, 8, 88, 28},
                        middle(measure, branchName(branches[gate]), 88, 12, true), {12, shade, true});
             line(scrub.x, 22, scrub.x + scrub.w, 22, edge, 3);
-            add(Mark::dot, {scrub.x + scrub.w * gate / std::max<size_t>(1, branches.size() - 1), 22}, colors[accent], 4);
+            add(Mark::dot, {scrub.x + scrub.w * gate / std::max<size_t>(1, branches.size() - 1), 22},
+                colors[accent], 4);
         }
     } else if (output && !branches.empty())
-        button({x, 8, 136, 28}, middle(measure, branchName(branches[gate]), 110, 12, true), Act::gate, {.chevron = Chevron::right});
+        button({x, 8, 136, 28}, middle(measure, branchName(branches[gate]), 110, 12, true), Act::gate,
+               {.chevron = Chevron::right});
 }
 void Studio::Impl::recentRail() {
     const R rail = s.layout.rail;
@@ -199,8 +205,7 @@ void Studio::Impl::recentRail() {
 
     const size_t rows = std::min<size_t>(5, s.recentSessions.size());
     const float top = rail.y + headerH, rowH = stacked ? 40.f : 56.f;
-    if (!rows)
-        centerText({pad, top, rail.w - 2 * pad, 32}, "No recent sessions yet", {Tokens::body, muted});
+    if (!rows) centerText({pad, top, rail.w - 2 * pad, 32}, "No recent sessions yet", {Tokens::body, muted});
     for (size_t i = 0; i < rows; ++i) {
         const R row{8, top + i * rowH, rail.w - 16, rowH};
         hoverBox(insetRect(row, {0, 1, 0, 1}), Act::openRecent, i);
@@ -231,8 +236,7 @@ void Studio::Impl::recentRail() {
 void Studio::Impl::welcome() {
     const R canvas = s.layout.stage;
     box(canvas, welcomeBg);
-    if (s.dragHover)
-        add(Mark::highlight, insetRect(canvas, {10, 10, 10, 10}), colors[accent], Tokens::card, 1);
+    if (s.dragHover) add(Mark::highlight, insetRect(canvas, {10, 10, 10, 10}), colors[accent], Tokens::card, 1);
 
     const bool compact = canvas.h < 480;
     const float span = std::min(460.f, canvas.w - 32);
@@ -268,8 +272,9 @@ void Studio::Impl::welcome() {
     line(x, y, x + span, y, edge);
     centerText({x, y, span, headingH}, "Keyboard shortcuts", {Tokens::body, muted, true});
     y += headingH;
-    constexpr struct { Str label, key; } shortcuts[]{
-        {"Open measurement folder", "Ctrl+O"}, {"Toggle theme", "T"}, {"Open keyboard guide", "?"}};
+    constexpr struct {
+        Str label, key;
+    } shortcuts[]{{"Open measurement folder", "Ctrl+O"}, {"Toggle theme", "T"}, {"Open keyboard guide", "?"}};
     for (const auto& shortcut : shortcuts) {
         const float keyW = std::max(22.f, measure.advance(shortcut.key, Tokens::small, true) + 16);
         const R chip{x + span - keyW, y + (rowH - 22) / 2, keyW, 22};
@@ -286,7 +291,8 @@ void Studio::Impl::welcome() {
         std::ranges::replace(notice, '\r', ' ');
         std::ranges::replace(notice, '\n', ' ');
         box(status, infoFill, Tokens::pill);
-        centerText(text, middle(measure, notice, text.w, Tokens::small, false), {Tokens::small, infoInk, false, 1});
+        centerText(text, middle(measure, notice, text.w, Tokens::small, false),
+                   {Tokens::small, infoInk, false, 1});
     }
     recentRail();
 }
@@ -296,8 +302,10 @@ void Studio::Impl::dropOverlay() {
     add(Mark::highlight, insetRect(workspace, {8, 8, 8, 8}), colors[accent], Tokens::card);
     const R card{(width - 260) / 2, workspace.y + (workspace.h - 56) / 2, 260, 56};
     plate(card, surface, edge, Tokens::card);
-    centerText({card.x, card.y + 8, card.w, 20}, "Drop files or folders to add", {Tokens::title, primary, true, 1});
-    centerText({card.x, card.y + 28, card.w, 20}, "Drop .paramex to open session", {Tokens::small, muted, false, 1});
+    centerText({card.x, card.y + 8, card.w, 20}, "Drop files or folders to add",
+               {Tokens::title, primary, true, 1});
+    centerText({card.x, card.y + 28, card.w, 20}, "Drop .paramex to open session",
+               {Tokens::small, muted, false, 1});
 }
 void Studio::Impl::selectDevice(Workspace& w, size_t row) {
     if (!s.tlm && row < w.results.size()) {
@@ -312,9 +320,9 @@ void Studio::Impl::selectDevice(Workspace& w, size_t row) {
     select(row);
     s.outputView = !s.tlm && row < w.results.size() && w.results[row].family == "Output";
 }
-void Studio::Impl::enterTab(bool tlm, size_t row) {
+void Studio::Impl::enterTab(bool toTlm, size_t row) {
     s.dismissTransient();
-    s.tlm = tlm;
+    s.tlm = toTlm;
     query.clear();
     filter = 0;
     comparing = false;
@@ -336,12 +344,18 @@ void Studio::Impl::setTab(Workspace& w, bool toTlm) {
 StudioAction Studio::Impl::activate(Workspace& w, const Target& t) {
     dirty = true;
     switch (t.act) {
-    case Act::toggleRail: railClosed = !railClosed; break;
-    case Act::toggleInspector:
-        if (compactInspector) overlayOpen = !overlayOpen;
-        else inspectorClosed = !inspectorClosed;
+    case Act::toggleRail:
+        railClosed = !railClosed;
         break;
-    case Act::toggleTable: tableClosed = !tableClosed; break;
+    case Act::toggleInspector:
+        if (compactInspector)
+            overlayOpen = !overlayOpen;
+        else
+            inspectorClosed = !inspectorClosed;
+        break;
+    case Act::toggleTable:
+        tableClosed = !tableClosed;
+        break;
     case Act::clearSearch:
         query.clear();
         railScroll = 0;
@@ -352,7 +366,10 @@ StudioAction Studio::Impl::activate(Workspace& w, const Target& t) {
         searching = true;
         s.resetCaret();
         break;
-    case Act::filter: filter = t.index; railScroll = 0; break;
+    case Act::filter:
+        filter = t.index;
+        railScroll = 0;
+        break;
     case Act::compare:
         comparing = !comparing;
         if (comparing && compared.empty() && s.selected < w.results.size()) {
@@ -365,13 +382,16 @@ StudioAction Studio::Impl::activate(Workspace& w, const Target& t) {
     case Act::check:
         if (t.index != s.selected) {
             if (!std::erase(compared, t.index)) {
-                if (compared.size() < 5) compared.push_back(t.index);
-                else s.message = "Compare up to six devices. Clear a check first.";
+                if (compared.size() < 5)
+                    compared.push_back(t.index);
+                else
+                    s.message = "Compare up to six devices. Clear a check first.";
             }
         }
         break;
     case Act::resetAll:
-        if (!s.readOnly) for (const auto& b : bands) w.reset(s.selected, b.metric, b.branch);
+        if (!s.readOnly)
+            for (const auto& b : bands) w.reset(s.selected, b.metric, b.branch);
         break;
     case Act::theme:
         s.dark = !s.dark;
@@ -379,8 +399,10 @@ StudioAction Studio::Impl::activate(Workspace& w, const Target& t) {
     case Act::zoom:
         zoom = zoom < 0 ? int(t.index) : -1;
         break;
-    case Act::loadFiles: return StudioAction::loadFiles;
-    case Act::loadFolder: return StudioAction::loadFolder;
+    case Act::loadFiles:
+        return StudioAction::loadFiles;
+    case Act::loadFolder:
+        return StudioAction::loadFolder;
     case Act::openRecent:
     case Act::removeRecent:
         s.openRecentPath = s.recentSessions[t.index];
@@ -459,7 +481,8 @@ StudioAction Studio::Impl::activate(Workspace& w, const Target& t) {
             inspectorBound = s.layout.inspector.contains(t.r.x, t.r.y);
             boundIndex = t.index / 2;
             auto& b = bands[boundIndex];
-            setField(t.index % 2 ? Field::upper : Field::lower, t.editorRect(), number(t.index % 2 ? b.right : b.left));
+            setField(t.index % 2 ? Field::upper : Field::lower, t.editorRect(),
+                     number(t.index % 2 ? b.right : b.left));
             return StudioAction::edit;
         }
         break;

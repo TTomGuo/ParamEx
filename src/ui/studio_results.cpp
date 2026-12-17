@@ -60,8 +60,9 @@ ResultsTable::ResultsTable(const Studio::Impl& view, const Workspace& w) {
             }
     condition = reference ? Str(reference->conditionFor(branch)) : Str{};
     const bool linear = reference && findMetric(*reference, "gm_max", branch);
-    const char* transfer[]{"Device", linear ? "mu_lin" : "mu_sat", linear ? "r_lin" : "r_sat",
-                           "VT", "Von", "SS", "Ion/Ioff", "DeltaVT"};
+    const char* transfer[]{
+        "Device", linear ? "mu_lin" : "mu_sat", linear ? "r_lin" : "r_sat", "VT", "Von", "SS", "Ion/Ioff",
+        "DeltaVT"};
     constexpr const char* drain[]{"Device", "V_{GS}", "Ron", "g_ohmic", "ro", "gds", "VA", "lambda"};
     constexpr const char* group[]{"Group", "V_{GS}", "RcW", "Rsh", "LT", "mu0", "Rc", "2Rc"};
     const auto* keys = tr ? transfer : out ? drain : group;
@@ -88,21 +89,32 @@ ResultsTable::ResultsTable(const Studio::Impl& view, const Workspace& w) {
             Str pill = st == State::error ? "No valid data" : "";
             if (st == State::error && a.analysis.metrics.empty() && a.source.ends_with(".xlsx")) {
                 Str problem = a.analysis.diagnostics.empty() ? Str{} : a.analysis.diagnostics.front();
-                pill = problem.find("SHA-256") != Str::npos ? "Source mismatch"
+                pill = problem.find("SHA-256") != Str::npos              ? "Source mismatch"
                        : problem.starts_with("Cannot open missing file") ? "Missing file"
-                       : problem.starts_with("Cannot open ") ? "Cannot open file"
-                       : problem.find("ZIP") != Str::npos || problem.find("workbook XML") != Str::npos ? "Corrupt workbook"
-                       : "Rejected sheet";
+                       : problem.starts_with("Cannot open ")             ? "Cannot open file"
+                       : problem.find("ZIP") != Str::npos || problem.find("workbook XML") != Str::npos
+                           ? "Corrupt workbook"
+                           : "Rejected sheet";
             }
-            auto& entry = rows.emplace_back(TableRow{i, series, s.tlm ? a.substrate : a.device, a.cohort,
-                                                     a.conditionFor(br), br, st, a.excluded, manual,
-                                                     tr && !measured && !a.analysis.metrics.empty(), pill, {}});
+            auto& entry = rows.emplace_back(TableRow{i,
+                                                     series,
+                                                     s.tlm ? a.substrate : a.device,
+                                                     a.cohort,
+                                                     a.conditionFor(br),
+                                                     br,
+                                                     st,
+                                                     a.excluded,
+                                                     manual,
+                                                     tr && !measured && !a.analysis.metrics.empty(),
+                                                     pill,
+                                                     {}});
             for (int k = firstMetric; k < 8; ++k) {
                 const auto& col = columns[k];
                 const auto* m = findMetric(a, col.key, col.key == "DeltaVT" ? Str(pair) : br);
                 entry.cells[k] = view.currentValue(m, &a == active) * col.scale;
                 if (m && col.key == "SS" && m->status == "Err")
-                    entry.pill = m->reason.starts_with("Insufficient leakage-qualified") ? "SS leakage-limited" : "SS rejected";
+                    entry.pill = m->reason.starts_with("Insufficient leakage-qualified") ? "SS leakage-limited"
+                                                                                         : "SS rejected";
             }
         };
         if (tr)
@@ -111,10 +123,11 @@ ResultsTable::ResultsTable(const Studio::Impl& view, const Workspace& w) {
             size_t n = 0;
             if (out) {
                 for (const auto& c : curvesFor(a, "Output")) row(c.branch, n++);
-            } else for (const auto& step : a.analysis.tlmGates) {
-                if (view.sweep || step.branch == branch) row(step.branch, n);
-                ++n;
-            }
+            } else
+                for (const auto& step : a.analysis.tlmGates) {
+                    if (view.sweep || step.branch == branch) row(step.branch, n);
+                    ++n;
+                }
             if (!n) row({}, 0);
         }
     }
@@ -128,11 +141,11 @@ ResultsTable::ResultsTable(const Studio::Impl& view, const Workspace& w) {
         const auto key = columns[k].key;
         values.clear();
         for (auto& d : averages)
-            if (d.result->cohort == reference->cohort && d.result->family == family &&
-                d.condition == condition && d.metric->key == key &&
-                d.metric->branch == (key == "DeltaVT" ? Str(pair) : branch)) {
+            if (d.result->cohort == reference->cohort && d.result->family == family && d.condition == condition &&
+                d.metric->key == key && d.metric->branch == (key == "DeltaVT" ? Str(pair) : branch)) {
                 values.push_back(d.value * columns[k].scale);
-                if (key != "DeltaVT") contributes[{d.result->substrate, d.result->device}] |= std::isfinite(d.value);
+                if (key != "DeltaVT")
+                    contributes[{d.result->substrate, d.result->device}] |= std::isfinite(d.value);
             }
         columns[k].overall = summarize(key, values);
     }
@@ -170,9 +183,14 @@ Text Studio::resultsTsv(Workspace& w) {
         }
         for (int k = table.firstMetric; k < 8; ++k) tsv.append(number(row.cells[k])).append("\t");
         if (row.manual && !row.excluded && row.state != State::ok) tsv += "Manual / ";
-        tsv.append(row.excluded ? "Excluded" : row.notMeasured ? "Not measured" :
-                   row.state == State::error ? "Rejected" : row.state == State::geometry ? "Geometry" :
-                   row.state == State::warn ? "Warn" : row.manual ? "Manual" : "Auto").append("\r\n");
+        tsv.append(row.excluded                   ? "Excluded"
+                   : row.notMeasured              ? "Not measured"
+                   : row.state == State::error    ? "Rejected"
+                   : row.state == State::geometry ? "Geometry"
+                   : row.state == State::warn     ? "Warn"
+                   : row.manual                   ? "Manual"
+                                                  : "Auto")
+            .append("\r\n");
     }
     constexpr Str labels[]{"Mean", "SD", "CoV (%)", "GSD", "n", "Rejected"};
     for (size_t i = 0; i < std::size(labels); ++i) {
@@ -203,7 +221,8 @@ struct Drawer {
     float widths[9]{}, xs[9]{};
 
     Drawer(Studio::Impl& studio, const ResultsTable& data)
-        : view(studio), table(data), r(insetRect(studio.s.layout.drawer, {0, 34, 0, 0})), tr(data.firstMetric == 1) {
+        : view(studio), table(data), r(insetRect(studio.s.layout.drawer, {0, 34, 0, 0})),
+          tr(data.firstMetric == 1) {
         // At the minimum 512 DIP drawer width, leave room for partial counts and exponents.
         widths[0] = std::clamp(r.w * (tr ? .135f : .18f), 90.f, 156.f);
         widths[8] = std::clamp(r.w * .15f, 72.f, 136.f);
@@ -246,7 +265,8 @@ void Drawer::header() {
         if (view.measure.advance(title, 11) > cellRect(k, r.y).w) title = metricName(col.key);
         cell(k, r.y, title, 11, muted, false, drawerHeaderH);
     }
-    cell(8, r.y, tr && view.both ? Text(table.branch) + " status" : "Status", Tokens::small, muted, false, drawerHeaderH);
+    cell(8, r.y, tr && view.both ? Text(table.branch) + " status" : "Status", Tokens::small, muted, false,
+         drawerHeaderH);
 }
 
 void Drawer::rows(float top, float bottom) {
@@ -263,16 +283,20 @@ void Drawer::rows(float top, float bottom) {
             view.mobilities.push_back(value);
             if (i != selectedRow) view.otherPeak = std::max(view.otherPeak, value);
         }
-    if (selectedRow >= 0 && view.tableCapacity && (selectedRow != view.lastTableRow || view.tableCapacity < previousCapacity))
-        view.tableScroll = std::clamp(view.tableScroll, std::max(0, selectedRow - view.tableCapacity + 1), selectedRow);
+    if (selectedRow >= 0 && view.tableCapacity &&
+        (selectedRow != view.lastTableRow || view.tableCapacity < previousCapacity))
+        view.tableScroll =
+            std::clamp(view.tableScroll, std::max(0, selectedRow - view.tableCapacity + 1), selectedRow);
     view.lastTableRow = selectedRow;
     view.tableScroll = std::clamp(view.tableScroll, 0, std::max(0, count - view.tableCapacity));
     for (int i = view.tableScroll; i < std::min(count, view.tableScroll + view.tableCapacity); ++i) {
         const auto& row = table.rows[i];
         const float y = top + Tokens::rowH * (i - view.tableScroll);
         R rect{r.x, y, r.w, Tokens::rowH};
-        if (i == selectedRow) view.box(rect, selectedFill);
-        else if (rect.contains(view.pointerX, view.pointerY)) view.box(rect, raised);
+        if (i == selectedRow)
+            view.box(rect, selectedFill);
+        else if (rect.contains(view.pointerX, view.pointerY))
+            view.box(rect, raised);
         if (!view.mobilities.empty())
             view.add(Mark::mobilityBar, {xs[1] + 6, y + 14, widths[1] - 58, 4}, view.colors[accent], 2, i).live =
                 view.dragging >= 0;
@@ -284,7 +308,8 @@ void Drawer::rows(float top, float bottom) {
         const auto ink = row.excluded ? muted : primary;
         cell(0, y, name, 12, row.state == State::error ? muted : ink, active, showDrain ? 16.f : rect.h);
         if (showDrain)
-            cell(0, y + 16, middle(view.measure, row.condition, cellRect(0, y).w, 10, false), 10, muted, false, 16);
+            cell(0, y + 16, middle(view.measure, row.condition, cellRect(0, y).w, 10, false), 10, muted, false,
+                 16);
         if (!tr) {
             Text bias = branchName(row.branch);
             if (bias.starts_with("V_{GS} = ")) bias.erase(0, 9);
@@ -338,7 +363,8 @@ void Drawer::overall(float bottom) {
     auto label = cellRect(0, bottom);
     label.h = overallFooterH;
     const auto title = "Overall (n = " + std::to_string(n) + ")";
-    const auto baseline = view.centerText(label, title,
+    const auto baseline = view.centerText(
+        label, title,
         {std::min(valueSz, valueSz * label.w / view.measure.advance(title, valueSz, true)), primary, true});
     for (int k = table.firstMetric; k < 8; ++k) {
         const auto key = table.columns[k].key;
@@ -381,7 +407,8 @@ void Drawer::overall(float bottom) {
     if (table.rejected) {
         const auto rect = cellRect(8, bottom);
         const auto rejected = std::to_string(table.rejected) + " rejected";
-        view.baselineText(rect, baseline, rejected, {std::min(11.f, 11 * rect.w / view.measure.advance(rejected, 11)), muted});
+        view.baselineText(rect, baseline, rejected,
+                          {std::min(11.f, 11 * rect.w / view.measure.advance(rejected, 11)), muted});
     }
 }
 } // namespace
@@ -400,8 +427,9 @@ void Studio::Impl::drawer(const Workspace& w) {
     if (r.h <= Tokens::headerH) return;
     const ResultsTable table(*this, w);
     const auto excluded = std::ranges::count_if(table.rows, &TableRow::excluded);
-    centerText({r.x + 145, r.y, 240, 34}, std::to_string(table.devices) + " included · " +
-               std::to_string(excluded) + " excluded", {11, muted});
+    centerText({r.x + 145, r.y, 240, 34},
+               std::to_string(table.devices) + " included · " + std::to_string(excluded) + " excluded",
+               {11, muted});
     Drawer panel(*this, table);
     const float bottom = std::max(r.y + r.h - overallFooterH, panel.r.y + drawerHeaderH);
     panel.header();

@@ -10,7 +10,7 @@ struct StudioTestAccess {
         return *s.impl;
     }
 };
-}
+} // namespace px
 
 namespace px::test {
 namespace fs = std::filesystem;
@@ -25,8 +25,10 @@ struct Fixture {
 
 bool separate(const StudioRect& a, const StudioRect& b);
 StudioAction click(Studio& view, Workspace& work, float x, float y);
-StudioRect target(Studio& view, Workspace& work, ui::Act act, size_t index = Text::npos, size_t series = Text::npos);
-StudioAction press(Studio& view, Workspace& work, ui::Act act, size_t index = Text::npos, size_t series = Text::npos);
+StudioRect target(Studio& view, Workspace& work, ui::Act act, size_t index = Text::npos,
+                  size_t series = Text::npos);
+StudioAction press(Studio& view, Workspace& work, ui::Act act, size_t index = Text::npos,
+                   size_t series = Text::npos);
 
 void checkWorkbench(Workspace& work);
 void checkControls(const Workspace& fixture);

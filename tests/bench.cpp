@@ -17,7 +17,8 @@ double elapsed(Clock::time_point start) {
 void report(const char* label, Vector<double> times) {
     std::ranges::sort(times);
     const auto n = times.size();
-    std::printf("%s median %.3f p95 %.3f\n", label, (times[(n-1)/2] + times[n/2]) / 2, times[n - 1 - n/20]);
+    std::printf("%s median %.3f p95 %.3f\n", label, (times[(n - 1) / 2] + times[n / 2]) / 2,
+                times[n - 1 - n / 20]);
 }
 void batch(const char* label, auto run) {
     run();
@@ -41,25 +42,26 @@ void generate(const fs::path& dir) {
         const double scale = 1e-7 * (1 + i * .01);
         Text transfer = "SetupTitle,Transfer\nW,200,um\nL,20,um\nCi,36,nF/cm2\nMeasurement.Bias,VDS,20\n"
                         "DataName,VG [V],ID [A]\n";
-        Grid gates = {{"W",200.,"um"},{"L",20.,"um"},{"Ci",36.,"nF/cm2"},{"VDS",20.},{"VG [V]","ID [A]"}};
+        Grid gates = {
+            {"W", 200., "um"}, {"L", 20., "um"}, {"Ci", 36., "nF/cm2"}, {"VDS", 20.}, {"VG [V]", "ID [A]"}};
         for (int j = -60; j <= 140; ++j) {
-            double v = j / 10., t = v - 2, a = scale * (t < 1 ? std::pow(10., t - 1) : t*t);
+            double v = j / 10., t = v - 2, a = scale * (t < 1 ? std::pow(10., t - 1) : t * t);
             transfer += "DataValue," + number(v) + ',' + number(a) + '\n';
-            gates.push_back({v,a});
+            gates.push_back({v, a});
         }
         save("transfer" + id + ".csv", transfer);
         if (i > 20) continue;
 
         Text output = "SetupTitle,Output\nDataName,VG [V],VD [V],ID [A]\n";
-        Grid drains = {{"VG [V]","VD [V]","ID [A]"}};
+        Grid drains = {{"VG [V]", "VD [V]", "ID [A]"}};
         for (double g : {4., 6., 8.})
             for (int j = 0; j <= 80; ++j) {
                 double v = j * .05, a = scale * g * (v < 1 ? v : 1 + .01 * (v - 1));
                 output += "DataValue," + number(g) + ',' + number(v) + ',' + number(a) + '\n';
-                drains.push_back({g,v,a});
+                drains.push_back({g, v, a});
             }
         save("output" + id + ".csv", output);
-        save("pair" + id + ".xlsx", writeWorkbook({{"Transfer",gates},{"Output",drains}},error));
+        save("pair" + id + ".xlsx", writeWorkbook({{"Transfer", gates}, {"Output", drains}}, error));
 
         Text tlm = "SetupTitle,TLM\nW,200,um\nL," + id + ",um\nDataName,VD [V],ID [A]\n";
         for (int j = 1; j <= 40; ++j) {
@@ -72,12 +74,14 @@ void generate(const fs::path& dir) {
 
 void cli(const fs::path& input, const fs::path& out) {
     auto exe = fs::absolute("dist/ParamEx.exe");
-    auto command = L"\"" + exe.wstring() + L"\" --extract \"" + input.wstring() + L"\" --out \"" + out.wstring() + L"\"";
+    auto command =
+        L"\"" + exe.wstring() + L"\" --extract \"" + input.wstring() + L"\" --out \"" + out.wstring() + L"\"";
     STARTUPINFOW startup{};
     startup.cb = sizeof startup;
     PROCESS_INFORMATION process{};
     const auto start = Clock::now();
-    CHECK(CreateProcessW(exe.c_str(), command.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup, &process));
+    CHECK(CreateProcessW(exe.c_str(), command.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup,
+                         &process));
     CloseHandle(process.hThread);
     if (WaitForSingleObject(process.hProcess, 90000) != WAIT_OBJECT_0) {
         TerminateProcess(process.hProcess, 1);
@@ -129,8 +133,10 @@ void frames(Workspace& work) {
             view.animationsEnabled = false;
         }
         const auto start = Clock::now();
-        if (i < 100) view.move(work, x + float(i % 25 - 12) * 2, y);
-        else CHECK(view.hover(i % 2 ? -1.f : open.x + 4, i % 2 ? -1.f : open.y + 4));
+        if (i < 100)
+            view.move(work, x + float(i % 25 - 12) * 2, y);
+        else
+            CHECK(view.hover(i % 2 ? -1.f : open.x + 4, i % 2 ? -1.f : open.y + 4));
         const auto event = elapsed(start);
         paint();
         frame.push_back(elapsed(start));
@@ -138,8 +144,8 @@ void frames(Workspace& work) {
         CHECK(!view.animating());
         if (i == 0) CHECK(StudioTestAccess::layout(view, work).dragMoved);
     }
-    report("Drag us", {cpu.begin(), cpu.begin()+100});
-    report("Hover us", {cpu.begin()+100, cpu.end()});
+    report("Drag us", {cpu.begin(), cpu.begin() + 100});
+    report("Hover us", {cpu.begin() + 100, cpu.end()});
     report("Interactive event+build+present us", cpu);
     report("Interactive incl. Surface us", frame);
     // Measure easing separately from the reduced-motion crossings above.
@@ -186,20 +192,23 @@ void benchmark(const fs::path& fixedInput) {
     Fixture fixture(true);
     frames(fixture.work);
     const auto input = fixture.dir / "batch";
-    if (fixedInput.empty()) generate(input);
-    else fs::copy(fixedInput, input, fs::copy_options::recursive);
+    if (fixedInput.empty())
+        generate(input);
+    else
+        fs::copy(fixedInput, input, fs::copy_options::recursive);
     Text error;
     const auto dir = pathText(input);
     auto files = listFiles(dir, error);
     CHECK(error.empty() && files.size() == 100);
     auto parse = [&](std::string_view ext, size_t expected) {
         size_t count = 0;
-        for (auto& path : files) if (path.ends_with(ext)) {
-            auto bytes = readBytes(path, error);
-            CHECK(error.empty());
-            count += readMeasurement(path, bytes, error).size();
-            CHECK(error.empty());
-        }
+        for (auto& path : files)
+            if (path.ends_with(ext)) {
+                auto bytes = readBytes(path, error);
+                CHECK(error.empty());
+                count += readMeasurement(path, bytes, error).size();
+                CHECK(error.empty());
+            }
         CHECK(count == expected);
     };
     batch("CSV ms", [&] { parse(".csv", 80); });
@@ -207,7 +216,7 @@ void benchmark(const fs::path& fixedInput) {
     batch("Parse 100 ms", [&] { parse("", 120); });
     batch("Parse+extract 100 ms", [&] {
         Workspace work;
-        CHECK(work.load({&dir,1}, error) && work.results.size() == 121);
+        CHECK(work.load({&dir, 1}, error) && work.results.size() == 121);
         CHECK(work.results.back().family == "TLM" && !work.results.back().analysis.tlmGates.empty());
     });
     Workspace work;
@@ -223,8 +232,7 @@ void benchmark(const fs::path& fixedInput) {
         CHECK(copy.results.size() == 100 && !copy.results.back().source.empty());
     });
     Text repeated = "SetupTitle,Transfer\nMeasurement.Bias,VDS,20\n";
-    for (int i = 0; i < 500; ++i)
-        repeated += "DataName,VG [V],ID [A]\nDataValue,1,1e-8\nDataValue,2,2e-8\n";
+    for (int i = 0; i < 500; ++i) repeated += "DataName,VG [V],ID [A]\nDataValue,1,1e-8\nDataValue,2,2e-8\n";
     batch("500 same-title sweep blocks ms", [&] {
         auto blocks = readMeasurement("many.csv", repeated, error);
         CHECK(error.empty() && blocks.size() == 500 && blocks.back().name == "Transfer [500]");
@@ -234,8 +242,7 @@ void benchmark(const fs::path& fixedInput) {
     lot.name = "Lot";
     auto& wafer = lot.substrates.emplace_back();
     wafer.name = "Wafer";
-    for (int i = 10000; i < 15000; ++i)
-        wafer.devices.emplace_back().name = "Device " + std::to_string(i);
+    for (int i = 10000; i < 15000; ++i) wafer.devices.emplace_back().name = "Device " + std::to_string(i);
     batch("Write session 5000 devices ms", [&] {
         auto text = writeSession(session, error);
         CHECK(error.empty() && !text.empty());
@@ -246,8 +253,7 @@ void benchmark(const fs::path& fixedInput) {
         CHECK(error.empty() && !bytes.empty());
     });
     batch("Export CSV ms", [&] {
-        for (const auto& sheet : sheets)
-            CHECK(!writeCsv(sheet.rows, error).empty() && error.empty());
+        for (const auto& sheet : sheets) CHECK(!writeCsv(sheet.rows, error).empty() && error.empty());
     });
     cli(input, fixture.dir / "results");
 }

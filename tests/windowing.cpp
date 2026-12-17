@@ -44,8 +44,7 @@ void checkWindowing(const px::Text& directory) {
     savePlacement(file, secondary);
     const auto saved = loadPlacement(file);
     CHECK(saved && EqualRect(&saved->normal, &secondary.normal) && saved->dpi == 120 && saved->maximized);
-    for (auto bad : {"{", "[]", "{}",
-                     R"({"left":0,"top":0,"right":10,"bottom":10,"dpi":0,"maximized":false})",
+    for (auto bad : {"{", "[]", "{}", R"({"left":0,"top":0,"right":10,"bottom":10,"dpi":0,"maximized":false})",
                      R"({"left":0,"top":0,"right":-1,"bottom":10,"dpi":96,"maximized":false})",
                      R"({"left":0,"top":0,"right":1e30,"bottom":10,"dpi":96,"maximized":true})",
                      R"({"left":0,"top":0,"right":10,"bottom":10,"dpi":96,"maximized":1})"}) {

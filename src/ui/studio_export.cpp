@@ -35,7 +35,8 @@ bool Studio::exportView(Workspace& w, StudioAction action, const Text& path, Tex
     page.box({0, 0, page.width, page.height}, surface);
     page.inspect(w.results[selected], {0, 0, page.width, page.height});
     if (action == StudioAction::png)
-        return writePreviewPng(path, unsigned(page.width), unsigned(page.height), 300,
+        return writePreviewPng(
+            path, unsigned(page.width), unsigned(page.height), 300,
             [](Painter& p, float, float, void* data) { static_cast<Impl*>(data)->present(p); }, &page, error);
     const auto bytes = page.svg(error);
     return error.empty() && writeBytes(path, bytes, error);
@@ -53,11 +54,12 @@ Text Studio::Impl::svg(Text& error) const {
         Text color = rgb;
         if (i.color >> 24) color += "\" opacity=\"" + n((i.color >> 24) / 255.);
         auto rect = [&] {
-            return "<rect x=\"" + n(r.x) + "\" y=\"" + n(r.y) + "\" width=\"" + n(r.w) +
-                   "\" height=\"" + n(r.h) + "\"";
+            return "<rect x=\"" + n(r.x) + "\" y=\"" + n(r.y) + "\" width=\"" + n(r.w) + "\" height=\"" + n(r.h) +
+                   "\"";
         };
         auto dot = [&](Point p, float radius) {
-            out += "<circle cx=\"" + n(p.x) + "\" cy=\"" + n(p.y) + "\" r=\"" + n(radius) + "\" fill=\"" + color + "\"/>\n";
+            out += "<circle cx=\"" + n(p.x) + "\" cy=\"" + n(p.y) + "\" r=\"" + n(radius) + "\" fill=\"" + color +
+                   "\"/>\n";
         };
         auto path = [&](std::span<const Point> points, float thickness, bool dashed) {
             out += "<path fill=\"none\" stroke=\"" + color + "\" stroke-width=\"" + n(thickness) + "\"";
@@ -65,21 +67,30 @@ Text Studio::Impl::svg(Text& error) const {
             out += " d=\"";
             bool start = true;
             for (auto p : points) {
-                if (!std::isfinite(p.x) || !std::isfinite(p.y)) { start = true; continue; }
+                if (!std::isfinite(p.x) || !std::isfinite(p.y)) {
+                    start = true;
+                    continue;
+                }
                 out += (start ? "M" : "L") + n(p.x) + " " + n(p.y);
                 start = false;
             }
             out += "\"/>\n";
         };
         switch (i.mark) {
-        case Mark::fill: out += rect() + " rx=\"" + n(i.size) + "\" fill=\"" + color + "\"/>\n"; break;
+        case Mark::fill:
+            out += rect() + " rx=\"" + n(i.size) + "\" fill=\"" + color + "\"/>\n";
+            break;
         case Mark::clip: {
             const auto id = "plot" + std::to_string(++clip);
             out += "<clipPath id=\"" + id + "\">" + rect() + "/></clipPath><g clip-path=\"url(#" + id + ")\">\n";
             break;
         }
-        case Mark::endClip: out += "</g>\n"; break;
-        case Mark::dot: dot({r.x, r.y}, i.size); break;
+        case Mark::endClip:
+            out += "</g>\n";
+            break;
+        case Mark::dot:
+            dot({r.x, r.y}, i.size);
+            break;
         case Mark::line: {
             Point pts[]{{r.x, r.y}, {r.w, r.h}};
             path(pts, i.size, false);
@@ -88,8 +99,10 @@ Text Studio::Impl::svg(Text& error) const {
         case Mark::trace: {
             const auto& tr = traces[i.flags];
             if (tr.dots) {
-                for (auto p : tr.points) if (std::isfinite(p.x) && std::isfinite(p.y)) dot(p, i.size);
-            } else path(tr.points, i.size, tr.dashed);
+                for (auto p : tr.points)
+                    if (std::isfinite(p.x) && std::isfinite(p.y)) dot(p, i.size);
+            } else
+                path(tr.points, i.size, tr.dashed);
             break;
         }
         case Mark::fit: {
@@ -103,10 +116,17 @@ Text Studio::Impl::svg(Text& error) const {
         case Mark::text: {
             const bool vertical = i.mark == Mark::verticalText;
             const bool bound = i.mark == Mark::boundText;
-            const int align = vertical ? 1 : bound ? (i.flags & 1 ? 0 : 2) : i.mark == Mark::fitText ? 2 : i.flags >> 2;
+            const int align = vertical                  ? 1
+                              : bound                   ? (i.flags & 1 ? 0 : 2)
+                              : i.mark == Mark::fitText ? 2
+                                                        : i.flags >> 2;
             const auto x = n(r.x + align * r.w / 2), y = n(r.y + r.h / 2);
             out += "<text x=\"" + x + "\" y=\"" + y + "\" dominant-baseline=\"central\" fill=\"" + color +
-                   "\" font-size=\"" + n(i.size) + "\" text-anchor=\"" + (align == 1 ? "middle" : align ? "end" : "start") + "\"";
+                   "\" font-size=\"" + n(i.size) + "\" text-anchor=\"" +
+                   (align == 1 ? "middle"
+                    : align    ? "end"
+                               : "start") +
+                   "\"";
             if (vertical) out += " transform=\"rotate(" + Text(i.flags & 2 ? "90 " : "-90 ") + x + " " + y + ")\"";
             out += ">";
             if (bound) {
@@ -114,14 +134,17 @@ Text Studio::Impl::svg(Text& error) const {
                 out += boundValue(i.flags & 1 ? b.right : b.left);
             }
             textRuns(i.text, [&](Str part, char script) {
-                if (script) out += Text("<tspan font-size=\"75%\" baseline-shift=\"") + (script == '_' ? "sub" : "super") + "\">";
+                if (script)
+                    out += Text("<tspan font-size=\"75%\" baseline-shift=\"") + (script == '_' ? "sub" : "super") +
+                           "\">";
                 out += escapeXml(part, error);
                 if (script) out += "</tspan>";
             });
             out += "</text>\n";
             break;
         }
-        default: break; // Editor handles and interactive glyphs are screen-only.
+        default:
+            break; // Editor handles and interactive glyphs are screen-only.
         }
     }
     return out + "</svg>\n";

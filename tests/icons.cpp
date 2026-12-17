@@ -19,9 +19,15 @@ void checkJumboBounds(HICON icon) {
     ICONINFO info{};
     CHECK(GetIconInfo(icon, &info));
     BITMAP bitmap{};
-    CHECK(GetObjectW(info.hbmColor, sizeof bitmap, &bitmap) && bitmap.bmWidth == jumbo && bitmap.bmHeight == jumbo);
+    CHECK(GetObjectW(info.hbmColor, sizeof bitmap, &bitmap) && bitmap.bmWidth == jumbo &&
+          bitmap.bmHeight == jumbo);
     BITMAPINFO dib{};
-    dib.bmiHeader = {sizeof(BITMAPINFOHEADER), jumbo, -jumbo, 1, 32, BI_RGB};
+    dib.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    dib.bmiHeader.biWidth = jumbo;
+    dib.bmiHeader.biHeight = -jumbo; // Top-down DIB.
+    dib.bmiHeader.biPlanes = 1;
+    dib.bmiHeader.biBitCount = 32;
+    dib.bmiHeader.biCompression = BI_RGB;
     std::vector<uint32_t> pixels(jumbo * jumbo);
     HDC dc = CreateCompatibleDC(nullptr);
     CHECK(dc);
@@ -56,8 +62,8 @@ void checkApplicationIcon() {
     CHECK(error.empty() && ico.size() >= directorySize);
     const auto* bytes = reinterpret_cast<const unsigned char*>(ico.data());
     const auto littleEndian = [&](size_t at) {
-        return uint32_t(bytes[at]) | (uint32_t(bytes[at + 1]) << 8) |
-               (uint32_t(bytes[at + 2]) << 16) | (uint32_t(bytes[at + 3]) << 24);
+        return uint32_t(bytes[at]) | (uint32_t(bytes[at + 1]) << 8) | (uint32_t(bytes[at + 2]) << 16) |
+               (uint32_t(bytes[at + 3]) << 24);
     };
     CHECK(littleEndian(0) == 0x00010000 && bytes[4] == std::size(sizes) && bytes[5] == 0);
     for (size_t i = 0; i < std::size(sizes); ++i) {

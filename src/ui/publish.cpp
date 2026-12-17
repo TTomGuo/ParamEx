@@ -10,8 +10,9 @@ class Staging {
 public:
     const Text& out;
     Text path;
-    explicit Staging(const Text& dest, Text& error) : out(dest), path(createStagingDirectory(dest,error)) {}
-    bool finish(const Workspace& w, const Text& protectedSession, Text& error, std::string_view expected = {}) const {
+    explicit Staging(const Text& dest, Text& error) : out(dest), path(createStagingDirectory(dest, error)) {}
+    bool finish(const Workspace& w, const Text& protectedSession, Text& error,
+                std::string_view expected = {}) const {
         if (path.empty()) return false;
         bool keepBackups = false;
         if (error.empty()) install(w, protectedSession, keepBackups, error, expected);
@@ -26,8 +27,8 @@ public:
     }
 
 private:
-    void install(const Workspace& w, const Text& protectedSession, bool& keepBackups,
-                 Text& error, std::string_view expected) const {
+    void install(const Workspace& w, const Text& protectedSession, bool& keepBackups, Text& error,
+                 std::string_view expected) const {
         PublicationLock lock(out, error);
         if (!error.empty()) return;
         struct File {
@@ -112,8 +113,8 @@ Vector<Sheet> tablesAt(const Workspace& w, const Text& directory, Text& error) {
     }
     return sheets;
 }
-bool saveFile(const Workspace& w, const Text& dest, std::string_view bytes,
-              const Text& protectedSession, Text& error, std::string_view expected = {}) {
+bool saveFile(const Workspace& w, const Text& dest, std::string_view bytes, const Text& protectedSession,
+              Text& error, std::string_view expected = {}) {
     auto out = parentPath(dest);
     Staging stage(out, error);
     if (stage.path.empty()) return false;
@@ -128,7 +129,8 @@ bool Workspace::save(const Text& path, Text& error, Text* fingerprint) const {
     auto bytes = sessionAt(parentPath(dest), error);
     auto digest = fingerprint ? sha256(bytes, error) : Text{};
     const bool inPlace = !loadedSession.empty() && samePath(loadedSession, dest, error);
-    if (!saveFile(*this, dest, bytes, {}, error, inPlace ? std::string_view(savedFingerprint) : std::string_view{}))
+    if (!saveFile(*this, dest, bytes, {}, error,
+                  inPlace ? std::string_view(savedFingerprint) : std::string_view{}))
         return false;
     if (fingerprint) *fingerprint = std::move(digest);
     return true;
@@ -155,7 +157,7 @@ bool Workspace::exportTable(const Text& path, Text& error) const {
     }
     auto sheets = tablesAt(*this, parentPath(dest), error);
     if (!error.empty()) return false;
-    auto bytes = csv ? writeCsv(sheets.front().rows,error) : writeWorkbook(sheets, error);
+    auto bytes = csv ? writeCsv(sheets.front().rows, error) : writeWorkbook(sheets, error);
     return saveFile(*this, dest, bytes, loadedSession, error);
 }
 bool Workspace::bundle(const Text& directory, Text& error) const {
@@ -167,7 +169,7 @@ bool Workspace::bundle(const Text& directory, Text& error) const {
     auto sheets = tablesAt(*this, out, error);
     for (auto& sheet : sheets) {
         if (!error.empty()) break;
-        writeBytes(stage.path + "/" + sheet.name + ".csv", writeCsv(sheet.rows,error), error);
+        writeBytes(stage.path + "/" + sheet.name + ".csv", writeCsv(sheet.rows, error), error);
     }
     if (error.empty()) writeBytes(stage.path + "/results.xlsx", writeWorkbook(sheets, error), error);
     if (error.empty()) writeBytes(stage.path + "/session.paramex", sessionAt(out, error), error);

@@ -31,8 +31,8 @@ using Action = StudioAction;
 enum class EditEnd { cancel, commit, blur };
 UINT monitorDpi(const RECT& work) {
     // A hidden top-level window inherits the target monitor's PerMonitorV2 DPI.
-    const HWND probe = CreateWindowExW(0, L"STATIC", nullptr, WS_POPUP, work.left, work.top, 1, 1,
-                                       nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+    const HWND probe = CreateWindowExW(0, L"STATIC", nullptr, WS_POPUP, work.left, work.top, 1, 1, nullptr,
+                                       nullptr, GetModuleHandleW(nullptr), nullptr);
     if (!probe) return 0;
     const UINT dpi = GetDpiForWindow(probe);
     DestroyWindow(probe);
@@ -58,7 +58,8 @@ void syncMenuTheme(bool dark) {
     contrast.cbSize = sizeof(contrast);
     if (!SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0)) return;
     set((contrast.dwFlags & HCF_HIGHCONTRASTON) ? AppMode::system
-                                               : dark ? AppMode::forceDark : AppMode::forceLight);
+        : dark                                  ? AppMode::forceDark
+                                                : AppMode::forceLight);
     flush();
 }
 bool animationPreference() {
@@ -70,10 +71,12 @@ bool animationPreference() {
     // Remote sessions can suppress the SPI value independently of the user's setting.
     BYTE mask[16];
     DWORD bytes = sizeof mask;
-    if (RegGetValueW(HKEY_CURRENT_USER, L"Control Panel\\Desktop", L"UserPreferencesMask",
-                     RRF_RT_REG_BINARY, nullptr, mask, &bytes) != ERROR_SUCCESS) return true;
+    if (RegGetValueW(HKEY_CURRENT_USER, L"Control Panel\\Desktop", L"UserPreferencesMask", RRF_RT_REG_BINARY,
+                     nullptr, mask, &bytes) != ERROR_SUCCESS)
+        return true;
     return remoteAnimationsEnabled({mask, bytes});
 }
+// The UI owns the job and freezes its source until the worker has joined. Only the UI installs next.
 struct Job {
     HWND owner{};
     UniqueHandle thread;
@@ -87,11 +90,16 @@ struct Job {
         const auto& path = paths.front();
         switch (action) {
         case Action::loadFiles:
-            return (containsSession(paths) || next.seedFrom(*source, error)) && next.load(paths, error, {}, &importOutcome);
-        case Action::save: return source->save(path, error, &savedFingerprint);
-        case Action::bundle: return source->bundle(path, error);
-        case Action::xlsx: return source->exportTable(path, error);
-        default: return false;
+            return (containsSession(paths) || next.seedFrom(*source, error)) &&
+                   next.load(paths, error, {}, &importOutcome);
+        case Action::save:
+            return source->save(path, error, &savedFingerprint);
+        case Action::bundle:
+            return source->bundle(path, error);
+        case Action::xlsx:
+            return source->exportTable(path, error);
+        default:
+            return false;
         }
     }
     static DWORD WINAPI run(void* arg) noexcept {
@@ -118,7 +126,8 @@ bool copyText(HWND owner, const Vector<wchar_t>& text) {
     return false;
 }
 struct Desktop;
-struct DropTarget final : Microsoft::WRL::RuntimeClass<Microsoft::WRL::RuntimeClassFlags<Microsoft::WRL::ClassicCom>, IDropTarget> {
+struct DropTarget final
+    : Microsoft::WRL::RuntimeClass<Microsoft::WRL::RuntimeClassFlags<Microsoft::WRL::ClassicCom>, IDropTarget> {
     explicit DropTarget(Desktop& owner) : desktop(owner) {}
     Desktop& desktop;
     FORMATETC format{CF_HDROP, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
@@ -128,6 +137,7 @@ struct DropTarget final : Microsoft::WRL::RuntimeClass<Microsoft::WRL::RuntimeCl
     HRESULT STDMETHODCALLTYPE DragLeave() override;
     HRESULT STDMETHODCALLTYPE Drop(IDataObject*, DWORD, POINTL, DWORD*) override;
 };
+// The message loop owns Desktop. HWND callbacks borrow it from WM_NCCREATE through destruction.
 struct Desktop {
     HWND hwnd = nullptr, editor = nullptr;
     HFONT font = nullptr;
@@ -136,7 +146,8 @@ struct Desktop {
     CaptionButton captionPress = CaptionButton::none;
     UINT wheelLines = 3;
     bool frameDark = false, animRunning = false;
-    UniqueHandle frameTimer{CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS)};
+    UniqueHandle frameTimer{
+        CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS)};
     LARGE_INTEGER frequency{};
     bool titleDirty = false, pressed = false, portable = false;
     bool caretRunning = false;
@@ -171,10 +182,13 @@ struct Desktop {
     }
     void rememberWindow() const {
         if (placementFile.empty() || IsIconic(hwnd)) return;
-        WINDOWPLACEMENT state{sizeof(state)};
-        MONITORINFO monitor{sizeof(monitor)};
+        WINDOWPLACEMENT state{};
+        state.length = sizeof(state);
+        MONITORINFO monitor{};
+        monitor.cbSize = sizeof(monitor);
         if (!GetWindowPlacement(hwnd, &state) ||
-            !GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &monitor)) return;
+            !GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &monitor))
+            return;
         // WINDOWPLACEMENT uses workspace coordinates for a non-tool window.
         OffsetRect(&state.rcNormalPosition, monitor.rcWork.left - monitor.rcMonitor.left,
                    monitor.rcWork.top - monitor.rcMonitor.top);
@@ -198,19 +212,21 @@ struct Desktop {
         }
         const float x = dip(pt.x), y = dip(pt.y);
         switch (studio.captionAt(x, y)) {
-        case CaptionButton::minimize: return HTMINBUTTON;
-        case CaptionButton::maximize: return HTMAXBUTTON;
-        case CaptionButton::close: return HTCLOSE;
-        default: return studio.isCaptionDrag(x, y) ? HTCAPTION : HTCLIENT;
+        case CaptionButton::minimize:
+            return HTMINBUTTON;
+        case CaptionButton::maximize:
+            return HTMAXBUTTON;
+        case CaptionButton::close:
+            return HTCLOSE;
+        default:
+            return studio.isCaptionDrag(x, y) ? HTCAPTION : HTCLIENT;
         }
     }
     static void setCursor(Cursor cursor) {
-        static const HCURSOR cursors[]{
-            LoadCursorW(nullptr, IDC_ARROW), LoadCursorW(nullptr, IDC_IBEAM),
-            LoadCursorW(nullptr, IDC_SIZEWE), LoadCursorW(nullptr, IDC_SIZENS),
-            LoadCursorW(nullptr, IDC_HAND), LoadCursorW(nullptr, IDC_CROSS),
-            LoadCursorW(nullptr, IDC_SIZEALL)
-        };
+        static const HCURSOR cursors[]{LoadCursorW(nullptr, IDC_ARROW),  LoadCursorW(nullptr, IDC_IBEAM),
+                                       LoadCursorW(nullptr, IDC_SIZEWE), LoadCursorW(nullptr, IDC_SIZENS),
+                                       LoadCursorW(nullptr, IDC_HAND),   LoadCursorW(nullptr, IDC_CROSS),
+                                       LoadCursorW(nullptr, IDC_SIZEALL)};
         SetCursor(cursors[size_t(cursor)]);
     }
     void refreshCursor() const {
@@ -236,8 +252,10 @@ struct Desktop {
         setCursor(studio.cursorAt(dip(p.x), dip(p.y)));
     }
     static CaptionButton captionButton(WPARAM hit) {
-        return hit == HTMINBUTTON ? CaptionButton::minimize : hit == HTMAXBUTTON ? CaptionButton::maximize :
-               hit == HTCLOSE ? CaptionButton::close : CaptionButton::none;
+        return hit == HTMINBUTTON   ? CaptionButton::minimize
+               : hit == HTMAXBUTTON ? CaptionButton::maximize
+               : hit == HTCLOSE     ? CaptionButton::close
+                                    : CaptionButton::none;
     }
     void hoverCaption(CaptionButton button) {
         if (std::exchange(studio.captionHover, button) != button) InvalidateRect(hwnd, nullptr, FALSE);
@@ -251,8 +269,10 @@ struct Desktop {
         if (GetCapture() == hwnd) ReleaseCapture();
         hoverCaption(CaptionButton::none);
         if (button != down || down == CaptionButton::none) return;
-        const auto command = down == CaptionButton::close ? SC_CLOSE : down == CaptionButton::minimize ? SC_MINIMIZE :
-                             IsZoomed(hwnd) ? SC_RESTORE : SC_MAXIMIZE;
+        const auto command = down == CaptionButton::close      ? SC_CLOSE
+                             : down == CaptionButton::minimize ? SC_MINIMIZE
+                             : IsZoomed(hwnd)                  ? SC_RESTORE
+                                                               : SC_MAXIMIZE;
         SendMessageW(hwnd, WM_SYSCOMMAND, command, 0);
     }
     void stopCaret() {
@@ -271,7 +291,8 @@ struct Desktop {
             const MARGINS margins{0, 0, 1, 0};
             extend(hwnd, &margins);
         }
-        if (auto set = std::bit_cast<decltype(&DwmSetWindowAttribute)>(GetProcAddress(dwm, "DwmSetWindowAttribute"))) {
+        if (auto set =
+                std::bit_cast<decltype(&DwmSetWindowAttribute)>(GetProcAddress(dwm, "DwmSetWindowAttribute"))) {
             const BOOL dark = frameDark;
             const auto colors = studio.editorColors();
             const COLORREF caption = colorRef(colors.background), ink = colorRef(colors.foreground);
@@ -289,8 +310,10 @@ struct Desktop {
         if (animRunning == run) return;
         animRunning = run;
         if (!run) {
-            if (frameTimer) CancelWaitableTimer(frameTimer.get());
-            else KillTimer(hwnd, animTimer);
+            if (frameTimer)
+                CancelWaitableTimer(frameTimer.get());
+            else
+                KillTimer(hwnd, animTimer);
             return;
         }
         constexpr int intervalMs = 8;
@@ -359,9 +382,15 @@ struct Desktop {
             studio.updateVersion = std::move(installedVersion);
             KillTimer(hwnd, updateTimer);
             break;
-        case UpdateResult::Current: studio.updateState = UpdateView::current; break;
-        case UpdateResult::NotWritable: studio.updateState = UpdateView::notWritable; break;
-        case UpdateResult::Failed: studio.updateState = UpdateView::failed; break;
+        case UpdateResult::Current:
+            studio.updateState = UpdateView::current;
+            break;
+        case UpdateResult::NotWritable:
+            studio.updateState = UpdateView::notWritable;
+            break;
+        case UpdateResult::Failed:
+            studio.updateState = UpdateView::failed;
+            break;
         }
         studio.invalidate();
         refresh();
@@ -402,20 +431,19 @@ struct Desktop {
             SHAddToRecentDocs(SHARD_PATHW, fullPath.data());
         }
     }
-    bool inInspector() const {
-        return studio.layout.inspector.contains(studio.editRect.x, studio.editRect.y);
-    }
+    bool inInspector() const { return studio.layout.inspector.contains(studio.editRect.x, studio.editRect.y); }
     void placeEditor() {
         auto r = studio.editRect;
         const float inset = inInspector() ? 0.f : 3.f;
         const int left = px(r.x + inset), top = px(r.y), height = px(r.y + r.h) - top;
         const int textHeight = std::min(height, editorHeight);
-        SetWindowPos(editor, HWND_TOP, left, top + (height - textHeight) / 2,
-                     px(r.x + r.w - inset) - left, textHeight, SWP_NOACTIVATE);
+        SetWindowPos(editor, HWND_TOP, left, top + (height - textHeight) / 2, px(r.x + r.w - inset) - left,
+                     textHeight, SWP_NOACTIVATE);
     }
     void setEditorFont() {
-        auto next = CreateFontW(-px(12), 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
-                                CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+        auto next =
+            CreateFontW(-px(12), 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+                        CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
         if (next) {
             SendMessageW(editor, WM_SETFONT, reinterpret_cast<WPARAM>(next), TRUE);
             if (inInspector()) SendMessageW(editor, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, 0);
@@ -441,9 +469,9 @@ struct Desktop {
             return;
         }
         const auto align = inInspector() ? ES_LEFT : ES_RIGHT;
-        editor = CreateWindowExW(0, L"EDIT", value.data(),
-                                 WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL | align, 0, 0, 0, 0, hwnd,
-                                 nullptr, nullptr, nullptr);
+        editor =
+            CreateWindowExW(0, L"EDIT", value.data(), WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL | align,
+                            0, 0, 0, 0, hwnd, nullptr, nullptr, nullptr);
         if (!editor) {
             report("Could not open the editor");
             return;
@@ -557,10 +585,14 @@ struct Desktop {
     // Replacement reaches this gate only after the load has completed and validated.
     void request(Action action, Workspace next = {}) {
         if (studio.savePrompt || !IsWindowEnabled(hwnd)) return;
-        if (job) { report("Wait for the current operation, then try again"); return; }
+        if (job) {
+            report("Wait for the current operation, then try again");
+            return;
+        }
         endEdit(EditEnd::blur);
         const bool restartWouldChangeSession = action == Action::restartUpdate &&
-            (!data.loadedSession.empty() || !data.session.cohorts.empty()) && !data.matchesSavedSession(data.loadedSession);
+                                               (!data.loadedSession.empty() || !data.session.cohorts.empty()) &&
+                                               !data.matchesSavedSession(data.loadedSession);
         if (data.dirty() || restartWouldChangeSession) {
             EndMenu();
             pressed = false;
@@ -587,11 +619,19 @@ struct Desktop {
         } else {
             refresh(); // Remove the in-app modal before opening the Save As picker, if needed.
             Text error;
-            auto paths = data.loadedSession.empty() ? pickPaths(hwnd, Picker::session, error) : Vector<Text>{data.loadedSession};
-            if (paths.empty() || !error.empty()) { report(error.empty() ? "Session unchanged" : error); return; }
+            auto paths = data.loadedSession.empty() ? pickPaths(hwnd, Picker::session, error)
+                                                    : Vector<Text>{data.loadedSession};
+            if (paths.empty() || !error.empty()) {
+                report(error.empty() ? "Session unchanged" : error);
+                return;
+            }
             // Saving over the document being opened supersedes that pre-save snapshot.
-            if (action == Action::loadFiles && samePath(paths.front(), next.loadedSession, error)) action = Action::none;
-            if (!error.empty()) { report(std::move(error)); return; }
+            if (action == Action::loadFiles && samePath(paths.front(), next.loadedSession, error))
+                action = Action::none;
+            if (!error.empty()) {
+                report(std::move(error));
+                return;
+            }
             start(Action::save, std::move(paths), action, std::move(next));
         }
     }
@@ -610,18 +650,23 @@ struct Desktop {
         if (!done->error.empty()) {
             if (done->action == Action::loadFiles && containsSession(done->paths))
                 report("Session not opened: " + done->error);
-            else report(std::move(done->error));
+            else
+                report(std::move(done->error));
         } else if (done->action == Action::loadFiles) {
-            if (containsSession(done->paths)) request(Action::loadFiles, std::move(done->next));
-            else show(std::move(done->next), std::move(done->importOutcome));
+            if (containsSession(done->paths))
+                request(Action::loadFiles, std::move(done->next));
+            else
+                show(std::move(done->next), std::move(done->importOutcome));
         } else {
             if (done->action == Action::save) {
                 data.markSaved(done->paths.front(), std::move(done->savedFingerprint));
                 recent(data.loadedSession);
                 sessionTitle();
             }
-            if (done->afterSave != Action::none) apply(done->afterSave, std::move(done->next));
-            else report("Saved " + fileName(done->paths.front()));
+            if (done->afterSave != Action::none)
+                apply(done->afterSave, std::move(done->next));
+            else
+                report("Saved " + fileName(done->paths.front()));
         }
         resumeLoads();
     }
@@ -648,15 +693,16 @@ struct Desktop {
         SYSTEMTIME now;
         GetLocalTime(&now);
         char stamp[24];
-        std::snprintf(stamp, sizeof(stamp), "-%04d%02d%02d-%02d%02d%02d", now.wYear, now.wMonth,
-                      now.wDay, now.wHour, now.wMinute, now.wSecond);
+        std::snprintf(stamp, sizeof(stamp), "-%04d%02d%02d-%02d%02d%02d", now.wYear, now.wMonth, now.wDay,
+                      now.wHour, now.wMinute, now.wSecond);
         const Text stem = dir + "/" + name + stamp;
         Text path = stem + extension;
         for (unsigned n = 2; exists(path, error); ++n) path = stem + "-" + std::to_string(n) + extension;
         if (error.empty() && studio.exportView(data, action, path, error)) {
             if (action == Action::session) recent(path, true);
             report("Saved " + path);
-        } else report(std::move(error));
+        } else
+            report(std::move(error));
     }
     void act(Action a) {
         if (a == Action::none) return;
@@ -667,8 +713,14 @@ struct Desktop {
             }
             return;
         }
-        if (a == Action::checkUpdate) { startUpdate(); return; }
-        if (a == Action::clear) { request(a); return; }
+        if (a == Action::checkUpdate) {
+            startUpdate();
+            return;
+        }
+        if (a == Action::clear) {
+            request(a);
+            return;
+        }
         if (a == Action::removeRecent) {
             removeRecentSession(recentFile, studio.recentSessions, studio.openRecentPath);
             studio.invalidate();
@@ -679,19 +731,27 @@ struct Desktop {
             return;
         }
         switch (a) {
-        case Action::png: return exportFile(a, ".png");
-        case Action::svg: return exportFile(a, ".svg");
-        case Action::tsv: return exportFile(a, ".tsv");
-        case Action::csv: return exportFile(a, ".csv");
-        case Action::session: return exportFile(a, ".paramex");
-        default: break;
+        case Action::png:
+            return exportFile(a, ".png");
+        case Action::svg:
+            return exportFile(a, ".svg");
+        case Action::tsv:
+            return exportFile(a, ".tsv");
+        case Action::csv:
+            return exportFile(a, ".csv");
+        case Action::session:
+            return exportFile(a, ".paramex");
+        default:
+            break;
         }
         if (a == Action::copy) {
             Text error;
             const auto text = wideText(studio.resultsTsv(data), error);
             studio.copied = error.empty() && text.size() > 1 && copyText(hwnd, text);
-            if (studio.copied) SetTimer(hwnd, copyTimer, 1600, nullptr);
-            else report("Could not copy results");
+            if (studio.copied)
+                SetTimer(hwnd, copyTimer, 1600, nullptr);
+            else
+                report("Could not copy results");
             studio.invalidate();
             return;
         }
@@ -732,9 +792,7 @@ struct Desktop {
             start(Action::save, {data.loadedSession});
             return;
         }
-        auto kind = saving                ? Picker::session
-                    : a == Action::bundle ? Picker::folder
-                                          : Picker::xlsx;
+        auto kind = saving ? Picker::session : a == Action::bundle ? Picker::folder : Picker::xlsx;
         Text error;
         auto paths = pickPaths(hwnd, kind, error);
         if (!error.empty())
@@ -759,12 +817,14 @@ struct Desktop {
         ClientToScreen(hwnd, &p);
         Text error;
         // A literal ampersand in a filename is not a menu mnemonic.
-        for (size_t i = 0; (i = target->label.find('&', i)) != Text::npos; i += 2)
-            target->label.insert(i, 1, '&');
+        for (size_t i = 0; (i = target->label.find('&', i)) != Text::npos; i += 2) target->label.insert(i, 1, '&');
         auto label = wideText(target->label, error);
         auto path = widePath(target->path, error);
         std::ranges::replace(path, L'/', L'\\');
-        if (!error.empty()) { report(std::move(error)); return; }
+        if (!error.empty()) {
+            report(std::move(error));
+            return;
+        }
         auto menu = CreatePopupMenu();
         if (!menu) return;
         enum : UINT { reveal = 1, copy, toggleExcluded, remove };
@@ -777,11 +837,12 @@ struct Desktop {
         }
         if (!studio.readOnly) {
             if (target->scope != RemovalScope::group && data.device(target->row))
-                AppendMenuW(menu, MF_STRING, toggleExcluded, data.results[target->row].excluded ?
-                            L"Include in Overall" : L"Exclude from Overall");
+                AppendMenuW(menu, MF_STRING, toggleExcluded,
+                            data.results[target->row].excluded ? L"Include in Overall" : L"Exclude from Overall");
             AppendMenuW(menu, MF_STRING, remove, L"Remove from session");
         }
-        const auto choice = TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY, p.x, p.y, hwnd, nullptr);
+        const auto choice =
+            TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY, p.x, p.y, hwnd, nullptr);
         DestroyMenu(menu);
         if (studio.savePrompt) return;
         if (choice == reveal) {
@@ -792,7 +853,8 @@ struct Desktop {
         } else if (choice == copy) {
             report(copyText(hwnd, path) ? "Copied file path" : "Could not copy file path");
         } else if (choice == toggleExcluded) {
-            if (!data.setExcluded(target->row, !data.results[target->row].excluded, error)) report(std::move(error));
+            if (!data.setExcluded(target->row, !data.results[target->row].excluded, error))
+                report(std::move(error));
             studio.invalidate();
             refresh();
         } else if (choice == remove) {
@@ -877,8 +939,9 @@ struct Desktop {
             }
         }
         // Bit 30 marks auto-repeat. Toggle shortcuts fire once per press.
-        if ((lp & (1L << 30)) && (wp == VK_F1 || wp == 'X' || wp == 'C' || wp == 'T' ||
-                                 wp == 'Z' || wp == 'F' || wp == VK_OEM_4 || wp == VK_OEM_6)) return;
+        if ((lp & (1L << 30)) && (wp == VK_F1 || wp == 'X' || wp == 'C' || wp == 'T' || wp == 'Z' || wp == 'F' ||
+                                  wp == VK_OEM_4 || wp == VK_OEM_6))
+            return;
         act(studio.key(data, unsigned(wp), GetKeyState(VK_CONTROL) < 0, GetKeyState(VK_SHIFT) < 0));
         refreshAfterInput();
     }
@@ -898,14 +961,15 @@ struct Desktop {
             if (IsZoomed(hwnd)) r.top += inset;
             return 0;
         }
-        case WM_NCHITTEST: return hitTest(lp);
+        case WM_NCHITTEST:
+            return hitTest(lp);
         case WM_NCRBUTTONDOWN:
             if (wp == HTCAPTION) return 0;
             break;
         case WM_NCRBUTTONUP:
             if (wp == HTCAPTION) {
                 const auto command = TrackPopupMenuEx(GetSystemMenu(hwnd, FALSE), TPM_RETURNCMD | TPM_RIGHTBUTTON,
-                                                       GET_X_LPARAM(lp), GET_Y_LPARAM(lp), hwnd, nullptr);
+                                                      GET_X_LPARAM(lp), GET_Y_LPARAM(lp), hwnd, nullptr);
                 if (command) SendMessageW(hwnd, WM_SYSCOMMAND, command, lp);
                 return 0;
             }
@@ -993,7 +1057,8 @@ struct Desktop {
             return 1;
         case WM_GETMINMAXINFO: {
             auto* bounds = reinterpret_cast<MINMAXINFO*>(lp);
-            MONITORINFO monitor{sizeof(monitor)};
+            MONITORINFO monitor{};
+            monitor.cbSize = sizeof(monitor);
             if (GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &monitor))
                 bounds->ptMinTrackSize = minimumTrack(monitor.rcWork, windowSize(1024, 680));
             return 0;
@@ -1002,7 +1067,8 @@ struct Desktop {
             changeDpi(HIWORD(wp), *reinterpret_cast<const RECT*>(lp));
             return 0;
         case WM_SIZE:
-            if (wp == SIZE_MINIMIZED) animationTimer(false);
+            if (wp == SIZE_MINIMIZED)
+                animationTimer(false);
             else {
                 studio.maximized = IsZoomed(hwnd) != FALSE;
                 ValidateRect(hwnd, nullptr);
@@ -1200,7 +1266,8 @@ int runStudio(Vector<Text> initial, bool portable, Text& error) {
     if (!saved) GetCursorPos(&cursor);
     const auto target = saved ? MonitorFromRect(&saved->normal, MONITOR_DEFAULTTONEAREST)
                               : MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST);
-    MONITORINFO monitor{sizeof(monitor)};
+    MONITORINFO monitor{};
+    monitor.cbSize = sizeof(monitor);
     if (!GetMonitorInfoW(target, &monitor) || !(d.dpi = monitorDpi(monitor.rcWork))) {
         error = "Could not determine the monitor work area and DPI";
         return 1;
@@ -1208,8 +1275,7 @@ int runStudio(Vector<Text> initial, bool portable, Text& error) {
     const auto placement = placeWindow(monitor.rcWork, d.dpi, d.windowSize(1024, 680), saved);
     const auto& r = placement.normal;
     // Native EDIT children need a redirected GDI surface above the composition visual.
-    HWND w = CreateWindowExW(0, wc.lpszClassName, L"ParamEx",
-                             WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, r.left, r.top,
+    HWND w = CreateWindowExW(0, wc.lpszClassName, L"ParamEx", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, r.left, r.top,
                              r.right - r.left, r.bottom - r.top, nullptr, nullptr, module, &d);
     if (!w) {
         error = "Could not open ParamEx";
@@ -1223,7 +1289,8 @@ int runStudio(Vector<Text> initial, bool portable, Text& error) {
     for (;;) {
         if (!PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) {
             HANDLE timer = d.animRunning ? d.frameTimer.get() : nullptr;
-            const auto result = MsgWaitForMultipleObjectsEx(timer ? 1 : 0, &timer, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+            const auto result =
+                MsgWaitForMultipleObjectsEx(timer ? 1 : 0, &timer, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
             if (result == WAIT_FAILED) {
                 error = "Could not wait for window messages";
                 return 1;
@@ -1238,7 +1305,7 @@ int runStudio(Vector<Text> initial, bool portable, Text& error) {
                 continue;
             }
             if (m.wParam == VK_F1 || ((m.wParam == 'F' || m.wParam == 'K' || m.wParam == '1' || m.wParam == '2') &&
-                GetKeyState(VK_CONTROL) < 0)) {
+                                      GetKeyState(VK_CONTROL) < 0)) {
                 d.endEdit(EditEnd::blur);
                 d.keyDown(m.wParam, m.lParam);
                 continue;

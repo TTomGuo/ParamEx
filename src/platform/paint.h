@@ -7,7 +7,10 @@
 struct ID2D1RenderTarget;
 namespace px {
 class DirectWriteMeasurer;
-struct GlyphPlacement { int16_t x, y; uint16_t glyph; };
+struct GlyphPlacement {
+    int16_t x, y;
+    uint16_t glyph;
+};
 // UI coordinates and sizes are DIPs. Colors are opaque RGB or AARRGGBB with A > 0.
 enum class Elevation { control, panel, modal };
 class Painter {
@@ -19,7 +22,8 @@ public:
     bool backdrop(void* scene, uint64_t revision, void (*draw)(Painter&, void*));
     void fill(float x, float y, float w, float h, uint32_t color, float radius = 0);
     void shadow(float x, float y, float w, float h, float radius, uint32_t tint, Elevation);
-    void stroke(float x, float y, float w, float h, uint32_t color, float thickness = 1, float radius = 0, bool dashed = false);
+    void stroke(float x, float y, float w, float h, uint32_t color, float thickness = 1, float radius = 0,
+                bool dashed = false);
     void line(float x1, float y1, float x2, float y2, uint32_t color, float thickness = 1);
     void path(std::span<const Point>, uint32_t color, float width, bool dashed);
     // Paths and offsets must be immutable static tables. Placements may change between draws.

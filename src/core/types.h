@@ -4,5 +4,5 @@
 
 namespace px {
 using Text = std::string;
-template<class T> using Vector = std::vector<T>;
-}
+template <class T> using Vector = std::vector<T>;
+} // namespace px

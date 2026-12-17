@@ -33,7 +33,8 @@ std::optional<WindowPlacement> loadPlacement(const Text& file) {
     if (!error.empty() || bytes.size() > 1024) return {};
     const auto root = parseJson(bytes, error);
     const auto* maximized = root.find("maximized");
-    if (!error.empty() || !maximized || (maximized->kind != Json::True && maximized->kind != Json::False)) return {};
+    if (!error.empty() || !maximized || (maximized->kind != Json::True && maximized->kind != Json::False))
+        return {};
     auto integer = [&](const char* key, long& value) {
         const auto* n = root.find(key);
         if (!n || n->kind != Json::Number || std::abs(n->scalar) > 10000000 || n->scalar != std::trunc(n->scalar))
@@ -44,8 +45,9 @@ std::optional<WindowPlacement> loadPlacement(const Text& file) {
     RECT r{};
     long dpi = 0;
     if (!integer("left", r.left) || !integer("top", r.top) || !integer("right", r.right) ||
-        !integer("bottom", r.bottom) || r.right <= r.left || r.bottom <= r.top ||
-        !integer("dpi", dpi) || dpi < 48 || dpi > 960) return {};
+        !integer("bottom", r.bottom) || r.right <= r.left || r.bottom <= r.top || !integer("dpi", dpi) ||
+        dpi < 48 || dpi > 960)
+        return {};
     return WindowPlacement{r, UINT(dpi), maximized->kind == Json::True};
 }
 

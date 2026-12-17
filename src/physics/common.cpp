@@ -22,8 +22,8 @@ double resolvedCi(const Geometry& g) {
 
 Spread spreadFor(std::string_view key) {
     if (key == "Ioff" || key == "Ion/Ioff") return Spread::gsd;
-    const std::string_view ratio[] = {"mu_sat","mu_lin","mu0","SS","K","Ion","RcW","Rsh"};
-    return std::find(std::begin(ratio),std::end(ratio),key) != std::end(ratio) ? Spread::cov : Spread::none;
+    const std::string_view ratio[] = {"mu_sat", "mu_lin", "mu0", "SS", "K", "Ion", "RcW", "Rsh"};
+    return std::find(std::begin(ratio), std::end(ratio), key) != std::end(ratio) ? Spread::cov : Spread::none;
 }
 Summary summarize(std::string_view key, std::span<const double> values) {
     Summary s;
@@ -31,8 +31,10 @@ Summary summarize(std::string_view key, std::span<const double> values) {
     const bool ratioSpread = spreadFor(key) == Spread::cov;
     Vector<double> good;
     for (double v : values) {
-        if (std::isfinite(v)) good.push_back(v);
-        else ++s.rejected;
+        if (std::isfinite(v))
+            good.push_back(v);
+        else
+            ++s.rejected;
     }
     s.n = good.size();
     if (!s.n) return s;
