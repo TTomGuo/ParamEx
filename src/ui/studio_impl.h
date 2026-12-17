@@ -122,6 +122,8 @@ enum class Act {
     fold,
     branch,
     gate,
+    gatePrevious,
+    gateNext,
     gateStep,
     reset,
     resetLengths,
@@ -179,6 +181,7 @@ enum class Mark {
     folder,
     document,
     downChevron,
+    leftChevron,
     rightChevron,
     close
 };
@@ -247,7 +250,7 @@ struct Range {
 Text fmt(double v, int precision = 4, bool zeros = false, int* exponent = nullptr);
 Text quality(double);
 Text superscript(int);
-Text branchName(Str);
+Text branchName(Str, int precision = 4);
 Text pairName(size_t branchIndex);
 Text boundValue(double);
 Text middle(DirectWriteMeasurer&, Str, float width, float size, bool bold);
@@ -281,6 +284,7 @@ struct Studio::Impl {
     bool railClosed = false, inspectorClosed = false, tableClosed = false, searching = false, comparing = false;
     size_t filter = 0;
     Text query;
+    bool compareEnabled = false;
     Vector<size_t> compared;
     // Borrows Workspace rows in display order. Rebuild before drawing after any structural change.
     Vector<const Result*> overlay;
@@ -361,8 +365,8 @@ struct Studio::Impl {
     int zoom = -1;
     float dragStartX = 0;
     double dragStartLeft = missing, dragStartRight = missing;
-    bool upper = false, wholeRange = false, scrubbing = false, dragMoved = false;
-    bool manipulating() const { return dragging >= 0 || splitting || scrubbing; }
+    bool upper = false, wholeRange = false, dragMoved = false;
+    bool manipulating() const { return dragging >= 0 || splitting; }
     Override draft;
     Metric preview;
     Text previewLabel;
@@ -395,7 +399,17 @@ struct Studio::Impl {
     void updatePalette();
     const ui::Color* colors = themeColors[0];
     DirectWriteMeasurer measure;
-    R scrub{}, menuBox{};
+    Vector<R> headerControls;
+    R picker{}, menuBox{};
+    struct {
+        size_t first = 0, highlight = 0, page = 0;
+        int remainder = 0;
+    } gateList;
+    void selectGate(size_t index);
+    void gatePicker(R);
+    void gateMenu();
+    void gateKey(unsigned vk);
+    void gateWheel(int delta);
     struct NoticeScroll {
         R box{};
         int offset = 0, max = 0;

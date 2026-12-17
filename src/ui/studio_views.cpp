@@ -38,10 +38,9 @@ CaptionButton Studio::captionAt(float x, float y) const {
     return CaptionButton::close;
 }
 bool Studio::isCaptionDrag(float x, float y) const {
-    if (y < 0 || y >= Tokens::commandH || x < 0 || x >= impl->width - Tokens::captionW ||
-        impl->scrub.contains(x, y))
+    if (y < 0 || y >= Tokens::commandH || x < 0 || x >= impl->width - Tokens::captionW || impl->menu == Act::gate)
         return false;
-    return std::ranges::none_of(impl->targets, [=](const Target& t) { return t.r.contains(x, y); });
+    return std::ranges::none_of(impl->headerControls, [=](R r) { return r.contains(x, y); });
 }
 void Studio::Impl::drawCaption(Painter& p) const {
     constexpr float w = Tokens::captionButtonW, h = Tokens::commandH;
@@ -82,16 +81,20 @@ void Studio::Impl::header(Workspace& w) {
     };
     // Below the normal minimum, reserve caption and mode hit areas before optional actions.
     if (width < 1024) {
-        const R save{Tokens::pad, 8, 64, 28};
-        button(save, "Save", Act::save, {12, Chevron::down});
-        if (menu == Act::save) menuBox = save;
-        pane(84, Act::toggleInspector, overlayOpen, 16);
+        const bool narrow = width < 550;
+        if (!narrow) {
+            const R save{Tokens::pad, 8, 64, 28};
+            button(save, "Save", Act::save, {12, Chevron::down});
+            if (menu == Act::save) menuBox = save;
+        }
+        const float start = narrow ? 48.f : 120.f;
+        pane(start - 36, Act::toggleInspector, overlayOpen, 16);
         float end = width - Tokens::captionW - Tokens::pad;
-        if (end >= 120 + 136 + 8 + 78) {
+        if (end >= start + ivSpan + 136 + 8 + 78) {
             button({end - 78, 8, 78, 28}, "Export", Act::exports, {.active = true});
             end -= 86;
         }
-        modeControls(w, 120, end - 120);
+        modeControls(w, start, end - start);
         return;
     }
     pane(Tokens::pad, Act::toggleRail, railClosed, 12);
@@ -116,17 +119,21 @@ void Studio::Impl::header(Workspace& w) {
     control({help, Act::guide, 0}, helpStart, {}, Feedback::command);
     themeButton(theme, surface);
     const R compare{x -= 80 + gap, 8, 80, 28};
-    const auto compareStart = command(compare, true);
-    for (float dy : {0.f, 3.f}) {
-        line(x + 6, 23 + dy, x + 10, 18 + dy, shade);
-        line(x + 10, 18 + dy, x + 14, 21 + dy, shade);
-        line(x + 14, 21 + dy, x + 18, 16 + dy, shade);
-    }
-    centerText({x + 23, 8, 56, 28}, "Compare", {12, comparing ? shade : primary, true});
-    control({compare, Act::compare, 0}, compareStart, {.active = comparing}, Feedback::command);
-
     const Result* data = s.selected < w.results.size() ? &w.results[s.selected] : nullptr;
     const bool transfer = data && data->family == "Transfer";
+    if (transfer) {
+        headerControls.push_back(compare);
+        const auto first = compareEnabled ? command(compare, true) : items.size();
+        const auto ink = compareEnabled ? shade : gray;
+        for (float dy : {0.f, 3.f}) {
+            line(x + 6, 23 + dy, x + 10, 18 + dy, ink);
+            line(x + 10, 18 + dy, x + 14, 21 + dy, ink);
+            line(x + 14, 21 + dy, x + 18, 16 + dy, ink);
+        }
+        centerText({x + 23, 8, 56, 28}, "Compare",
+                   {12, compareEnabled ? (comparing ? shade : primary) : gray, true});
+        if (compareEnabled) control({compare, Act::compare, 0}, first, {.active = comparing}, Feedback::command);
+    }
     const bool group = s.tlm && data && data->source.empty();
     const float room = compare.x - gap;
     const float start = std::max(240.f, std::min((width - fullControls) / 2, room - fullControls));
@@ -169,21 +176,32 @@ void Studio::Impl::modeControls(Workspace& w, float x, float available) {
         segment({x, 8, span, 28}, label, act, index, active);
         x += span;
     };
+    const bool narrow = available < ivSpan + 136;
+    const float trackWidth = narrow ? 74.f : 136.f;
+    auto drawTrack = [&](float span) {
+        R rect{x, 5, span, 34};
+        box(rect, raised, Tokens::control);
+        headerControls.push_back(rect);
+    };
     if (!s.tlm) {
-        box({x, 5, 136, 34}, raised, Tokens::control);
+        drawTrack(trackWidth);
         x += 3;
         beginSegments(viewPill, x);
         for (Str family : {"Transfer", "Output"}) {
             const size_t match = ivRow(w, s.selected, family);
-            tab(family, family == "Transfer" ? 68.f : 62.f, match == Str::npos ? Act::none : Act::ivView, match,
-                data && data->family == family);
+            const bool tr = family == "Transfer";
+            tab(narrow ? (tr ? "Tr" : "Out") : family,
+                narrow ? 34.f
+                : tr   ? 68.f
+                       : 62.f,
+                match == Str::npos ? Act::none : Act::ivView, match, data && data->family == family);
         }
         x += 11;
-        available -= ivSpan;
+        available -= trackWidth + 8;
     }
     if (transfer && available >= sweepW) {
         const size_t forward = branchIndex / 2 * 2;
-        box({x, 5, sweepW, 34}, raised, Tokens::control);
+        drawTrack(sweepW);
         x += 3;
         beginSegments(branchPill, x);
         tab(compact ? "Fwd" : "Forward", compact ? shortW : forwardW, branches.empty() ? Act::none : Act::branch,
@@ -195,22 +213,16 @@ void Studio::Impl::modeControls(Workspace& w, float x, float available) {
             compactButton({x + 11, 8, 60, 28}, "Pair " + std::to_string(branchIndex / 2 + 1), Act::branch,
                           (forward + 2) % branches.size(), Chevron::right);
     } else if (group) {
-        box({x, 5, 122, 34}, raised, Tokens::control);
+        drawTrack(trackWidth);
         x += 3;
         beginSegments(sweepPill, x);
-        tab("Gate", 52, Act::sweep, 0, !sweep);
-        tab("Sweep", 64, Act::sweep, 1, sweep);
-        if (!branches.empty() && available >= 298) {
-            scrub = {x + 15, 8, 64, 28};
-            centerText({scrub.x + scrub.w + 12, 8, 88, 28},
-                       middle(measure, branchName(branches[gate]), 88, 12, true), {12, shade, true});
-            line(scrub.x, 22, scrub.x + scrub.w, 22, edge, 3);
-            add(Mark::dot, {scrub.x + scrub.w * gate / std::max<size_t>(1, branches.size() - 1), 22},
-                colors[accent], 4);
-        }
-    } else if (output && !branches.empty() && available >= 136)
-        button({x, 8, 136, 28}, middle(measure, branchName(branches[gate]), 110, 12, true), Act::gate,
-               {.chevron = Chevron::right});
+        tab("Gate", narrow ? 36.f : 60.f, Act::sweep, 0, !sweep);
+        tab(narrow ? "All" : "Sweep", narrow ? 32.f : 70.f, Act::sweep, 1, sweep);
+        x += 11;
+        available -= trackWidth + 8;
+    }
+    if ((output || group) && !branches.empty() && available >= 136)
+        gatePicker({x, 8, compactInspector || available < 164 ? 136.f : 164.f, Tokens::controlH});
 }
 void Studio::Impl::recentRail() {
     const R rail = s.layout.rail;
@@ -406,12 +418,12 @@ StudioAction Studio::Impl::activate(Workspace& w, const Target& t) {
         railScroll = 0;
         break;
     case Act::compare:
+        if (!compareEnabled) break;
         comparing = !comparing;
         if (comparing && compared.empty() && s.selected < w.results.size()) {
             const auto& current = w.results[s.selected];
             for (size_t k = 0; k < w.results.size() && compared.size() < 2; ++k)
-                if (k != s.selected && !w.results[k].excluded && canCompare(current, w.results[k]))
-                    compared.push_back(k);
+                if (canCompare(current, w.results[k])) compared.push_back(k);
         }
         break;
     case Act::check:
@@ -480,10 +492,17 @@ StudioAction Studio::Impl::activate(Workspace& w, const Target& t) {
         break;
     }
     case Act::gate:
-        if (!branches.empty()) gate = (gate + 1) % branches.size();
+        menu = Act::gate;
+        gateList = {gate, gate};
+        break;
+    case Act::gatePrevious:
+        if (gate) selectGate(gate - 1);
+        break;
+    case Act::gateNext:
+        selectGate(gate + 1);
         break;
     case Act::gateStep:
-        if (t.index < branches.size()) gate = t.index;
+        selectGate(t.index);
         break;
     case Act::regime:
         if (!s.readOnly && t.index < std::size(regimeOptions) && !t.style.active)
@@ -496,6 +515,11 @@ StudioAction Studio::Impl::activate(Workspace& w, const Target& t) {
         popover = {};
         break;
     case Act::choice:
+        if (menu == Act::gate) {
+            menu = Act::none;
+            selectGate(t.index);
+            break;
+        }
         menu = Act::none;
         return static_cast<StudioAction>(t.index);
     case Act::reset:

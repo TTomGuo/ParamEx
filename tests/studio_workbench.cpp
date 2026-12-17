@@ -714,11 +714,11 @@ void checkAnchors(Workspace w) {
         auto rect = [&](Act act, size_t i = SIZE_MAX) { return target(view, w, act, i); };
         Vector<Target> fixed;
         for (const auto& t : scene.targets)
-            if (t.act == Act::compare || t.act == Act::theme || t.act == Act::guide ||
-                t.act == Act::toggleInspector || t.act == Act::exports || t.act == Act::save ||
-                t.act == Act::workspace || t.act == Act::search || t.act == Act::filter || t.act == Act::open)
+            if (t.act == Act::theme || t.act == Act::guide || t.act == Act::toggleInspector ||
+                t.act == Act::exports || t.act == Act::save || t.act == Act::workspace || t.act == Act::search ||
+                t.act == Act::filter || t.act == Act::open)
                 fixed.push_back(t);
-        CHECK(fixed.size() == 14);
+        CHECK(fixed.size() == 13);
         auto checkFixed = [&] {
             for (const auto& t : fixed) {
                 auto area = rect(t.act, t.index);
@@ -884,11 +884,7 @@ void checkCursors(Workspace w) {
     CHECK(cursor(target(view, w, Act::group)) == Cursor::arrow &&
           cursor(target(view, w, Act::sweep)) == Cursor::arrow);
     CHECK(cursor(u.plots.front().frame) == Cursor::cross);
-    view.down(w, u.scrub.x + 2, u.scrub.y + 8);
-    view.move(w, -20, -20);
-    CHECK(u.scrubbing && view.cursorAt(-20, -20) == Cursor::sizeWE);
-    view.up(w, -20, -20);
-    CHECK(!u.scrubbing && view.cursorAt(-20, -20) == Cursor::arrow);
+    CHECK(cursor(target(view, w, Act::gate)) == Cursor::arrow);
     for (auto field : {Field::gateValue, Field::fallback})
         CHECK(cursor(target(view, w, Act::edit, size_t(field))) == Cursor::ibeam);
 
@@ -1007,8 +1003,8 @@ void checkMotionAndInput(const Workspace& fixture) {
     CHECK(!view.animationsEnabled && !view.animating());
     view.key(w, '2', true);
     u.build(w);
-    CHECK(view.tlm && cursor(u.scrub) == Cursor::sizeWE);
-    CHECK(!view.isCaptionDrag(u.scrub.x + 1, 22));
+    CHECK(view.tlm && cursor(u.picker) == Cursor::arrow);
+    CHECK(!view.isCaptionDrag(u.picker.x + 1, 22));
     view.key(w, '1', true);
     u.build(w);
     CHECK(!view.tlm && !view.animating());
@@ -1473,13 +1469,13 @@ void checkNavigator(const Workspace& fixture) {
     }
     mixed();
     CHECK(view.selected == 0 && !view.tlm && has("Out") && has("Filter FETs…"));
-    press(view, w, Act::member, 1);
     press(view, w, Act::compare);
+    press(view, w, Act::member, 1);
     press(view, w, Act::filter, 2);
     view.key(w, 'F', true);
     CHECK(view.type("A03"));
     mixed();
-    CHECK(has("No matching FETs") && scene.comparing);
+    CHECK(has("No matching FETs") && !scene.comparing);
     view.key(w, '2', true);
     CHECK(view.tlm && w.results[view.selected].source.empty());
     CHECK(!scene.searching && scene.query.empty() && !scene.filter && !scene.comparing && scene.compared.empty());
@@ -2023,10 +2019,9 @@ static void checkTlmScopeSelection() {
         check("n = 1", 10000);
         press(view, w, ui::Act::row, 1);
         check("n = 1", 30000);
-        const auto slider = StudioTestAccess::layout(view, w).scrub;
-        click(view, w, slider.x + slider.w / 2, slider.y + 4);
+        press(view, w, ui::Act::gateNext);
         check("n = 2", 10000);
-        click(view, w, slider.x + slider.w - 1, slider.y + 4);
+        press(view, w, ui::Act::gateNext);
         check("n = 0", missing);
         CHECK(std::ranges::find(StudioTestAccess::layout(view, w).items, "1 rejected", &ui::Item::text) !=
               StudioTestAccess::layout(view, w).items.end());
@@ -2177,7 +2172,6 @@ void checkWorkbench(Workspace& w) {
                               return t.act == ui::Act::workspace;
                           }) == (state.results.empty() ? 0 : 2));
                     Vector<StudioRect> boxes;
-                    if (workbench.scrub.w) boxes.push_back(workbench.scrub);
                     const auto& drawer = view.layout.drawer;
                     const auto& fit = view.layout.bar;
                     for (const auto& target : workbench.targets) {

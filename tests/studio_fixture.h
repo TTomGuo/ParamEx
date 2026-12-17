@@ -30,6 +30,7 @@ StudioRect target(Studio& view, Workspace& work, ui::Act act, size_t index = Tex
 StudioAction press(Studio& view, Workspace& work, ui::Act act, size_t index = Text::npos,
                    size_t series = Text::npos);
 
+void checkPointer(const Workspace& fixture);
 void checkWorkbench(Workspace& work);
 void checkControls(const Workspace& fixture);
 void checkTextLayout(const Workspace& fixture);

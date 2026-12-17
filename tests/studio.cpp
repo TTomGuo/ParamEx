@@ -11,6 +11,7 @@ void test_studio() {
     checkApplicationIcon();
     Fixture data;
     checkWindowing(pathText(data.dir));
+    checkPointer(data.work);
     // Reuse dynamic buffers and switch static glyph tables between draws.
     auto draw = [](Painter& p, float, float, void* warm) {
         Point points[]{{2, 2}, {10, 10}, {18, 2}};

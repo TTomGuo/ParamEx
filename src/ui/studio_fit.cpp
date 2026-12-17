@@ -109,6 +109,7 @@ void Studio::Impl::instrumentStrip(const Result& res, R r) {
 }
 void Studio::Impl::dropdown() {
     if (menu == Act::none) return;
+    if (menu == Act::gate) return gateMenu();
     struct Entry {
         Str title, shortcut;
         StudioAction action = StudioAction::none;

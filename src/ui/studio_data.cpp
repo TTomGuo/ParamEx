@@ -138,8 +138,11 @@ Text ui::middle(DirectWriteMeasurer& measure, Str name, float width, float size,
     return shorten(low);
 }
 bool ui::canCompare(const Result& active, const Result& candidate) {
-    return active.family == candidate.family && active.source.empty() == candidate.source.empty() &&
-           !candidate.analysis.curves.empty();
+    const auto measured = [](const Result& row) {
+        return row.family == "Transfer" && !row.excluded &&
+               std::ranges::any_of(curvesFor(row, "Id"), [](const Curve& c) { return !c.points.empty(); });
+    };
+    return measured(active) && measured(candidate) && !sameDevice(active, candidate);
 }
 void Studio::Impl::lists(Workspace& w) {
     fets.clear();
@@ -232,6 +235,13 @@ void Studio::Impl::lists(Workspace& w) {
     }
     s.outputView = !s.tlm && s.selected < rows.size() && rows[s.selected].family == "Output";
     overlay.clear();
+    compareEnabled =
+        s.selected < rows.size() && rows[s.selected].family == "Transfer" &&
+        std::ranges::any_of(rows, [&](const Result& other) { return canCompare(rows[s.selected], other); });
+    if (!compareEnabled) {
+        comparing = false;
+        compared.clear();
+    }
     if (s.selected >= rows.size()) return;
     auto& r = rows[s.selected];
     overlay.push_back(&r);
@@ -391,8 +401,7 @@ void Studio::Impl::rail(Workspace& w) {
             centerText(item, std::to_string(railScroll + j + 1), {12, active ? shade : muted, active, 1});
             continue;
         }
-        const bool companion =
-            entry.output != Str::npos && (s.selected == entry.output || (comparing && s.outputView));
+        const bool companion = entry.output != Str::npos && s.selected == entry.output;
         const auto& row = companion ? w.results[s.selected] : data;
         auto state = status(row);
         const bool manual = std::ranges::any_of(row.analysis.metrics, &Metric::manual);
@@ -404,7 +413,7 @@ void Studio::Impl::rail(Workspace& w) {
         const bool group = entry.act == Act::group;
         const auto primaryHit = targets.size();
         hit(group ? insetRect(item, {34, 0, 0, 0}) : item, entry.act, entry.row);
-        if (comparing && s.selected < w.results.size() && canCompare(w.results[s.selected], row)) {
+        if (comparing && (s.selected == entry.row || canCompare(w.results[s.selected], row))) {
             const auto it = std::ranges::find(overlay, &row);
             const R check{actionX - 8, y + 27, 16, 16};
             if (it == overlay.end())
@@ -414,7 +423,7 @@ void Studio::Impl::rail(Workspace& w) {
                 line(check.x + 4, check.y + 8, check.x + 7, check.y + 11, checkInk, 1.5f);
                 line(check.x + 7, check.y + 11, check.x + 12, check.y + 5, checkInk, 1.5f);
             }
-            hit({actionX - 12, y + 23, 24, 24}, Act::check, companion ? entry.output : entry.row);
+            hit({actionX - 12, y + 23, 24, 24}, Act::check, entry.row);
         } else if (!s.readOnly && item.contains(pointerX, pointerY)) {
             R remove{actionX - 10, y + 23, 20, 20};
             bool hover = remove.contains(pointerX, pointerY);
@@ -768,7 +777,8 @@ void Studio::Impl::selectTarget(Workspace& w, Act act, size_t row, size_t series
         const auto previous = branchIndex;
         select(row);
         branchIndex = previous;
-        gate = series;
+        lists(w);
+        selectGate(series);
     } else
         selectDevice(w, row);
 }
@@ -924,15 +934,19 @@ bool Studio::Impl::commitData(Workspace& w, Str value, Text& error) {
     if (field == Field::fallback) return w.setFallbackVds(v, error);
     if (s.tlm && field == Field::length) return w.setLengthUm(s.selected, v, error);
     if (field == Field::gateValue) {
+        size_t nearest = gate;
         double distance = INFINITY;
         for (size_t i = 0; i < branches.size(); ++i) {
             const double delta = std::abs(gateVoltage(branches[i]) - v);
             if (delta < distance) {
                 distance = delta;
-                gate = i;
+                nearest = i;
             }
         }
-        if (!std::isfinite(distance)) error = "This series has no measured gate voltages.";
+        if (!std::isfinite(distance))
+            error = "This series has no measured gate voltages.";
+        else
+            selectGate(nearest);
         return error.empty();
     }
     auto assign = [&](Device& d) {

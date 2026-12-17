@@ -801,6 +801,10 @@ struct Desktop {
             start(saving ? Action::save : a, std::move(paths));
     }
     void contextMenu(LPARAM lp) {
+        if (studio.dismissMenu()) {
+            refresh();
+            return;
+        }
         POINT p{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
         if (lp != -1) ScreenToClient(hwnd, &p);
         studio.hover(-1, -1);
@@ -985,6 +989,7 @@ struct Desktop {
             break;
         case WM_NCLBUTTONDBLCLK:
         case WM_NCLBUTTONDOWN:
+            if (studio.dismissMenu()) refresh();
             if (auto button = captionButton(wp); button != CaptionButton::none) {
                 captionPress = button;
                 SetCapture(hwnd);
@@ -1000,6 +1005,7 @@ struct Desktop {
             break;
         case WM_ACTIVATE:
             studio.windowActive = LOWORD(wp) != WA_INACTIVE;
+            if (!studio.windowActive) studio.dismissMenu();
             InvalidateRect(hwnd, nullptr, FALSE);
             break;
         case WM_CREATE: {

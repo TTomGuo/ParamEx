@@ -322,10 +322,7 @@ void checkTargets(Studio& view, Workspace& w) {
         }
         CHECK(scene.targetAt(r.x + r.w / 2, r.y + r.h / 2) == &hit);
     }
-    if (scene.scrub.w) {
-        CHECK(inside({0, 0, l.bar.w - Tokens::captionW, l.bar.h}, scene.scrub));
-        for (const auto& hit : scene.targets) CHECK(separate(scene.scrub, hit.r));
-    }
+    if (scene.picker.w) CHECK(inside({0, 0, l.bar.w - Tokens::captionW, l.bar.h}, scene.picker));
 }
 
 void checkWelcome() {

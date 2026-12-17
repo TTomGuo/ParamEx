@@ -129,7 +129,7 @@ void Studio::Impl::chart(const Result& res, R r, Plot kind, Str branch, float wi
     for (size_t i = 1; i < overlay.size(); ++i) {
         const auto& peer = *overlay[i];
         for (const auto& c : curvesFor(peer, spec.key)) {
-            if (!visible(c) || (out && c.branch != branch)) continue;
+            if (!visible(c)) continue;
             comparisons.push_back({&c, i});
             plotted[i] = true;
             for (auto p : c.points) {
@@ -242,8 +242,7 @@ void Studio::Impl::chart(const Result& res, R r, Plot kind, Str branch, float wi
         centerText({legendX + 13, legendY, labelW, 24}, name, {Tokens::caption, muted, active});
         legendX += 13 + labelW + legendGap;
     };
-    const bool gateStrip = out && comparisons.empty();
-    if (gateStrip) {
+    if (out) {
         // Page a full-width strip by gate. A long sweep never wraps into the plot.
         legendX = r.x;
         legendY = r.y + 24;
@@ -266,7 +265,7 @@ void Studio::Impl::chart(const Result& res, R r, Plot kind, Str branch, float wi
     const float frameW = r.w - leftMargin - (secondary ? 64 : 10);
     const float frameRight = r.x + leftMargin + frameW;
     // Selected peers keep their row even when none has a matching sweep.
-    const bool compareRow = overlay.size() > 1 && !gateStrip;
+    const bool compareRow = overlay.size() > 1;
     const float frameY = legendY + (secondLine ? 60 : 40) + (compareRow ? 24 : 0);
     R frame{r.x + leftMargin, frameY, frameW, r.y + r.h - 40 - frameY};
     if (frame.w <= 0 || frame.h <= 0) return;
@@ -395,7 +394,7 @@ void Studio::Impl::chart(const Result& res, R r, Plot kind, Str branch, float wi
         for (size_t k = 0; k < overlay.size(); ++k) {
             if (!plotted[k]) continue;
             const auto& row = *overlay[k];
-            const auto name = middle(measure, row.source.empty() ? row.substrate : row.device, 110, 11, true);
+            const auto name = middle(measure, row.device, 110, 11, true);
             const float w = measure.advance(name, 11, true) + 22;
             if (leftEdge + w + (remaining > 1 ? overflowW + gap : 0) > r.x + r.w) {
                 R more{leftEdge, frame.y - 31, overflowW, 20};
@@ -422,7 +421,7 @@ void Studio::Impl::chart(const Result& res, R r, Plot kind, Str branch, float wi
     for (auto [c, series] : comparisons) {
         auto& tr = nextTrace(c->points.size());
         tr.dashed = false;
-        tr.dots = length || c->points.size() == 1;
+        tr.dots = c->points.size() == 1;
         for (auto p : c->points) tr.points.push_back({x(p.x), y(ordinate(p.y), 0)});
         add(Mark::trace, {}, tone(colors[spectrum[series]], series, transferPlot && c->branch != branch),
             tr.dots ? 3.f : 1.8f, int(traceCount - 1));
@@ -430,7 +429,6 @@ void Studio::Impl::chart(const Result& res, R r, Plot kind, Str branch, float wi
     size_t j = 0;
     for (auto& c : res.analysis.curves)
         if (visible(c)) {
-            if (out && !comparisons.empty() && c.branch != branch) continue;
             bool other = c.key == spec.other;
             auto& tr = nextTrace(c.points.size());
             if (&c == measured) {
@@ -527,7 +525,7 @@ void Studio::Impl::chart(const Result& res, R r, Plot kind, Str branch, float wi
 }
 bool Studio::Impl::canReadout(float x, float y) const {
     return !s.guideOpen && guideSlide.value == 0 && !s.savePrompt && !s.dragHover && menu == Act::none &&
-           field == Field::none && !scrubbing && !splitting && !overInspector(x, y);
+           field == Field::none && !splitting && !overInspector(x, y);
 }
 const PlotArea* Studio::Impl::samplePlotAt(float x, float y) const {
     for (const auto& plot : plots)

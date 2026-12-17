@@ -111,7 +111,7 @@ Text quality(double r2) {
     if (r2 >= .99995) return "R² >0.9999";
     return "R² " + formatNumber(r2, 4, NumberStyle::fixed);
 }
-Text branchName(Str raw) {
+Text branchName(Str raw, int precision) {
     const char* suffix = "";
     Str bias = raw;
     if (bias.ends_with(" (-VD)") || bias.ends_with(" (+VD)")) {
@@ -121,7 +121,7 @@ Text branchName(Str raw) {
     if ((bias.starts_with("VGS=") || bias.starts_with("VDS=")) && bias.ends_with(" V")) {
         double v;
         if (parseNumber(bias.substr(4, bias.size() - 6), v))
-            return Text(bias[1] == 'G' ? "V_{GS} = " : "V_{DS} = ") + fmt(v) + " V" + suffix;
+            return Text(bias[1] == 'G' ? "V_{GS} = " : "V_{DS} = ") + fmt(v, precision) + " V" + suffix;
     }
     return Text(raw);
 }
@@ -308,7 +308,7 @@ void Studio::Impl::geometry(const Workspace& w) {
 void Studio::resize(float w, float h) {
     if (w != impl->width || h != impl->height) {
         impl->dragging = -1;
-        impl->splitting = impl->scrubbing = false;
+        impl->splitting = false;
         const bool compact = w < 1160;
         if (compact != impl->compactInspector) {
             impl->compactInspector = compact;
@@ -587,6 +587,7 @@ void Studio::Impl::setField(Field f, R r, Text value) {
 void Studio::Impl::change() {
     zoom = -1;
     branchIndex = gate = 0;
+    gateList = {};
     menu = Act::none;
     field = Field::none;
     dragging = -1;
@@ -681,7 +682,8 @@ void Studio::Impl::build(Workspace& w) {
     inspectorStart = Str::npos;
     plots.clear();
     targets.clear();
-    scrub = {};
+    picker = {};
+    headerControls.clear();
     lists(w);
     if (w.results.empty()) stackOpen = false;
     geometry(w);
@@ -735,6 +737,8 @@ void Studio::Impl::build(Workspace& w) {
         inspectorStart = items.size();
         inspector(w);
     }
+    for (const auto& t : targets)
+        if (t.r.y < Tokens::commandH) headerControls.push_back(t.r);
     lastSelected = s.selected;
     handleHeat.resize(2 * bands.size());
     bool high = false;
@@ -971,10 +975,13 @@ void Studio::Impl::present(Painter& p, Layer layer) {
             drawEquation(p, i);
             break;
         case Mark::downChevron:
+        case Mark::leftChevron:
         case Mark::rightChevron: {
             const double x = r.x + r.w / 2, y = r.y + r.h / 2;
             const bool down = i.mark == Mark::downChevron;
-            auto vertex = [&](double u, double v) { return down ? Point{x + u, y + v} : Point{x + v, y + u}; };
+            auto vertex = [&](double u, double v) {
+                return down ? Point{x + u, y + v} : Point{x + (i.mark == Mark::leftChevron ? -v : v), y + u};
+            };
             const Point points[]{vertex(-3.2, -1.8), vertex(0, 1.8), vertex(3.2, -1.8)};
             p.path(points, i.color, 1.5f, false);
             break;
@@ -1034,6 +1041,12 @@ StudioRect Studio::handle(Str metric, bool high) const {
         }
     return {};
 }
+bool Studio::dismissMenu() {
+    if (impl->menu == Act::none) return false;
+    impl->menu = Act::none;
+    impl->touch();
+    return true;
+}
 void Studio::dismissTransient() {
     impl->keyboardFocus.reset();
     impl->searching = false;
@@ -1042,7 +1055,7 @@ void Studio::dismissTransient() {
     impl->welcomePress = {};
     impl->dragging = -1;
     impl->field = Field::none;
-    impl->splitting = impl->scrubbing = false;
+    impl->splitting = false;
     impl->menu = Act::none;
     impl->dirty = true;
 }
@@ -1130,7 +1143,7 @@ const Target* Studio::Impl::targetAt(float x, float y) const {
         if (!t.r.contains(x, y)) continue;
         if (s.savePrompt != (t.act == Act::confirm)) continue;
         if (s.savePrompt || menu == Act::none || t.act == Act::choice) return &t;
-        if (menu == Act::exports) return nullptr;
+        if (menu == Act::exports || menu == Act::gate) return nullptr;
         if (t.act == Act::open || t.act == Act::save || t.act == Act::exports || t.act == Act::search) return &t;
     }
     return nullptr;
@@ -1138,7 +1151,6 @@ const Target* Studio::Impl::targetAt(float x, float y) const {
 Cursor Studio::cursorAt(float x, float y) const {
     const auto& u = *impl;
     if (u.dragging >= 0) return u.wholeRange ? Cursor::sizeAll : Cursor::sizeWE;
-    if (u.scrubbing) return Cursor::sizeWE;
     if (u.splitting) return Cursor::sizeNS;
     if (!savePrompt && !guideOpen && u.menu == Act::none) {
         // Closing panels still cover the underlying hits until they slide away.
@@ -1147,7 +1159,6 @@ Cursor Studio::cursorAt(float x, float y) const {
             return Cursor::arrow;
         if (!u.overInspector(x, y)) {
             if (layout.split.contains(x, y)) return Cursor::sizeNS;
-            if (u.scrub.contains(x, y)) return Cursor::sizeWE;
             if (const auto hit = u.fitAt(x, y); hit.index >= 0)
                 return hit.whole ? Cursor::sizeAll : Cursor::sizeWE;
             for (const auto& b : u.bands)
@@ -1227,12 +1238,6 @@ StudioAction Studio::down(Workspace& w, float x, float y, bool doubleClick) {
         u.touch();
         return StudioAction::none;
     }
-    if (u.scrub.contains(x, y)) {
-        u.scrubbing = true;
-        u.dirty |= u.moving;
-        move(w, x, y);
-        return StudioAction::none;
-    }
     if (doubleClick && !readOnly) {
         for (const auto& a : u.plots)
             if (a.manualWindow.contains(x, y)) return u.activate(w, {{}, a.resetAct, a.resetIndex});
@@ -1270,14 +1275,6 @@ bool Studio::move(Workspace& w, float x, float y) {
         if (ratio == u.split) return false;
         u.split = ratio;
         u.touch();
-        return true;
-    }
-    if (u.scrubbing && !u.branches.empty()) {
-        auto n = static_cast<size_t>(std::lround(std::clamp((x - u.scrub.x) / u.scrub.w, 0.f, 1.f) *
-                                                 static_cast<float>(u.branches.size() - 1)));
-        if (u.gate == n) return false;
-        u.gate = n;
-        u.dirty = true;
         return true;
     }
     if (u.dragging < 0 || static_cast<size_t>(u.dragging) >= u.bands.size() || (!u.dragMoved && x == u.dragStartX))
@@ -1351,7 +1348,7 @@ StudioAction Studio::up(Workspace& w, float x, float y) {
         if (hit && hit->act == press.act && hit->index == press.index) return u.activate(w, *hit);
         return StudioAction::none;
     }
-    u.splitting = u.scrubbing = false;
+    u.splitting = false;
     if (u.dragging < 0 || static_cast<size_t>(u.dragging) >= u.bands.size()) {
         u.dragging = -1;
         return StudioAction::none;
@@ -1404,7 +1401,9 @@ bool Studio::type(Str text) {
 bool Studio::Impl::navigable(const Target& t) const {
     if (s.savePrompt) return t.act == Act::confirm;
     if (s.guideOpen) return t.r.y >= Tokens::commandH;
+    if (menu == Act::gate) return t.act == Act::gate;
     if (menu != Act::none) return t.act == Act::choice;
+    if (t.act == Act::gatePrevious || t.act == Act::gateNext) return false;
     return t.act != Act::removeRecent && t.act != Act::remove && t.act != Act::legend;
 }
 void Studio::Impl::drawFocus() {
@@ -1425,8 +1424,8 @@ void Studio::Impl::drawFocus() {
             }
         }
     }
-    if (!keyboardFocus) return;
-    auto r = targets[*keyboardFocus].r;
+    if (!keyboardFocus || menu == Act::gate) return;
+    auto r = focusTarget.act == Act::gate ? picker : targets[*keyboardFocus].r;
     const float amount = animate(focus, 1, 120);
     const bool filled =
         focusTarget.act == Act::loadFolder || focusTarget.act == Act::exports ||
@@ -1436,6 +1435,13 @@ void Studio::Impl::drawFocus() {
 }
 StudioAction Studio::key(Workspace& w, unsigned vk, bool ctrl, bool shift) {
     auto& u = *impl;
+    if (u.menu == Act::gate && !savePrompt) {
+        u.build(w);
+        if (u.menu == Act::gate) {
+            u.gateKey(vk);
+            if (vk != 9) return StudioAction::none;
+        }
+    }
     if (!ctrl && !u.manipulating() && u.field == Field::none && (vk == 9 || u.keyboardFocus)) {
         u.build(w);
         if (vk == 9) {
@@ -1451,6 +1457,11 @@ StudioAction Studio::key(Workspace& w, unsigned vk, bool ctrl, bool shift) {
                 u.touch();
                 return StudioAction::none;
             }
+        } else if (u.keyboardFocus && u.focusTarget.act == Act::gate &&
+                   (vk == 36 || vk == 35 || vk == 37 || vk == 39 || vk == 13 || vk == 32 || vk == 40)) {
+            if (vk == 13 || vk == 32 || vk == 40) return u.activate(w, u.focusTarget);
+            u.gateKey(vk);
+            return StudioAction::none;
         } else if (u.keyboardFocus && u.focusTarget.act == Act::regime && (vk == 37 || vk == 39)) {
             constexpr size_t count = std::size(regimeOptions);
             const auto next = (u.focusTarget.index + (vk == 37 ? count - 1 : 1)) % count;
@@ -1592,8 +1603,16 @@ StudioAction Studio::key(Workspace& w, unsigned vk, bool ctrl, bool shift) {
 }
 void Studio::wheel(Workspace& w, float x, float y, int delta, unsigned lines) {
     auto& u = *impl;
-    if (savePrompt || !delta || !lines || u.menu != Act::none) return;
+    if (savePrompt || !delta || !lines || u.manipulating()) return;
     u.build(w);
+    if (u.menu == Act::gate ||
+        (!guideOpen && u.menu == Act::none && u.field == Field::none && u.branches.size() > 1 &&
+         (u.picker.contains(x, y) || (u.keyboardFocus && u.focusTarget.act == Act::gate)))) {
+        u.gateWheel(delta);
+        return;
+    }
+    u.gateList.remainder = 0;
+    if (u.menu != Act::none) return;
     // The guide can scroll continuously. Row-based views retain sub-row input
     // in wheel units, without carrying a fraction from one view to another.
     if (guideOpen) {

@@ -98,6 +98,7 @@ struct Studio {
     StudioAction key(Workspace&, unsigned vk, bool ctrl, bool shift = false);
     // Raw wheel delta (120 per detent). A line count of ~0u scrolls one page.
     void wheel(Workspace&, float x, float y, int delta, unsigned lines = 3);
+    bool dismissMenu();
     void dismissTransient(); // Close menus and editors and cancel drags, without closing the guide.
     void cancel();
     StudioRect handle(std::string_view metric, bool upper) const;
