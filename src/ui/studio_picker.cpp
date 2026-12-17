@@ -74,6 +74,7 @@ void Studio::Impl::gateMenu() {
     const float span = std::min(list.span, width);
     const R panel{std::clamp(picker.x + (picker.w - span) / 2, 0.f, width - span), top, span,
                   list.page * rowH + 2 * pad};
+    menuBox = panel;
     floating(panel, Tokens::control);
     for (size_t j = 0; j < list.page; ++j) {
         const size_t i = list.first + j;

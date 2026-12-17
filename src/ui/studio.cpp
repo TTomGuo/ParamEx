@@ -713,14 +713,14 @@ void Studio::Impl::build(Workspace& w) {
         box(s.layout.rail, railBg);
         header(w);
         const auto railStart = targets.size();
-        const bool partialRail = railFold.value > 0 && railFold.value < 1;
-        if (partialRail) add(Mark::clip, s.layout.rail);
+        clippingRail = railFold.value > 0 && railFold.value < 1;
+        if (clippingRail) add(Mark::clip, s.layout.rail);
         rail(w);
-        if (partialRail) {
+        if (clippingRail) {
             add(Mark::endClip, {});
-            for (size_t i = railStart; i < targets.size(); ++i)
-                targets[i].r.w = std::min(targets[i].r.w, s.layout.rail.w - targets[i].r.x);
+            for (auto& t : std::span(targets).subspan(railStart)) t.r = exposed(t.r, t.act);
             std::erase_if(targets, [](const Target& t) { return t.r.w <= 0; });
+            clippingRail = false;
         }
         stage(w);
         // A single surface wash also covers dynamic fit marks drawn during replay.
@@ -1172,6 +1172,7 @@ bool Studio::Impl::accepts(Act act, float x, float y) const {
 }
 // A partially covered row remains useful. A cut-off control has no hit or feedback.
 R Studio::Impl::exposed(R r, Act act) const {
+    if (clippingRail) r.w = std::min(r.w, s.layout.rail.w - r.x);
     const auto panel = s.layout.inspector;
     if (compactInspector && panel.w && r.y >= Tokens::commandH && r.x + r.w > panel.x)
         r.w = act == Act::row || act == Act::toggleTable ? std::max(0.f, panel.x - r.x) : 0;
@@ -1241,7 +1242,9 @@ StudioAction Studio::down(Workspace& w, float x, float y, bool doubleClick) {
     }
     if (u.menu != Act::none) {
         if (target) return u.activate(w, *target);
-        if (u.menu == Act::exports && u.promptBox.contains(x, y)) return StudioAction::none;
+        if ((u.menu == Act::exports && u.promptBox.contains(x, y)) ||
+            (u.menu == Act::gate && u.menuBox.contains(x, y)))
+            return StudioAction::none;
         dismissMenu();
         return StudioAction::none;
     }

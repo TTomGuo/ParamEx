@@ -126,6 +126,9 @@ void picker(Workspace w) {
                         return item.r.y >= 44 && item.text == branchName(u.branches.back());
                     }));
                     CHECK(u.gateList.page == std::min<size_t>(n, 12));
+                    const auto active = target(view, w, Act::choice, u.gate);
+                    click(view, w, active.x - 1, active.y + 12);
+                    CHECK(u.menu == Act::gate);
                     if (n > 12) {
                         key(33);
                         CHECK(u.gateList.highlight == size_t(n - 13));
@@ -322,6 +325,18 @@ void rowHover(Workspace w) {
     CHECK(view.hover(out.x + 14, out.y + 28));
     auto& u = StudioTestAccess::layout(view, w);
     CHECK(has(u, Act::remove));
+    view.hover(-1, -1);
+    auto row = target(view, w, Act::device, 2);
+    view.animationsEnabled = true;
+    view.key(w, 0xdb, false);
+    u.build(w);
+    view.advanceAnimations(60);
+    view.hover(180, row.y + 4);
+    u.build(w);
+    CHECK(view.layout.rail.w < 180);
+    CHECK(std::ranges::none_of(u.interactions,
+                               [](auto& i) { return i.act == Act::device && i.index == 2 && i.hover.to > 0; }));
+    CHECK(std::ranges::none_of(u.rowHover, [&](auto r) { return r.contains(180, row.y + 4); }));
 }
 void covered(Workspace w) {
     Studio view;

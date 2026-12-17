@@ -395,7 +395,7 @@ struct Studio::Impl {
     Vector<ui::Band> bands;
     size_t traceCount = 0, bandCount = 0;
     size_t inspectorStart = 0;
-    bool clippingInspector = false;
+    bool clippingRail = false, clippingInspector = false;
     Vector<ui::DeviceRow> fets, tlmGroups;
     std::span<const ui::DeviceRow> devices;
     bool showSwitcher() const { return !fets.empty() && !tlmGroups.empty(); }

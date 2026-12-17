@@ -410,7 +410,7 @@ void Studio::Impl::rail(Workspace& w) {
             centerText(item, std::to_string(railScroll + j + 1), {12, active ? shade : muted, active, 1});
             continue;
         }
-        rowHover.push_back(item);
+        rowHover.push_back(exposed(item, entry.act));
         const bool companion = entry.output != Str::npos && s.selected == entry.output;
         const auto& row = companion ? w.results[s.selected] : data;
         auto state = status(row);
