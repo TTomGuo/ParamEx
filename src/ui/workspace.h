@@ -13,6 +13,7 @@ struct Workspace {
     bool hasDocument() const { return !loadedSession.empty() || !session.cohorts.empty(); }
     void markSaved(const Text& path, Text fingerprint);
     Vector<Result> results;
+    Vector<SourceWarning> sourceWarnings;
     double fallbackVds = missing;
     bool setFallbackVds(double, Text& error);
     bool setRegime(size_t row, Regime regime, Text& error);

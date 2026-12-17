@@ -107,7 +107,7 @@ Vector<DeviceAverage> deviceAverages(std::span<const Result> results) {
     return rows;
 }
 
-Vector<Sheet> resultTables(std::span<const Result> results) {
+Vector<Sheet> resultTables(std::span<const Result> results, std::span<const SourceWarning> warnings) {
     Vector<Sheet> sheets(3);
     auto& detail = sheets[0];
     auto& summary = sheets[1];
@@ -137,6 +137,9 @@ Vector<Sheet> resultTables(std::span<const Result> results) {
     diag.name = "Diagnostics";
     appendText(diag.rows.emplace_back(), {"Cohort", "Substrate", "Device", "Family", "Source", "Sweep",
                                           "Condition", "Status", "Diagnostic"});
+    for (const auto& w : warnings)
+        appendText(diag.rows.emplace_back(),
+                   {w.cohort, w.substrate, w.device, {}, w.source, {}, {}, "Warn", w.reason});
     struct Column {
         Vector<double> magnitudes;
         Unit unit;

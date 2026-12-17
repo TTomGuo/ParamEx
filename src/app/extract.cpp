@@ -13,7 +13,7 @@ int extract(std::span<const Text> inputs, const Text& outputDir, Text& error) {
     Workspace workspace;
     workspace.base = absolutePath(outputDir, error);
     if (!error.empty() || !workspace.load(inputs, error, workspace.base)) return 1;
-    bool failed = workspace.results.empty();
+    bool failed = workspace.results.empty() || !workspace.sourceWarnings.empty();
     for (auto& r : workspace.results) {
         if (r.analysis.metrics.empty() || !r.analysis.diagnostics.empty()) failed = true;
         for (auto& m : r.analysis.metrics)

@@ -261,6 +261,13 @@ void test_extraction() {
     inputs = {base + "/out/session.paramex"};
     CHECK(extract(inputs, base + "/nested/verified", error) == 0);
     CHECK(read(base + "/nested/verified/Results.csv").find("Manual,,-10,-6") != px::Text::npos);
+    review.sweep = "Removed sheet";
+    inputs = {base + "/unmatched.paramex"};
+    CHECK(writeBytes(inputs.front(), writeSession(session, error), error));
+    CHECK(extract(inputs, base + "/unmatched", error) == 2);
+    CHECK(read(base + "/unmatched/Diagnostics.csv")
+              .find("Film,S,TFT,,../transfer.csv,,,Warn,VT review not applied") != Text::npos);
+    CHECK(read(base + "/unmatched/Results.csv").find("review not applied") == Text::npos);
     CHECK(writeBytes(base + "/transfer.csv", "changed source bytes", error));
     inputs = {base + "/out/session.paramex"};
     CHECK(extract(inputs, base + "/replay", error) == 2);

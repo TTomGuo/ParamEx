@@ -381,6 +381,7 @@ bool Workspace::load(std::span<const Text> paths, Text& error, const Text& exclu
 }
 void Workspace::recompute() {
     results.clear();
+    sourceWarnings.clear();
     size_t offset = 0;
     const Text fallback = std::isfinite(fallbackVds) ? number(fallbackVds) : Text{};
     for (auto& c : session.cohorts) {
@@ -413,7 +414,6 @@ void Workspace::recompute() {
                         return r;
                     };
                     auto& input = inputs[offset++];
-                    const auto firstRow = results.size();
                     for (auto& sweep : input.sweeps) {
                         auto& r = addRow();
                         r.origin.sweep = size_t(&sweep - input.sweeps.data());
@@ -492,9 +492,9 @@ void Workspace::recompute() {
                             if (review.source != file.path ||
                                 std::ranges::find(input.sweeps, review.sweep, &Sweep::name) != input.sweeps.end())
                                 continue;
-                            results[firstRow].analysis.diagnostics.push_back(
-                                review.metric + " review not applied. No matching sweep: " +
-                                (review.sweep.empty() ? "(unnamed)" : review.sweep));
+                            sourceWarnings.push_back({origin.input, c.name, sub.name, d.name, file.path,
+                                                      review.metric + " review not applied. No matching sweep: " +
+                                                          (review.sweep.empty() ? "(unnamed)" : review.sweep)});
                         }
                     }
                     if (!input.error.empty()) {

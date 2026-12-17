@@ -130,9 +130,19 @@ void sessions(Fixture& data) {
         CHECK(error.empty() && writeBytes(path, bytes, error) && reopened.load({&path, 1}, error));
         const auto& result = reopened.results.at(0);
         CHECK(!reopened.hasReview(0, "VT", "Forward"));
-        CHECK(std::ranges::any_of(result.analysis.diagnostics, [](const Text& diagnostic) {
+        CHECK(std::ranges::none_of(result.analysis.diagnostics, [](const Text& diagnostic) {
             return diagnostic.starts_with("VT review not applied");
         }));
+        CHECK(reopened.sourceWarnings.size() == 1);
+        const auto& warning = reopened.sourceWarnings.front();
+        CHECK(warning.input == result.origin.input && warning.reason.starts_with("VT review not applied") &&
+              warning.reason.ends_with(*name ? name : "(unnamed)"));
+        auto sheets = resultTables(reopened.results, reopened.sourceWarnings);
+        CHECK(sheets[2].rows.at(1) == Vector<Cell>({result.cohort, result.substrate, result.device, "",
+                                                    result.source, "", "", "Warn", warning.reason}));
+        CHECK(sheets[0].rows == resultTables(w.results)[0].rows);
+        reopened.recompute();
+        CHECK(reopened.sourceWarnings.size() == 1);
     }
     for (auto bad :
          {""sv, "{"sv, "null"sv, R"({"version":"2","cohorts":[]})"sv, R"({"version":2,"cohorts":{}})"sv,

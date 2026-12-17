@@ -23,6 +23,10 @@ struct Result {
         return m.tlmGate == Text::npos ? condition : analysis.tlmGates[m.tlmGate].condition;
     }
 };
+struct SourceWarning {
+    size_t input;
+    Text cohort, substrate, device, source, reason;
+};
 struct DeviceAverage {
     const Result* result;
     const Metric* metric;
@@ -32,5 +36,5 @@ struct DeviceAverage {
 // Summary group first (cohort, family, condition, branch), then metric, substrate, device.
 Vector<DeviceAverage> deviceAverages(std::span<const Result> results);
 // The Results and Diagnostics sheets retain source identity. Summary counts physical devices.
-Vector<Sheet> resultTables(std::span<const Result> results);
+Vector<Sheet> resultTables(std::span<const Result> results, std::span<const SourceWarning> warnings = {});
 } // namespace px

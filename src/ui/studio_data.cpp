@@ -344,6 +344,11 @@ void Studio::Impl::rail(Workspace& w) {
         const auto& data = w.results[s.selected];
         const Str br = branches.empty() ? Str{} : branches[data.family == "Transfer" ? branchIndex : gate];
         Text problem = diagnostic(data, br);
+        for (const auto& warning : w.sourceWarnings) {
+            if (warning.input != data.origin.input) continue;
+            if (!problem.empty()) problem += "\n";
+            problem += fileName(warning.source) + " · " + warning.reason;
+        }
         if (data.family == "TLM" && data.source.empty() && problem.empty()) {
             for (const auto& member : w.results)
                 if (sameGroup(member, data) && failed(member) && !member.excluded) {

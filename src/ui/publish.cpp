@@ -93,7 +93,7 @@ private:
     }
 };
 Vector<Sheet> tablesAt(const Workspace& w, const Text& directory, Text& error) {
-    auto sheets = resultTables(w.results);
+    auto sheets = resultTables(w.results, w.sourceWarnings);
     std::map<Text, Text> paths;
     for (auto& sheet : sheets) {
         if (sheet.name == "Summary") continue;
