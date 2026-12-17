@@ -112,7 +112,7 @@ void checkInstrumentStrip() {
             CHECK(dots.size() == 2 && dots[0] == scene.colors[warnInk] && dots[1] == scene.colors[errorInk]);
         else
             CHECK(dots.empty());
-        CHECK(view.cursorAt(strip.x + 50, strip.y + 17) == Cursor::arrow);
+        CHECK(view.cursorAt(w, strip.x + 50, strip.y + 17) == Cursor::arrow);
     };
     const std::initializer_list<Str> transfer{"V_{TH}", "µ_{sat}",        "r_{sat}", "|",
                                               "SS",     "I_{on}/I_{off}", "|",       "ΔV_{TH}"};
@@ -173,7 +173,7 @@ void checkPlotFocus() {
     const auto stage = view.layout.stage;
     for (int i = 0; i < 6; ++i) {
         const float x = stage.x + (i + .5f) * stage.w / 6;
-        CHECK(view.cursorAt(x, stage.y + 17) == Cursor::arrow);
+        CHECK(view.cursorAt(w, x, stage.y + 17) == Cursor::arrow);
         CHECK(click(view, w, x, stage.y + 17) == StudioAction::none);
         scene.build(w);
         CHECK(scene.plots.size() == 1 && view.handle("VT", false).w);

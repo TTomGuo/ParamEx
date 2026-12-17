@@ -208,7 +208,7 @@ void checkActionButtons(Workspace w) {
     for (size_t i : {1, 2, 0}) {
         const auto tab = target(view, w, Act::regime, i);
         CHECK(containsRect(dock, tab) && tab.x == grid.x + i * 52 && tab.w == 52 && tab.h == 28);
-        CHECK(tab.y + 35 == firstBound.y && view.cursorAt(tab.x + 1, tab.y + 1) == Cursor::arrow);
+        CHECK(tab.y + 35 == firstBound.y && view.cursorAt(w, tab.x + 1, tab.y + 1) == Cursor::arrow);
         CHECK(std::ranges::any_of(scene.items, [&](const Item& item) {
             return item.mark == Mark::text && item.text == labels[i] && containsRect(tab, item.r);
         }));
@@ -493,7 +493,7 @@ void checkWelcome() {
 
                 const R help = target(view, empty, Act::guide), theme = target(view, empty, Act::theme);
                 CHECK(help.x == width - 182 && theme.x == width - 218 && help.y == 8 && theme.y == 8);
-                CHECK(!view.isCaptionDrag(help.x + 5, 24) && view.isCaptionDrag(10, 24));
+                CHECK(!view.isCaptionDrag(empty, help.x + 5, 24) && view.isCaptionDrag(empty, 10, 24));
                 CHECK(view.captionAt(width - 138, 22) == CaptionButton::minimize);
                 CHECK(view.captionAt(width - 23, 22) == CaptionButton::close);
                 const R folder = target(view, empty, Act::loadFolder), files = target(view, empty, Act::loadFiles);
@@ -526,7 +526,7 @@ void checkWelcome() {
                 }
                 for (auto act : {Act::loadFolder, Act::loadFiles, Act::guide, Act::theme}) {
                     const auto button = target(view, empty, act);
-                    CHECK(view.cursorAt(button.x + 8, button.y + 8) == Cursor::arrow);
+                    CHECK(view.cursorAt(empty, button.x + 8, button.y + 8) == Cursor::arrow);
                 }
                 CHECK(press(view, empty, Act::loadFiles) == StudioAction::loadFiles);
                 CHECK(press(view, empty, Act::loadFolder) == StudioAction::loadFolder);
@@ -536,7 +536,7 @@ void checkWelcome() {
                     CHECK(containsRect(rail, row) && containsRect(rail, remove) && separate(row, remove) &&
                           remove.w == 20 && remove.h == 20);
                     const float y = row.y + row.h / 2;
-                    CHECK(view.cursorAt(row.x + 24, y) == Cursor::arrow);
+                    CHECK(view.cursorAt(empty, row.x + 24, y) == Cursor::arrow);
                     const auto glyphs = [&](Ink ink) {
                         state.build(empty);
                         return std::ranges::count_if(state.items, [&](const Item& item) {
@@ -638,8 +638,8 @@ void checkSavePrompt(Workspace w) {
                 CHECK(card.w == 400 && card.h == 152 && 2 * card.x + card.w == width &&
                       2 * card.y + card.h == height);
                 CHECK(state.targets.size() == std::size(buttons));
-                CHECK(view.cursorAt(row.x + 4, row.y + 4) == Cursor::arrow);
-                if (guide) CHECK(view.cursorAt(guideClose.x + 4, guideClose.y + 4) == Cursor::arrow);
+                CHECK(view.cursorAt(w, row.x + 4, row.y + 4) == Cursor::arrow);
+                if (guide) CHECK(view.cursorAt(w, guideClose.x + 4, guideClose.y + 4) == Cursor::arrow);
                 for (const auto& t : state.targets) CHECK(t.act == Act::confirm);
                 CHECK(std::ranges::count_if(state.items, [&](const Item& i) {
                           return i.mark == Mark::fill && i.color == 0x59131925 && i.r.w == width &&
@@ -669,7 +669,7 @@ void checkSavePrompt(Workspace w) {
                     for (float x : {.01f, .5f, .99f})
                         for (float y : {.01f, .5f, .99f}) {
                             const float px = b.x + x * b.w, py = b.y + y * b.h;
-                            CHECK(view.cursorAt(px, py) == Cursor::arrow);
+                            CHECK(view.cursorAt(w, px, py) == Cursor::arrow);
                             CHECK(view.hover(px, py) && !view.hover(px, py));
                             StudioTestAccess::layout(view, w);
                             CHECK(hasFill(button.hover));
@@ -787,7 +787,7 @@ void checkCursors(Workspace w) {
     Studio view;
     view.resize(1280, 800);
     auto& u = StudioTestAccess::layout(view, w);
-    auto cursor = [&](R r) { return view.cursorAt(r.x + r.w / 2, r.y + r.h / 2); };
+    auto cursor = [&](R r) { return view.cursorAt(w, r.x + r.w / 2, r.y + r.h / 2); };
     for (auto act : {Act::open,   Act::save,        Act::exports,         Act::compare,   Act::theme,
                      Act::guide,  Act::toggleRail,  Act::toggleInspector, Act::workspace, Act::ivView,
                      Act::branch, Act::filter,      Act::device,          Act::member,    Act::zoom,
@@ -797,7 +797,7 @@ void checkCursors(Workspace w) {
         CHECK(cursor(target(view, w, act)) == Cursor::hand);
     for (int i = 0; i < 3; ++i) {
         const float x = u.width - (i + .5f) * Tokens::captionButtonW;
-        CHECK(view.captionAt(x, 22) != CaptionButton::none && view.cursorAt(x, 22) == Cursor::arrow);
+        CHECK(view.captionAt(x, 22) != CaptionButton::none && view.cursorAt(w, x, 22) == Cursor::arrow);
     }
     const R search = target(view, w, Act::search), width = target(view, w, Act::edit, size_t(Field::width));
     const R ci = target(view, w, Act::edit, size_t(Field::ci));
@@ -813,21 +813,21 @@ void checkCursors(Workspace w) {
     }
     CHECK(bounds == 4);
     const auto chip = u.bands.front().chip;
-    CHECK(view.cursorAt(chip.x + 1, chip.y + 1) == Cursor::arrow &&
-          view.cursorAt(chip.x + chip.w - 5, chip.y + 10) == Cursor::arrow);
+    CHECK(view.cursorAt(w, chip.x + 1, chip.y + 1) == Cursor::arrow &&
+          view.cursorAt(w, chip.x + chip.w - 5, chip.y + 10) == Cursor::arrow);
     const auto left = view.handle("VT", false), right = view.handle("VT", true);
     CHECK(left.w && right.x - left.x > 16);
     const float mid = (left.x + right.x + left.w) / 2, y = left.y + 10;
-    CHECK(view.cursorAt(left.x + 13, y) == Cursor::sizeWE);
-    CHECK(view.cursorAt(right.x - 1, y) == Cursor::sizeWE);
-    CHECK(view.cursorAt(mid, y) == Cursor::sizeAll);
+    CHECK(view.cursorAt(w, left.x + 13, y) == Cursor::sizeWE);
+    CHECK(view.cursorAt(w, right.x - 1, y) == Cursor::sizeWE);
+    CHECK(view.cursorAt(w, mid, y) == Cursor::sizeAll);
     for (float x : {left.x + 6, right.x + 6, mid}) {
         const auto expected = x == mid ? Cursor::sizeAll : Cursor::sizeWE;
-        CHECK(view.cursorAt(x, y) == expected);
+        CHECK(view.cursorAt(w, x, y) == expected);
         view.down(w, x, y);
         CHECK(u.dragging >= 0 && u.wholeRange == (x == mid));
         view.move(w, x + 8, -20);
-        CHECK(view.cursorAt(x + 8, -20) == expected && cursor(search) == expected);
+        CHECK(view.cursorAt(w, x + 8, -20) == expected && cursor(search) == expected);
         view.cancel();
         u.build(w);
         CHECK(cursor(search) == Cursor::ibeam);
@@ -835,36 +835,36 @@ void checkCursors(Workspace w) {
     const auto split = view.layout.split;
     CHECK(cursor(split) == Cursor::sizeNS);
     view.down(w, split.x + 20, split.y + 3);
-    CHECK(view.move(w, 10, 10) && view.cursorAt(10, 10) == Cursor::sizeNS);
+    CHECK(view.move(w, 10, 10) && view.cursorAt(w, 10, 10) == Cursor::sizeNS);
     view.up(w, split.x + 20, split.y + 3);
     CHECK(cursor(search) == Cursor::ibeam);
 
     u.build(w);
     const auto frame = u.plots.back().frame;
     const float px = frame.x + 16, py = frame.y + frame.h / 2;
-    CHECK(view.cursorAt(px, py) == Cursor::cross);
-    CHECK(view.cursorAt(px, frame.y + frame.h + 5) == Cursor::arrow);
+    CHECK(view.cursorAt(w, px, py) == Cursor::cross);
+    CHECK(view.cursorAt(w, px, frame.y + frame.h + 5) == Cursor::arrow);
     CHECK(press(view, w, Act::edit, size_t(Field::width)) == StudioAction::edit);
-    CHECK(cursor(width) == Cursor::ibeam && view.cursorAt(px, py) == Cursor::arrow);
+    CHECK(cursor(width) == Cursor::ibeam && view.cursorAt(w, px, py) == Cursor::arrow);
     view.cancel();
-    CHECK(view.cursorAt(px, py) == Cursor::cross);
+    CHECK(view.cursorAt(w, px, py) == Cursor::cross);
     press(view, w, Act::exports);
     u.build(w);
     CHECK(cursor(search) == Cursor::arrow && cursor(width) == Cursor::arrow);
-    CHECK(view.cursorAt(left.x + 6, y) == Cursor::arrow && view.cursorAt(px, py) == Cursor::arrow);
+    CHECK(view.cursorAt(w, left.x + 6, y) == Cursor::arrow && view.cursorAt(w, px, py) == Cursor::arrow);
     CHECK(cursor(target(view, w, Act::choice, size_t(StudioAction::png))) == Cursor::arrow);
     view.cancel();
     view.openGuide();
     u.build(w);
     CHECK(cursor(search) == Cursor::arrow && cursor(ci) == Cursor::arrow);
-    CHECK(u.guideBox.contains(px, py) && view.cursorAt(px, py) == Cursor::arrow);
+    CHECK(u.guideBox.contains(px, py) && view.cursorAt(w, px, py) == Cursor::arrow);
     CHECK(cursor(width) == Cursor::arrow); // The TLM guide tab covers W.
     CHECK(cursor(u.guideClose()) == Cursor::arrow && cursor(target(view, w, Act::guideTab)) == Cursor::arrow);
     view.cancel();
     view.readOnly = true;
     u.build(w);
     CHECK(cursor(width) == Cursor::arrow && cursor(chip) == Cursor::arrow);
-    CHECK(cursor(left) == Cursor::cross && view.cursorAt(mid, y) == Cursor::cross);
+    CHECK(cursor(left) == Cursor::cross && view.cursorAt(w, mid, y) == Cursor::cross);
     view.readOnly = false;
     view.invalidate();
     press(view, w, Act::source);
@@ -878,7 +878,7 @@ void checkCursors(Workspace w) {
     press(view, w, Act::ivView, 1);
     u.build(w);
     const auto output = u.plots.front().frame;
-    CHECK(view.outputView && view.cursorAt(output.x + output.w - 16, output.y + 10) == Cursor::cross);
+    CHECK(view.outputView && view.cursorAt(w, output.x + output.w - 16, output.y + 10) == Cursor::cross);
     CHECK(cursor(target(view, w, Act::gateStep)) == Cursor::arrow);
     press(view, w, Act::ivView, 0);
     press(view, w, Act::workspace, 1);
@@ -894,21 +894,21 @@ void checkCursors(Workspace w) {
     u.build(w);
     const auto covered = view.handle("SS", true);
     const float hx = covered.x + 6, hy = ci.y + ci.h + 2; // Gap below C_ox.
-    CHECK(covered.w && view.cursorAt(hx, hy) == Cursor::sizeWE);
+    CHECK(covered.w && view.cursorAt(w, hx, hy) == Cursor::sizeWE);
     const float cx = u.plots.back().frame.x + 80;
-    CHECK(view.cursorAt(cx, hy) == Cursor::cross);
+    CHECK(view.cursorAt(w, cx, hy) == Cursor::cross);
     press(view, w, Act::toggleInspector);
     CHECK(cursor(target(view, w, Act::edit, size_t(Field::width))) == Cursor::ibeam);
-    CHECK(view.layout.inspector.contains(hx, hy) && view.cursorAt(hx, hy) == Cursor::arrow);
-    CHECK(view.layout.inspector.contains(cx, hy) && view.cursorAt(cx, hy) == Cursor::arrow);
+    CHECK(view.layout.inspector.contains(hx, hy) && view.cursorAt(w, hx, hy) == Cursor::arrow);
+    CHECK(view.layout.inspector.contains(cx, hy) && view.cursorAt(w, cx, hy) == Cursor::arrow);
     press(view, w, Act::toggleInspector);
     u.build(w);
-    CHECK(view.cursorAt(cx, hy) == Cursor::cross);
+    CHECK(view.cursorAt(w, cx, hy) == Cursor::cross);
     // Zero current leaves no sample to snap to on the log axis.
     for (auto& p : w.results[view.selected].analysis.curves[u.plots.back().curve].points) p.y = 0;
     view.invalidate();
     u.build(w);
-    CHECK(u.plots.back().frame.contains(cx, hy) && view.cursorAt(cx, hy) == Cursor::arrow);
+    CHECK(u.plots.back().frame.contains(cx, hy) && view.cursorAt(w, cx, hy) == Cursor::arrow);
 }
 void checkBranchSwitches() {
     using namespace ui;
@@ -1000,12 +1000,12 @@ void checkMotionAndInput(const Workspace& fixture) {
     Studio view;
     view.resize(1280, 680);
     auto& u = StudioTestAccess::layout(view, w);
-    auto cursor = [&](R r) { return view.cursorAt(r.x + r.w / 2, r.y + r.h / 2); };
+    auto cursor = [&](R r) { return view.cursorAt(w, r.x + r.w / 2, r.y + r.h / 2); };
     CHECK(!view.animationsEnabled && !view.animating());
     view.key(w, '2', true);
     u.build(w);
     CHECK(view.tlm && cursor(u.picker) == Cursor::arrow);
-    CHECK(!view.isCaptionDrag(u.picker.x + 1, 22));
+    CHECK(!view.isCaptionDrag(w, u.picker.x + 1, 22));
     view.key(w, '1', true);
     u.build(w);
     CHECK(!view.tlm && !view.animating());
@@ -1255,8 +1255,8 @@ void checkGuide(Workspace& w) {
             const auto& modal = scene.guideBox;
             CHECK(modal.x + modal.w == width && modal.y == 44 && modal.y + modal.h == height && modal.w == 680 &&
                   scene.guideScroll == 0);
-            CHECK(scene.guideClose().y == 58 && view.isCaptionDrag(80, 22));
-            CHECK(!view.isCaptionDrag(width - 189, 22));
+            CHECK(scene.guideClose().y == 58 && view.isCaptionDrag(w, 80, 22));
+            CHECK(!view.isCaptionDrag(w, width - 189, 22));
             CHECK(std::ranges::none_of(scene.items, [&](const Item& item) {
                 return item.mark == Mark::fill && item.r.w == width && item.r.h == height &&
                        item.color != scene.colors[bg];

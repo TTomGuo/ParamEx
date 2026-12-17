@@ -56,7 +56,7 @@ struct Studio {
     bool windowActive = true, maximized = false;
     CaptionButton captionHover = CaptionButton::none;
     CaptionButton captionAt(float x, float y) const;
-    bool isCaptionDrag(float x, float y) const;
+    bool isCaptionDrag(Workspace&, float x, float y);
     bool tlm = false, outputView = false, guideOpen = false, readOnly = false;
     bool savePrompt = false, dragHover = false, copied = false;
     size_t selected = 0, guideTab = 0;
@@ -73,7 +73,7 @@ struct Studio {
     bool animationsEnabled = false;
     void advanceAnimations(double nowMs);
     bool animating() const;
-    Cursor cursorAt(float x, float y) const;
+    Cursor cursorAt(Workspace&, float x, float y);
     bool overSplit(float x, float y) const;
     void openGuide();
     void remove(Workspace&, size_t row, RemovalScope);
@@ -98,6 +98,8 @@ struct Studio {
     StudioAction key(Workspace&, unsigned vk, bool ctrl, bool shift = false);
     // Raw wheel delta (120 per detent). A line count of ~0u scrolls one page.
     void wheel(Workspace&, float x, float y, int delta, unsigned lines = 3);
+    bool hasPress() const;
+    void cancelPress();
     bool dismissMenu();
     void dismissTransient(); // Close menus and editors and cancel drags, without closing the guide.
     void cancel();

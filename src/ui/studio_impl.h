@@ -300,11 +300,14 @@ struct Studio::Impl {
     bool edits(const ui::Target&) const;
     size_t boundIndex = 0, editLayer = 0, inheritedRows = 0;
     float pointerX = -1, pointerY = -1;
-    bool pressed = false;
-    struct {
-        ui::Act act = ui::Act::none;
-        size_t index = 0;
-    } welcomePress;
+    struct Press {
+        ui::Act act;
+        size_t index;
+        bool onRelease() const {
+            return act == ui::Act::loadFolder || act == ui::Act::loadFiles || act == ui::Act::openRecent;
+        }
+    };
+    std::optional<Press> press;
     R guideBox{}, promptBox{};
     struct Tween {
         float value = 0, from = 0, to = 0;

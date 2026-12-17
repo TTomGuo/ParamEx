@@ -37,9 +37,9 @@ CaptionButton Studio::captionAt(float x, float y) const {
     if (x < left + 2 * Tokens::captionButtonW) return CaptionButton::maximize;
     return CaptionButton::close;
 }
-bool Studio::isCaptionDrag(float x, float y) const {
-    if (y < 0 || y >= Tokens::commandH || x < 0 || x >= impl->width - Tokens::captionW || impl->menu == Act::gate)
-        return false;
+bool Studio::isCaptionDrag(Workspace& w, float x, float y) {
+    if (y < 0 || y >= Tokens::commandH || x < 0 || x >= impl->width - Tokens::captionW) return false;
+    impl->build(w);
     return std::ranges::none_of(impl->headerControls, [=](R r) { return r.contains(x, y); });
 }
 void Studio::Impl::drawCaption(Painter& p) const {

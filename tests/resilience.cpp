@@ -360,7 +360,7 @@ void checkWelcome() {
                             for (int px = int(std::ceil(action.x * scale)); px < (action.x + action.w) * scale;
                                  ++px) {
                                 CHECK(view.captionAt(px / scale, py / scale) == CaptionButton::none);
-                                CHECK(!view.isCaptionDrag(px / scale, py / scale));
+                                CHECK(!view.isCaptionDrag(empty, px / scale, py / scale));
                             }
                     }
                     checkTargets(view, empty);

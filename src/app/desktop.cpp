@@ -149,7 +149,7 @@ struct Desktop {
     UniqueHandle frameTimer{
         CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS)};
     LARGE_INTEGER frequency{};
-    bool titleDirty = false, pressed = false, portable = false;
+    bool titleDirty = false, clientCapture = false, portable = false;
     bool caretRunning = false;
     Studio studio;
     Surface surface{studio.measurer()};
@@ -194,12 +194,12 @@ struct Desktop {
                    monitor.rcWork.top - monitor.rcMonitor.top);
         savePlacement(placementFile, {state.rcNormalPosition, dpi, state.showCmd == SW_SHOWMAXIMIZED});
     }
-    int hitTest(LPARAM lp) const {
+    int hitTest(LPARAM lp) {
         POINT pt{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
         ScreenToClient(hwnd, &pt);
         return clientHit(pt);
     }
-    int clientHit(POINT pt) const {
+    int clientHit(POINT pt) {
         if (!IsZoomed(hwnd)) {
             RECT client{};
             GetClientRect(hwnd, &client);
@@ -219,7 +219,7 @@ struct Desktop {
         case CaptionButton::close:
             return HTCLOSE;
         default:
-            return studio.isCaptionDrag(x, y) ? HTCAPTION : HTCLIENT;
+            return studio.isCaptionDrag(data, x, y) ? HTCAPTION : HTCLIENT;
         }
     }
     static void setCursor(Cursor cursor) {
@@ -229,27 +229,42 @@ struct Desktop {
                                        LoadCursorW(nullptr, IDC_SIZEALL)};
         SetCursor(cursors[size_t(cursor)]);
     }
-    void refreshCursor() const {
-        // A new frame can move targets under a stationary pointer. Leave other
-        // windows, system resize loops and OLE drag feedback alone.
+    // Only the client press owns this capture. Caption buttons and system move/size loops
+    // can independently capture the same HWND.
+    void releaseClient() {
+        if (!clientCapture) return;
+        clientCapture = false;
+        if (GetCapture() == hwnd) ReleaseCapture();
+    }
+    void cancelClient() {
+        if (!clientCapture) return;
+        studio.cancelPress();
+        releaseClient();
+        refresh();
+    }
+    std::optional<POINT> clientPointer() const {
         POINT p{};
-        if (studio.dragHover || !IsWindowEnabled(hwnd) || !GetCursorPos(&p)) return;
+        if (studio.dragHover || !IsWindowEnabled(hwnd) || !GetCursorPos(&p)) return {};
         if (const HWND capture = GetCapture()) {
-            if (capture != hwnd || !pressed) return;
+            if (capture != hwnd || !clientCapture) return {};
         } else {
             const HWND under = WindowFromPoint(p);
-            if (editor && under == editor) return setCursor(Cursor::ibeam);
-            if (under != hwnd) return;
+            if (under != hwnd && (!editor || under != editor)) return {};
         }
-        if (!ScreenToClient(hwnd, &p)) return;
-        if (!pressed) {
+        if (!ScreenToClient(hwnd, &p)) return {};
+        return p;
+    }
+    void refreshCursor(POINT p) {
+        if (!clientCapture) {
+            if (editor && ChildWindowFromPointEx(hwnd, p, CWP_SKIPINVISIBLE) == editor)
+                return setCursor(Cursor::ibeam);
             const int hit = clientHit(p);
             if (hit != HTCLIENT) {
                 DefWindowProcW(hwnd, WM_SETCURSOR, reinterpret_cast<WPARAM>(hwnd), MAKELPARAM(hit, WM_MOUSEMOVE));
                 return;
             }
         }
-        setCursor(studio.cursorAt(dip(p.x), dip(p.y)));
+        setCursor(studio.cursorAt(data, dip(p.x), dip(p.y)));
     }
     static CaptionButton captionButton(WPARAM hit) {
         return hit == HTMINBUTTON   ? CaptionButton::minimize
@@ -458,6 +473,7 @@ struct Desktop {
         ReleaseDC(editor, dc);
     }
     void edit() {
+        if (!studio.editRect.w || !studio.editRect.h) return;
         if (editor) {
             DestroyWindow(editor);
             editor = nullptr;
@@ -473,6 +489,7 @@ struct Desktop {
             CreateWindowExW(0, L"EDIT", value.data(), WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL | align,
                             0, 0, 0, 0, hwnd, nullptr, nullptr, nullptr);
         if (!editor) {
+            studio.dismissTransient();
             report("Could not open the editor");
             return;
         }
@@ -506,6 +523,9 @@ struct Desktop {
         refresh();
     }
     void frame(bool sync) {
+        // Sample once before layout. Reuse the same client point after editor placement.
+        const auto pointer = clientPointer();
+        if (!clientCapture) studio.hover(pointer ? dip(pointer->x) : -1, pointer ? dip(pointer->y) : -1);
         Text error;
         if (!surface.paint(
                 hwnd, float(dpi),
@@ -529,8 +549,14 @@ struct Desktop {
             return;
         }
         animationTimer(studio.animating() && !IsIconic(hwnd));
-        if (editor) placeEditor();
-        refreshCursor();
+        if (!studio.hasPress()) releaseClient();
+        if (editor) {
+            if (studio.editRect.w > 0 && studio.editRect.h > 0)
+                placeEditor();
+            else
+                endEdit(EditEnd::cancel);
+        }
+        if (pointer) refreshCursor(*pointer);
     }
     void start(Action action, Vector<Text> paths, Action afterSave = Action::none, Workspace next = {}) {
         auto task = std::make_unique<Job>();
@@ -595,9 +621,8 @@ struct Desktop {
                                                !data.matchesSavedSession(data.loadedSession);
         if (data.dirty() || restartWouldChangeSession) {
             EndMenu();
-            pressed = false;
-            if (GetCapture() == hwnd) ReleaseCapture();
             studio.dismissTransient();
+            releaseClient();
             pendingAction = action;
             pendingNext = std::move(next);
             studio.savePrompt = true;
@@ -801,13 +826,13 @@ struct Desktop {
             start(saving ? Action::save : a, std::move(paths));
     }
     void contextMenu(LPARAM lp) {
+        cancelClient();
         if (studio.dismissMenu()) {
             refresh();
             return;
         }
         POINT p{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
         if (lp != -1) ScreenToClient(hwnd, &p);
-        studio.hover(-1, -1);
         auto target = studio.contextAt(data, dip(p.x), dip(p.y));
         if (!target) return;
         refresh();
@@ -848,6 +873,7 @@ struct Desktop {
         const auto choice =
             TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY, p.x, p.y, hwnd, nullptr);
         DestroyMenu(menu);
+        refresh();
         if (studio.savePrompt) return;
         if (choice == reveal) {
             auto item = ILCreateFromPathW(path.data());
@@ -913,18 +939,18 @@ struct Desktop {
     void pointerDown(float x, float y, bool doubleClick) {
         endEdit(EditEnd::blur);
         SetFocus(hwnd);
-        pressed = !studio.savePrompt;
-        if (pressed) SetCapture(hwnd);
         const auto a = studio.down(data, x, y, doubleClick);
-        if (pressed) setCursor(studio.cursorAt(x, y));
-        if (a != Action::none) {
-            if (pressed) {
-                pressed = false;
+        if (studio.hasPress()) {
+            if (a != Action::none)
                 studio.up(data, x, y);
-                ReleaseCapture();
+            else {
+                SetCapture(hwnd);
+                clientCapture = GetCapture() == hwnd;
+                if (!clientCapture) studio.cancelPress();
             }
-            act(a);
         }
+        setCursor(studio.cursorAt(data, x, y));
+        act(a);
         refreshAfterInput();
     }
     void keyDown(WPARAM wp, LPARAM lp) {
@@ -934,19 +960,14 @@ struct Desktop {
                 if (!editor) contextMenu(-1);
                 return;
             }
-            if (wp == VK_ESCAPE) {
-                pressed = false;
-                studio.key(data, VK_ESCAPE, false);
-                if (GetCapture() == hwnd) ReleaseCapture();
-                refresh();
-                return;
-            }
         }
         // Bit 30 marks auto-repeat. Toggle shortcuts fire once per press.
         if ((lp & (1L << 30)) && (wp == VK_F1 || wp == 'X' || wp == 'C' || wp == 'T' || wp == 'Z' || wp == 'F' ||
                                   wp == VK_OEM_4 || wp == VK_OEM_6))
             return;
-        act(studio.key(data, unsigned(wp), GetKeyState(VK_CONTROL) < 0, GetKeyState(VK_SHIFT) < 0));
+        const auto action = studio.key(data, unsigned(wp), GetKeyState(VK_CONTROL) < 0, GetKeyState(VK_SHIFT) < 0);
+        if (!studio.hasPress()) releaseClient();
+        act(action);
         refreshAfterInput();
     }
     LRESULT message(UINT msg, WPARAM wp, LPARAM lp) {
@@ -989,7 +1010,11 @@ struct Desktop {
             break;
         case WM_NCLBUTTONDBLCLK:
         case WM_NCLBUTTONDOWN:
-            if (studio.dismissMenu()) refresh();
+            if (studio.guideOpen && wp == HTCAPTION) {
+                studio.cancel();
+                refresh();
+            } else if (studio.dismissMenu())
+                refresh();
             if (auto button = captionButton(wp); button != CaptionButton::none) {
                 captionPress = button;
                 SetCapture(hwnd);
@@ -1005,7 +1030,10 @@ struct Desktop {
             break;
         case WM_ACTIVATE:
             studio.windowActive = LOWORD(wp) != WA_INACTIVE;
-            if (!studio.windowActive) studio.dismissMenu();
+            if (!studio.windowActive) {
+                cancelClient();
+                studio.dismissMenu();
+            }
             InvalidateRect(hwnd, nullptr, FALSE);
             break;
         case WM_CREATE: {
@@ -1073,6 +1101,7 @@ struct Desktop {
             changeDpi(HIWORD(wp), *reinterpret_cast<const RECT*>(lp));
             return 0;
         case WM_SIZE:
+            cancelClient();
             if (wp == SIZE_MINIMIZED)
                 animationTimer(false);
             else {
@@ -1090,7 +1119,7 @@ struct Desktop {
             }
             POINT p{};
             if (target != hwnd || !GetCursorPos(&p) || !ScreenToClient(hwnd, &p)) break;
-            setCursor(studio.cursorAt(dip(p.x), dip(p.y)));
+            setCursor(studio.cursorAt(data, dip(p.x), dip(p.y)));
             return TRUE;
         }
         case WM_CONTEXTMENU:
@@ -1108,42 +1137,44 @@ struct Desktop {
                 hoverCaption(capturedButton(x, y) == captionPress ? captionPress : CaptionButton::none);
                 return 0;
             }
-            // Windows does not send WM_SETCURSOR during mouse capture.
-            setCursor(studio.cursorAt(x, y));
-            if (pressed) {
+            if (clientCapture) {
                 if (studio.move(data, x, y)) refresh();
             } else {
                 TRACKMOUSEEVENT tracking{sizeof(tracking), TME_LEAVE, hwnd, 0};
                 TrackMouseEvent(&tracking);
                 if (studio.hover(x, y)) refresh();
             }
+            // Windows does not send WM_SETCURSOR during mouse capture.
+            setCursor(studio.cursorAt(data, x, y));
             return 0;
         case WM_MOUSELEAVE:
-            if (studio.hover(-1, -1)) refresh();
+            if (!clientCapture && studio.hover(-1, -1)) refresh();
             return 0;
         case WM_LBUTTONUP:
             // SetCapture routes a non-client press back through client messages.
             if (captionPress != CaptionButton::none) {
                 releaseCaption(capturedButton(x, y));
-            } else if (pressed) {
-                pressed = false;
+            } else if (clientCapture) {
                 auto a = studio.up(data, x, y);
-                ReleaseCapture();
+                releaseClient();
                 act(a);
                 refresh();
             }
             return 0;
+        case WM_CANCELMODE:
+            cancelClient();
+            break;
         case WM_CAPTURECHANGED:
             if (captionPress != CaptionButton::none) {
                 captionPress = CaptionButton::none;
                 hoverCaption(CaptionButton::none);
             }
-            if (pressed) {
-                pressed = false;
-                studio.cancel();
+            if (clientCapture) {
+                clientCapture = false;
+                studio.cancelPress();
                 refresh();
             }
-            if (!lp) refreshCursor();
+            if (!lp) refresh();
             return 0;
         case WM_MOUSEWHEEL: {
             if (studio.savePrompt) return 0;
@@ -1163,13 +1194,15 @@ struct Desktop {
             }
             if (wp != L'?' || editor) break;
             if (lp & (1L << 30)) return 0;
-            studio.key(data, VK_F1, false);
-            refresh();
+            keyDown(VK_F1, lp);
             return 0;
         case WM_KEYUP:
             if (wp != VK_APPS) break;
             if (!editor) contextMenu(-1);
             return 0;
+        case WM_SYSKEYDOWN:
+            if (clientCapture && wp == VK_MENU) return 0;
+            break;
         case WM_KEYDOWN:
             keyDown(wp, lp);
             return 0;

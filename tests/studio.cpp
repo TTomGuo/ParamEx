@@ -791,14 +791,14 @@ void test_studio() {
         auto exp = target(view, w, ui::Act::exports), help = target(view, w, ui::Act::guide);
         CHECK(view.layout.rail.contains(open.x, open.y) && view.layout.bar.contains(help.x, help.y));
         CHECK(exp.x + exp.w == width - 138 - 12 && separate(exp, help));
-        CHECK(view.isCaptionDrag(80, 22) && view.isCaptionDrag(exp.x + exp.w + 6, 22));
-        CHECK(!view.isCaptionDrag(80, 44) && !view.isCaptionDrag(width - 138, 22));
+        CHECK(view.isCaptionDrag(w, 80, 22) && view.isCaptionDrag(w, exp.x + exp.w + 6, 22));
+        CHECK(!view.isCaptionDrag(w, 80, 44) && !view.isCaptionDrag(w, width - 138, 22));
         CHECK(view.captionAt(width - 138, 0) == CaptionButton::minimize);
         CHECK(view.captionAt(width - 92, 22) == CaptionButton::maximize);
         CHECK(view.captionAt(width - 46, 43) == CaptionButton::close);
         CHECK(view.captionAt(width - 1, 44) == CaptionButton::none);
         for (const auto& t : StudioTestAccess::layout(view, w).targets)
-            if (t.r.y < 44) CHECK(!view.isCaptionDrag(t.r.x + t.r.w / 2, 22) && t.r.x + t.r.w <= width - 150);
+            if (t.r.y < 44) CHECK(!view.isCaptionDrag(w, t.r.x + t.r.w / 2, 22) && t.r.x + t.r.w <= width - 150);
         press(view, w, ui::Act::open);
         auto files = target(view, w, ui::Act::choice, size_t(StudioAction::loadFiles));
         CHECK(files.x >= open.x && files.y + files.h < open.y && files.x + files.w <= width);

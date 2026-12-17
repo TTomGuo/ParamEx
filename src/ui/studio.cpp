@@ -307,8 +307,7 @@ void Studio::Impl::geometry(const Workspace& w) {
 }
 void Studio::resize(float w, float h) {
     if (w != impl->width || h != impl->height) {
-        impl->dragging = -1;
-        impl->splitting = false;
+        cancelPress();
         const bool compact = w < 1160;
         if (compact != impl->compactInspector) {
             impl->compactInspector = compact;
@@ -332,7 +331,6 @@ void Studio::resetWorkspace(Workspace& w) {
     copied = false;
     impl->keyboardFocus.reset();
     impl->interactions.clear();
-    impl->welcomePress = {};
     impl->overlayOpen = false;
     impl->inspectorFold = {-1};
     impl->folded.clear();
@@ -424,9 +422,7 @@ float Studio::Impl::feedback(R r, Act act, size_t index, bool active) {
     if (it->seen != feedbackFrame) {
         it->seen = feedbackFrame;
         animate(it->hover, active || hot, 140);
-        const bool captured =
-            welcomePress.act == Act::none || (welcomePress.act == act && welcomePress.index == index);
-        animate(it->press, hot && pressed && captured, 100);
+        animate(it->press, hot && press && press->act == act && press->index == index, 100);
     }
     return it->hover.value + .35f * it->press.value;
 }
@@ -754,9 +750,11 @@ void Studio::Impl::build(Workspace& w) {
     const int nearest = nearestHandle(pointerX, pointerY, high);
     for (size_t i = 0; i < handleHeat.size(); ++i)
         animate(handleHeat[i], nearest >= 0 && i == size_t(2 * nearest + high), 120);
+    s.editRect = {};
     if (field != Field::none) {
         for (const auto& target : targets)
-            if (edits(target)) {
+            if (edits(target) && accepts(target.act, target.r.x, target.r.y) &&
+                accepts(target.act, target.r.x + target.r.w - .01f, target.r.y + target.r.h - .01f)) {
                 s.editRect = target.editorRect();
                 // Clear only the native editor slice, leaving prefixes and units visible.
                 if (target.act == Act::bound && !inspectorBound)
@@ -767,6 +765,10 @@ void Studio::Impl::build(Workspace& w) {
                 }
                 break;
             }
+        if (!s.editRect.w) {
+            field = Field::none;
+            s.editValue.clear();
+        }
     }
     if (slide > 0 || s.guideOpen) guide();
     dropdown();
@@ -1048,6 +1050,15 @@ StudioRect Studio::handle(Str metric, bool high) const {
         }
     return {};
 }
+bool Studio::hasPress() const {
+    return impl->press.has_value() || impl->manipulating();
+}
+void Studio::cancelPress() {
+    impl->press.reset();
+    impl->dragging = -1;
+    impl->splitting = false;
+    impl->touch();
+}
 bool Studio::dismissMenu() {
     if (impl->menu == Act::none) return false;
     impl->menu = Act::none;
@@ -1058,13 +1069,9 @@ void Studio::dismissTransient() {
     impl->keyboardFocus.reset();
     impl->searching = false;
     impl->wheelRemainder = 0;
-    impl->pressed = false;
-    impl->welcomePress = {};
-    impl->dragging = -1;
+    cancelPress();
     impl->field = Field::none;
-    impl->splitting = false;
     impl->menu = Act::none;
-    impl->dirty = true;
 }
 void Studio::cancel() {
     guideOpen = false;
@@ -1177,10 +1184,11 @@ const Target* Studio::Impl::targetAt(float x, float y) const {
         if (t.r.contains(x, y) && accepts(t.act, x, y)) return &t;
     return nullptr;
 }
-Cursor Studio::cursorAt(float x, float y) const {
-    const auto& u = *impl;
+Cursor Studio::cursorAt(Workspace& w, float x, float y) {
+    auto& u = *impl;
     if (u.dragging >= 0) return u.wholeRange ? Cursor::sizeAll : Cursor::sizeWE;
     if (u.splitting) return Cursor::sizeNS;
+    u.build(w);
     if (overSplit(x, y)) return Cursor::sizeNS;
     if (const auto hit = u.fitAt(x, y); hit.index >= 0) return hit.whole ? Cursor::sizeAll : Cursor::sizeWE;
     if (const auto* t = u.targetAt(x, y)) {
@@ -1207,8 +1215,7 @@ StudioAction Studio::down(Workspace& w, float x, float y, bool doubleClick) {
         u.keyboardFocus.reset();
         u.touch();
     }
-    u.pointerX = x;
-    u.pointerY = y;
+    hover(x, y);
     if (savePrompt) {
         u.touch();
         for (const auto& t : u.targets)
@@ -1219,17 +1226,19 @@ StudioAction Studio::down(Workspace& w, float x, float y, bool doubleClick) {
         u.searching = false;
         u.dirty = true;
     }
-    u.pressed = true;
+    const auto* target = u.targetAt(x, y);
+    u.press.reset();
+    if (target) u.press.emplace(target->act, target->index);
     if (guideOpen) {
         if (!u.guideBox.contains(x, y) || u.guideClose().contains(x, y))
             guideOpen = false;
-        else if (const auto* t = u.targetAt(x, y))
-            return u.activate(w, *t);
+        else if (target)
+            return u.activate(w, *target);
         u.dirty = true;
         return StudioAction::none;
     }
     if (u.menu != Act::none) {
-        if (const auto* t = u.targetAt(x, y)) return u.activate(w, *t);
+        if (target) return u.activate(w, *target);
         if (u.menu == Act::exports && u.promptBox.contains(x, y)) return StudioAction::none;
         u.menu = Act::none;
         u.dirty = true;
@@ -1237,7 +1246,7 @@ StudioAction Studio::down(Workspace& w, float x, float y, bool doubleClick) {
     }
     if (!u.accepts(Act::none, x, y)) return StudioAction::none;
     if (u.overInspector(x, y)) {
-        if (const auto* t = u.targetAt(x, y)) return u.activate(w, *t);
+        if (target) return u.activate(w, *target);
         return StudioAction::none;
     }
     if (overSplit(x, y)) {
@@ -1265,19 +1274,17 @@ StudioAction Studio::down(Workspace& w, float x, float y, bool doubleClick) {
         u.dragMoved = false;
         return StudioAction::none;
     }
-    if (const auto* t = u.targetAt(x, y)) {
-        // Keep capture for Welcome actions so a press can be seen and dragged off to cancel.
-        if (t->act != Act::loadFolder && t->act != Act::loadFiles && t->act != Act::openRecent)
-            return u.activate(w, *t);
-        u.welcomePress = {t->act, t->index};
+    if (target) {
+        if (!u.press->onRelease()) return u.activate(w, *target);
         u.touch();
-    }
+    } else if (u.canReadout(x, y) && u.samplePlotAt(x, y))
+        u.press.emplace(Act::none, 0);
     return StudioAction::none;
 }
 bool Studio::move(Workspace& w, float x, float y) {
     if (savePrompt) return false;
     auto& u = *impl;
-    if (u.welcomePress.act != Act::none) return hover(x, y);
+    if (!u.manipulating()) return hover(x, y);
     u.pointerX = x;
     u.pointerY = y;
     if (u.splitting) {
@@ -1347,16 +1354,13 @@ StudioAction Studio::up(Workspace& w, float x, float y) {
     if (savePrompt) return StudioAction::none;
     auto& u = *impl;
     move(w, x, y);
-    u.pointerX = x;
-    u.pointerY = y;
-    u.dirty |= u.pressed;
-    u.pressed = false;
-    if (u.welcomePress.act != Act::none) {
-        const auto press = u.welcomePress;
-        u.welcomePress = {};
+    const auto origin = u.press;
+    u.dirty |= hasPress();
+    u.press.reset();
+    if (origin && origin->onRelease()) {
         u.build(w);
         const auto* hit = u.targetAt(x, y);
-        if (hit && hit->act == press.act && hit->index == press.index) return u.activate(w, *hit);
+        if (hit && hit->act == origin->act && hit->index == origin->index) return u.activate(w, *hit);
         return StudioAction::none;
     }
     u.splitting = false;
@@ -1447,6 +1451,12 @@ void Studio::Impl::drawFocus() {
 }
 StudioAction Studio::key(Workspace& w, unsigned vk, bool ctrl, bool shift) {
     auto& u = *impl;
+    if (hasPress() && vk) {
+        if (vk == 16 || vk == 17 || vk == 18) return StudioAction::none;
+        const bool wasDragging = u.manipulating();
+        cancelPress();
+        if (vk == 27 && wasDragging) return StudioAction::none;
+    }
     if (u.menu == Act::gate && !savePrompt) {
         u.build(w);
         if (u.menu == Act::gate) {
@@ -1494,16 +1504,12 @@ StudioAction Studio::key(Workspace& w, unsigned vk, bool ctrl, bool shift) {
             return u.activate(w, target);
         }
     }
-    if (vk && vk != 16 && u.keyboardFocus) {
+    if (vk && vk != 16 && vk != 17 && vk != 18 && u.keyboardFocus) {
         u.keyboardFocus.reset();
         u.touch();
     }
     if (savePrompt)
         return vk == 13 ? StudioAction::confirmSave : vk == 27 ? StudioAction::confirmCancel : StudioAction::none;
-    if (vk && u.manipulating()) {
-        cancel();
-        if (vk == 27) return StudioAction::none;
-    }
     u.build(w);
     if (vk == 0x70) { // F1
         if (guideOpen)
@@ -1615,7 +1621,9 @@ StudioAction Studio::key(Workspace& w, unsigned vk, bool ctrl, bool shift) {
 }
 void Studio::wheel(Workspace& w, float x, float y, int delta, unsigned lines) {
     auto& u = *impl;
-    if (savePrompt || !delta || !lines || u.manipulating()) return;
+    if (u.manipulating()) return;
+    hover(x, y);
+    if (savePrompt || !delta || !lines) return;
     u.build(w);
     if (!guideOpen && u.menu == Act::none && !u.accepts(Act::none, x, y)) return;
     if (u.menu == Act::gate ||
