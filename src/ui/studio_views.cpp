@@ -15,6 +15,11 @@ void Studio::Impl::welcomeTools() {
     line(width - Tokens::captionW, 12, width - Tokens::captionW, 32, divider);
 }
 namespace {
+// Transfer reserves room for the IV tabs, direction tabs and an optional pair picker.
+constexpr float ivSpan = 136 + 8, pairSpan = 60 + 8;
+constexpr float forwardW = 68, backwardW = 78, dualW = 48, shortW = 42;
+constexpr float fullSweep = forwardW + backwardW + dualW + 6;
+constexpr float fullControls = ivSpan + fullSweep + pairSpan;
 size_t ivRow(const Workspace& w, size_t selected, Str family) {
     size_t match = Str::npos;
     for (size_t i = 0; i < w.results.size(); ++i) {
@@ -75,6 +80,20 @@ void Studio::Impl::header(Workspace& w) {
         add(Mark::pane, r, colors[active ? accent : primary], offset);
         control({r, act, 0}, first, {.active = active}, Feedback::command);
     };
+    // Below the normal minimum, reserve caption and mode hit areas before optional actions.
+    if (width < 1024) {
+        const R save{Tokens::pad, 8, 64, 28};
+        button(save, "Save", Act::save, {12, Chevron::down});
+        if (menu == Act::save) menuBox = save;
+        pane(84, Act::toggleInspector, overlayOpen, 16);
+        float end = width - Tokens::captionW - Tokens::pad;
+        if (end >= 120 + 136 + 8 + 78) {
+            button({end - 78, 8, 78, 28}, "Export", Act::exports, {.active = true});
+            end -= 86;
+        }
+        modeControls(w, 120, end - 120);
+        return;
+    }
     pane(Tokens::pad, Act::toggleRail, railClosed, 12);
     const R logo{48, 11, 22, 22};
     box(logo, brandBg, 5);
@@ -108,19 +127,9 @@ void Studio::Impl::header(Workspace& w) {
 
     const Result* data = s.selected < w.results.size() ? &w.results[s.selected] : nullptr;
     const bool transfer = data && data->family == "Transfer";
-    const bool output = data && data->family == "Output";
-    const bool pairs = transfer && branches.size() > 2;
     const bool group = s.tlm && data && data->source.empty();
-    const bool slider = group && !branches.empty();
-    // Reserve the widest mode, including the optional pair picker, even on single-sweep devices.
-    constexpr float transferBase = 136 + gap + 60 + gap;
-    constexpr float forwardW = 68, backwardW = 78, dualW = 48, shortW = 42;
-    constexpr float fullSweep = forwardW + backwardW + dualW + 6;
-    constexpr float fullControls = transferBase + fullSweep;
     const float room = compare.x - gap;
     const float start = std::max(240.f, std::min((width - fullControls) / 2, room - fullControls));
-    const bool compact = room - start < fullControls;
-    const float sweepW = compact ? 2 * shortW + dualW + 6 : fullSweep;
     const float nameW = std::min(320.f, start - crumb - gap);
     if (nameW > 20) {
         const Str lot = s.sessionName.empty() ? "Unsaved" : Str(s.sessionName);
@@ -146,7 +155,16 @@ void Studio::Impl::header(Workspace& w) {
         }
         control({save, Act::save, 0}, first, {}, Feedback::command);
     }
-    x = start;
+    modeControls(w, start, room - start);
+}
+void Studio::Impl::modeControls(Workspace& w, float x, float available) {
+    if (available < 136) return;
+    const Result* data = s.selected < w.results.size() ? &w.results[s.selected] : nullptr;
+    const bool transfer = data && data->family == "Transfer";
+    const bool output = data && data->family == "Output";
+    const bool group = s.tlm && data && data->source.empty();
+    const bool compact = available < fullControls;
+    const float sweepW = compact ? 2 * shortW + dualW + 6 : fullSweep;
     auto tab = [&](Str label, float span, Act act, size_t index, bool active) {
         segment({x, 8, span, 28}, label, act, index, active);
         x += span;
@@ -161,8 +179,9 @@ void Studio::Impl::header(Workspace& w) {
                 data && data->family == family);
         }
         x += 11;
+        available -= ivSpan;
     }
-    if (transfer) {
+    if (transfer && available >= sweepW) {
         const size_t forward = branchIndex / 2 * 2;
         box({x, 5, sweepW, 34}, raised, Tokens::control);
         x += 3;
@@ -172,7 +191,7 @@ void Studio::Impl::header(Workspace& w) {
         tab(compact ? "Bwd" : "Backward", compact ? shortW : backwardW,
             forward + 1 < branches.size() ? Act::branch : Act::none, forward + 1, !both && branchIndex != forward);
         tab("Dual", dualW, forward + 1 < branches.size() ? Act::branch : Act::none, branches.size(), both);
-        if (pairs)
+        if (branches.size() > 2 && available >= sweepW + pairSpan)
             compactButton({x + 11, 8, 60, 28}, "Pair " + std::to_string(branchIndex / 2 + 1), Act::branch,
                           (forward + 2) % branches.size(), Chevron::right);
     } else if (group) {
@@ -181,7 +200,7 @@ void Studio::Impl::header(Workspace& w) {
         beginSegments(sweepPill, x);
         tab("Gate", 52, Act::sweep, 0, !sweep);
         tab("Sweep", 64, Act::sweep, 1, sweep);
-        if (slider) {
+        if (!branches.empty() && available >= 298) {
             scrub = {x + 15, 8, 64, 28};
             centerText({scrub.x + scrub.w + 12, 8, 88, 28},
                        middle(measure, branchName(branches[gate]), 88, 12, true), {12, shade, true});
@@ -189,7 +208,7 @@ void Studio::Impl::header(Workspace& w) {
             add(Mark::dot, {scrub.x + scrub.w * gate / std::max<size_t>(1, branches.size() - 1), 22},
                 colors[accent], 4);
         }
-    } else if (output && !branches.empty())
+    } else if (output && !branches.empty() && available >= 136)
         button({x, 8, 136, 28}, middle(measure, branchName(branches[gate]), 110, 12, true), Act::gate,
                {.chevron = Chevron::right});
 }

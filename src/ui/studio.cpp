@@ -280,22 +280,30 @@ void Studio::Impl::geometry(const Workspace& w) {
     }
     constexpr float top = Tokens::commandH, half = Tokens::splitHalf;
     constexpr float minSplitY = 332, minDrawer = 168;
+    // A high-DPI work area can be smaller than the requested minimum. Keep the plot usable
+    // without changing the user's pane preferences for the next full-size layout.
     const float left =
-        Tokens::railW - (Tokens::railW - Tokens::collapsedRailW) * animate(railFold, railClosed, 180);
+        width < Tokens::railW + Tokens::minTableWidth
+            ? Tokens::collapsedRailW
+            : Tokens::railW - (Tokens::railW - Tokens::collapsedRailW) * animate(railFold, railClosed, 180);
     // A compact inspector floats above the stage. Preserve the user's wide-window dock preference.
     const bool hidden = compactInspector ? !overlayOpen : inspectorClosed;
     const float right = Tokens::inspectorW * (1 - animate(inspectorFold, hidden, 180));
-    const float span = width - left - (compactInspector ? 0 : right);
-    const float expanded =
-        std::clamp(splitOrigin + std::round((height - splitOrigin) * split), minSplitY, height - minDrawer);
-    const float splitY =
-        expanded + (height - Tokens::headerH - half - expanded) * animate(tableFold, tableClosed, 180);
+    const float span = std::max(0.f, width - left - (compactInspector ? 0 : right));
+    const float collapsed = height - Tokens::headerH - half;
+    float splitY = collapsed;
+    const bool canSplit = height >= minSplitY + minDrawer && span >= Tokens::minTableWidth;
+    if (canSplit) {
+        const float expanded =
+            std::clamp(splitOrigin + std::round((height - splitOrigin) * split), minSplitY, height - minDrawer);
+        splitY = expanded + (collapsed - expanded) * animate(tableFold, tableClosed, 180);
+    }
     s.layout = {{0, 0, width, top},
                 {0, top, left, height - top},
                 {left, top, span, splitY - top - half},
                 {width - right, top, right, height - top},
                 {left, splitY + half, span, height - splitY - half},
-                {left, splitY - half, span, 2 * half}};
+                {left, splitY - half, span, canSplit ? 2 * half : 0}};
 }
 void Studio::resize(float w, float h) {
     if (w != impl->width || h != impl->height) {
@@ -705,7 +713,7 @@ void Studio::Impl::build(Workspace& w) {
         line(0, s.layout.bar.h, width, s.layout.bar.h, edge);
         line(s.layout.rail.w, s.layout.bar.h, s.layout.rail.w, height, edge);
         const auto grip = s.layout.split;
-        box({grip.x + grip.w / 2 - 16, grip.y + 3, 32, 3}, splitting ? accent : edge, 1.5f);
+        if (grip.h) box({grip.x + grip.w / 2 - 16, grip.y + 3, 32, 3}, splitting ? accent : edge, 1.5f);
         drawer(w);
         if (compactInspector && s.layout.inspector.w) {
             const float boundary = s.layout.inspector.x;

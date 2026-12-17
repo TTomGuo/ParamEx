@@ -35,6 +35,7 @@ struct Tokens {
     static constexpr float commandH = 44, railW = 244, collapsedRailW = 52, inspectorW = 268;
     static constexpr float captionButtonW = 46, captionW = 3 * captionButtonW;
     static constexpr float inspectorPad = 14, splitHalf = 5;
+    static constexpr float minTableWidth = 512;
     static constexpr float pad = 12, gap = 4, controlH = 28, rowH = 32, headerH = 34;
 };
 enum Ink : uint8_t {
@@ -403,6 +404,7 @@ struct Studio::Impl {
     void lists(Workspace&);
     void rail(Workspace&);
     void header(Workspace&);
+    void modeControls(Workspace&, float x, float available);
     void drawCaption(Painter&) const;
     void welcome();
     void recentRail();

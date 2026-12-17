@@ -91,6 +91,7 @@ void Studio::Impl::inspect(const Result& res, R r) {
     }
 }
 void Studio::Impl::chart(const Result& res, R r, Plot kind, Str branch, float widestChip) {
+    if (r.w <= 0 || r.h <= 0) return;
     if (kind == Plot::threshold && findMetric(res, "gm_max", branch)) kind = Plot::linear;
     const auto& spec = specs[int(kind)];
     const auto& spectrum = seriesInk;
@@ -252,6 +253,7 @@ void Studio::Impl::chart(const Result& res, R r, Plot kind, Str branch, float wi
     const bool compareRow = overlay.size() > 1 && !gateStrip;
     const float frameY = legendY + (secondLine ? 60 : 40) + (compareRow ? 24 : 0);
     R frame{r.x + leftMargin, frameY, frameW, r.y + r.h - 40 - frameY};
+    if (frame.w <= 0 || frame.h <= 0) return;
     auto x = [&](double v) { return frame.x + float(xr.f(v)) * frame.w; };
     auto y = [&](double v, int axis) { return frame.y + frame.h - float(yr[axis].f(v)) * frame.h; };
     for (int axis = 0; axis <= (secondary ? 1 : 0); ++axis) {
@@ -411,8 +413,8 @@ void Studio::Impl::chart(const Result& res, R r, Plot kind, Str branch, float wi
             if (&c == measured) {
                 R manual{};
                 if (m && m->manual) {
-                    const float start = std::max(frame.x, x(left));
-                    manual = {start, frame.y, std::min(frameRight, x(right)) - start, frame.h};
+                    const float start = std::clamp(x(left), frame.x, frameRight);
+                    manual = {start, frame.y, std::clamp(x(right), start, frameRight) - start, frame.h};
                 }
                 plots.push_back({frame, kind, traceCount - 1, size_t(&c - res.analysis.curves.data()), manual,
                                  resetAct, resetIndex});

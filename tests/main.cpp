@@ -11,6 +11,7 @@ void test_tables();
 void test_extraction();
 void test_studio();
 void test_tlm_group();
+void test_resilience();
 void render_previews(const std::filesystem::path&);
 void checkExplorerIcon(const wchar_t* executable);
 
@@ -44,6 +45,7 @@ int wmain(int argc, wchar_t** argv) {
         {"Headless extraction, session replay and diagnostics", test_extraction},
         {"Studio layout, keyboard, fit handles and reviewed provenance", test_studio},
         {"TLM group review, geometry and source removal", test_tlm_group},
+        {"Deterministic input mutations, publication faults and Studio geometry", test_resilience},
     };
     for (auto g : groups) {
         g.run();

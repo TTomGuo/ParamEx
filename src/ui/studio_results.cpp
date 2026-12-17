@@ -418,9 +418,11 @@ void Studio::Impl::drawer(const Workspace& w) {
     if (!r.h) return;
     box(r, surface);
     line(r.x, r.y, r.x + r.w, r.y, edge);
-    add(tableClosed ? Mark::rightChevron : Mark::downChevron, {r.x + 16, r.y, 18, 34}, colors[primary]);
+    if (s.layout.split.h) {
+        add(tableClosed ? Mark::rightChevron : Mark::downChevron, {r.x + 16, r.y, 18, 34}, colors[primary]);
+        hit({r.x, r.y, 140, 34}, Act::toggleTable);
+    }
     centerText({r.x + 42, r.y, 100, 34}, "Lot Summary", {12, primary, true});
-    hit({r.x, r.y, 140, 34}, Act::toggleTable);
     R copy{r.x + r.w - 96, r.y, 82, 34};
     centerText(copy, s.copied ? "Copied TSV" : "Copy TSV", {12, shade, true, 2});
     if (s.selected < w.results.size()) hit(copy, Act::copy);

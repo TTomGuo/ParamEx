@@ -291,7 +291,7 @@ bool discardStaging(const Text& dir, Text& error) {
     if (ec) fail("Cannot remove", dir, error, ec.value());
     return error.empty();
 }
-Text readBytes(const Text& path, Text& error) {
+Text readBytes(const Text& path, Text& error, size_t limit) {
     auto w = widePath(path, error);
     if (!error.empty()) return {};
     FILE* raw = nullptr;
@@ -307,6 +307,10 @@ Text readBytes(const Text& path, Text& error) {
     auto len = _ftelli64(raw);
     if (len < 0 || _fseeki64(raw, 0, SEEK_SET)) {
         error = "Cannot measure " + path;
+        return {};
+    }
+    if (static_cast<size_t>(len) > limit) {
+        error = "File too large: " + path;
         return {};
     }
     Text data(static_cast<size_t>(len), '\0');

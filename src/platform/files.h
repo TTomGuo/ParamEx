@@ -47,6 +47,7 @@ private:
     UniqueHandle handle;
 };
 Text sha256(std::string_view bytes, Text& error);
-Text readBytes(const Text& path, Text& error);
+// Enforce the caller's byte budget before allocating the input buffer.
+Text readBytes(const Text& path, Text& error, size_t limit = Text::npos);
 bool writeBytes(const Text& path, std::string_view bytes, Text& error);
 } // namespace px

@@ -29,8 +29,8 @@ WindowPlacement placeWindow(RECT work, UINT dpi, POINT target, const std::option
 std::optional<WindowPlacement> loadPlacement(const Text& file) {
     if (file.empty()) return {};
     Text error;
-    const auto bytes = readBytes(file, error);
-    if (!error.empty() || bytes.size() > 1024) return {};
+    const auto bytes = readBytes(file, error, 1024);
+    if (!error.empty()) return {};
     const auto root = parseJson(bytes, error);
     const auto* maximized = root.find("maximized");
     if (!error.empty() || !maximized || (maximized->kind != Json::True && maximized->kind != Json::False))
