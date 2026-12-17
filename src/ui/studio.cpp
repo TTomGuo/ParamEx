@@ -412,9 +412,7 @@ Color mix(Color a, Color b, float t) {
 // so moving a panel or resizing a row doesn't restart the transition.
 float Studio::Impl::feedback(R r, Act act, size_t index, bool active) {
     if (act == Act::none) return 0;
-    const bool inGuide = act == Act::guideTab || act == Act::checkUpdate || act == Act::restartUpdate;
-    const bool hot = r.contains(pointerX, pointerY) && (!s.savePrompt || act == Act::confirm) &&
-                     (!s.guideOpen || inGuide) && (menu == Act::none || menu == act || act == Act::choice);
+    const bool hot = hovered(r, act);
     auto it =
         std::ranges::find_if(interactions, [&](const Interaction& i) { return i.act == act && i.index == index; });
     if (it == interactions.end()) {
@@ -455,7 +453,19 @@ void Studio::Impl::tint(const Target& target) {
     if (target.first >= target.end || target.end > items.size()) return;
     auto marks = std::span(items).subspan(target.first, target.end - target.first);
     if (target.feedback == Feedback::input) {
-        marks.front().color = colors[target.r.contains(pointerX, pointerY) ? gray : edge];
+        marks.front().color = colors[hovered(target.r, target.act) ? gray : edge];
+        return;
+    }
+    if (target.feedback == Feedback::disclosure) {
+        const bool over = hovered(target.r, target.act);
+        marks.front().color = colors[over ? selectedFill : raised];
+        marks.back().color = colors[over ? accent : edge];
+        return;
+    }
+    if (target.feedback == Feedback::removeLayer) {
+        const bool over = hovered(target.r, target.act);
+        marks.front().r = over ? target.r : R{};
+        marks.back().color = colors[over ? primary : muted];
         return;
     }
     const auto& style = target.style;
@@ -499,7 +509,7 @@ void Studio::Impl::control(Target target, size_t first, ButtonStyle style, Feedb
     target.end = items.size();
     target.style = style;
     target.feedback = kind;
-    tint(target);
+    if (!clippingInspector) tint(target);
     const auto panel = s.layout.inspector;
     if (compactInspector && panel.w && first < inspectorStart && target.r.y >= Tokens::commandH &&
         target.r.x + target.r.w > panel.x - 16)
@@ -684,9 +694,13 @@ void Studio::Impl::build(Workspace& w) {
     targets.clear();
     picker = {};
     headerControls.clear();
+    rowHover.clear();
     lists(w);
     if (w.results.empty()) stackOpen = false;
     geometry(w);
+    const float guideWidth = std::min(680.f, width - 64);
+    const float slide = animate(guideSlide, s.guideOpen, 180);
+    guideBox = {width - guideWidth * slide, Tokens::commandH, guideWidth, height - Tokens::commandH};
     updatePalette();
     box({0, 0, width, height}, bg);
     if (w.results.empty()) {
@@ -724,28 +738,20 @@ void Studio::Impl::build(Workspace& w) {
         if (grip.h) box({grip.x + grip.w / 2 - 16, grip.y + 3, 32, 3}, splitting ? accent : edge, 1.5f);
         drawer(w);
         if (compactInspector && s.layout.inspector.w) {
-            const float boundary = s.layout.inspector.x;
-            for (auto& t : targets) {
-                if (t.r.y < Tokens::commandH) continue;
-                if (t.act == Act::row || t.act == Act::toggleTable)
-                    t.r.w = std::min(t.r.w, boundary - t.r.x);
-                else if (t.r.x + t.r.w > boundary)
-                    t.r.w = 0;
-            }
+            for (auto& t : targets) t.r = exposed(t.r, t.act);
             std::erase_if(targets, [](const Target& t) { return t.r.w <= 0; });
         }
         inspectorStart = items.size();
+        clippingInspector = true;
         inspector(w);
+        clippingInspector = false;
     }
     for (const auto& t : targets)
         if (t.r.y < Tokens::commandH) headerControls.push_back(t.r);
     lastSelected = s.selected;
     handleHeat.resize(2 * bands.size());
     bool high = false;
-    const int nearest =
-        s.readOnly || s.guideOpen || s.savePrompt || menu != Act::none || overInspector(pointerX, pointerY)
-            ? -1
-            : nearestHandle(pointerX, pointerY, high);
+    const int nearest = nearestHandle(pointerX, pointerY, high);
     for (size_t i = 0; i < handleHeat.size(); ++i)
         animate(handleHeat[i], nearest >= 0 && i == size_t(2 * nearest + high), 120);
     if (field != Field::none) {
@@ -762,7 +768,7 @@ void Studio::Impl::build(Workspace& w) {
                 break;
             }
     }
-    if (animate(guideSlide, s.guideOpen, 180) > 0 || s.guideOpen) guide();
+    if (slide > 0 || s.guideOpen) guide();
     dropdown();
     if (s.dragHover && !w.results.empty()) dropOverlay();
     if (s.savePrompt)
@@ -779,17 +785,18 @@ void Studio::paint(Painter& p, Workspace& w) {
     auto& u = *impl;
     u.build(w);
     const auto count = u.items.size();
-    const bool overlay = u.compactInspector && layout.inspector.w;
+    const float plotRight = std::min(u.guideSlide.value > 0 ? u.guideBox.x : u.width,
+                                     u.compactInspector && layout.inspector.w ? layout.inspector.x : u.width);
     const bool cached = !u.keyboardFocus && !w.results.empty() && !guideOpen && (!u.moving || u.tintOnly) &&
                         !savePrompt && !dragHover && u.field == Field::none && u.menu == Act::none &&
                         !u.splitting &&
                         p.backdrop(&u, 2 * u.revision + (u.dragging >= 0), [](Painter& layer, void* scene) {
                             static_cast<Impl*>(scene)->present(layer, Impl::Layer::background);
                         });
-    if (u.guideSlide.value == 0 && selected < w.results.size() && !u.overInspector(u.pointerX, u.pointerY)) {
-        if (overlay) u.add(Mark::clip, {0, 0, layout.inspector.x, u.height});
+    if (selected < w.results.size() && u.canReadout(u.pointerX, u.pointerY)) {
+        if (plotRight < u.width) u.add(Mark::clip, {0, 0, plotRight, u.height});
         u.readout(w.results[selected]);
-        if (overlay) u.add(Mark::endClip, {});
+        if (plotRight < u.width) u.add(Mark::endClip, {});
     }
     if (cached)
         for (size_t i = count; i < u.items.size(); ++i) u.items[i].live = true;
@@ -1067,7 +1074,8 @@ bool Studio::hover(float x, float y) {
     auto& u = *impl;
     if (x == u.pointerX && y == u.pointerY) return false;
     auto crossed = [&](R r) { return r.contains(x, y) != r.contains(u.pointerX, u.pointerY); };
-    bool rebuild = !savePrompt && guideOpen && crossed(u.guideClose());
+    bool rebuild = (!savePrompt && guideOpen && crossed(u.guideClose())) ||
+                   (!savePrompt && !guideOpen && u.menu == Act::none && std::ranges::any_of(u.rowHover, crossed));
     bool recolor = false;
     for (const auto& t : u.targets) {
         if (savePrompt != (t.act == Act::confirm) || !crossed(t.r)) continue;
@@ -1082,7 +1090,7 @@ bool Studio::hover(float x, float y) {
         !savePrompt && !guideOpen && u.menu == Act::none && std::ranges::any_of(u.plots, [&](const PlotArea& a) {
             return a.frame.contains(x, y) || a.frame.contains(u.pointerX, u.pointerY);
         });
-    if (plot && !readOnly) {
+    if (!readOnly) {
         bool a = false, b = false;
         if (u.nearestHandle(x, y, a) != u.nearestHandle(u.pointerX, u.pointerY, b) || a != b) rebuild = true;
     }
@@ -1103,10 +1111,10 @@ bool Studio::hover(float x, float y) {
     return rebuild || plot;
 }
 bool Studio::overSplit(float x, float y) const {
-    return !savePrompt && !guideOpen && impl->menu == Act::none && !impl->overInspector(x, y) &&
-           layout.split.contains(x, y);
+    return impl->accepts(Act::none, x, y) && !impl->overInspector(x, y) && layout.split.contains(x, y);
 }
 int Studio::Impl::nearestHandle(float x, float y, bool& high) const {
+    if (s.readOnly || !accepts(Act::none, x, y) || overInspector(x, y)) return -1;
     float best = 8;
     int chosen = -1;
     for (size_t i = 0; i < bands.size(); ++i) {
@@ -1126,45 +1134,55 @@ int Studio::Impl::nearestHandle(float x, float y, bool& high) const {
     return chosen;
 }
 Studio::Impl::FitHit Studio::Impl::fitAt(float x, float y) const {
-    if (s.readOnly) return {};
+    if (s.readOnly || !accepts(Act::none, x, y) || overInspector(x, y)) return {};
     FitHit hit;
     hit.index = nearestHandle(x, y, hit.upper);
     if (hit.index >= 0) return hit;
     for (size_t i = 0; i < bands.size(); ++i) {
         const auto& b = bands[i];
-        if (y >= b.frame.y && y <= b.frame.y + b.frame.h && b.left < b.right && x > b.screenX(b.left) &&
-            x < b.screenX(b.right))
+        if (!b.shaded || b.samples.empty() || b.left >= b.right || b.left < b.samples.front() ||
+            b.right > b.samples.back() || (b.left == b.samples.front() && b.right == b.samples.back()))
+            continue;
+        if (y >= b.frame.y && y <= b.frame.y + b.frame.h && x > b.screenX(b.left) && x < b.screenX(b.right))
             return {static_cast<int>(i), false, true};
     }
     return {};
 }
-const Target* Studio::Impl::targetAt(float x, float y) const {
-    for (const auto& t : targets | std::views::reverse) {
-        if (!t.r.contains(x, y)) continue;
-        if (s.savePrompt != (t.act == Act::confirm)) continue;
-        if (s.savePrompt || menu == Act::none || t.act == Act::choice) return &t;
-        if (menu == Act::exports || menu == Act::gate) return nullptr;
-        if (t.act == Act::open || t.act == Act::save || t.act == Act::exports || t.act == Act::search) return &t;
+bool Studio::Impl::accepts(Act act, float x, float y) const {
+    if (s.savePrompt) return act == Act::confirm;
+    if (s.dragHover) return false;
+    if (s.guideOpen) return act == Act::guideTab || act == Act::checkUpdate || act == Act::restartUpdate;
+    if (menu != Act::none) {
+        if (act == Act::choice) return true;
+        if (menu == Act::exports || menu == Act::gate) return false;
+        return act == Act::open || act == Act::save || act == Act::exports || act == Act::search;
     }
+    if (act == Act::guideTab || act == Act::checkUpdate || act == Act::restartUpdate) return false;
+    return !(guideSlide.value > 0 && guideBox.contains(x, y)) &&
+           !(inspectorFold.to == 1 && s.layout.inspector.contains(x, y));
+}
+// A partially covered row remains useful. A cut-off control has no hit or feedback.
+R Studio::Impl::exposed(R r, Act act) const {
+    const auto panel = s.layout.inspector;
+    if (compactInspector && panel.w && r.y >= Tokens::commandH && r.x + r.w > panel.x)
+        r.w = act == Act::row || act == Act::toggleTable ? std::max(0.f, panel.x - r.x) : 0;
+    return r;
+}
+bool Studio::Impl::hovered(R r, Act act) const {
+    if (inspectorStart == Str::npos) r = exposed(r, act);
+    return r.contains(pointerX, pointerY) && accepts(act, pointerX, pointerY);
+}
+const Target* Studio::Impl::targetAt(float x, float y) const {
+    for (const auto& t : targets | std::views::reverse)
+        if (t.r.contains(x, y) && accepts(t.act, x, y)) return &t;
     return nullptr;
 }
 Cursor Studio::cursorAt(float x, float y) const {
     const auto& u = *impl;
     if (u.dragging >= 0) return u.wholeRange ? Cursor::sizeAll : Cursor::sizeWE;
     if (u.splitting) return Cursor::sizeNS;
-    if (!savePrompt && !guideOpen && u.menu == Act::none) {
-        // Closing panels still cover the underlying hits until they slide away.
-        if ((u.guideSlide.value > 0 && u.guideBox.contains(x, y)) ||
-            (u.inspectorFold.to == 1 && layout.inspector.contains(x, y)))
-            return Cursor::arrow;
-        if (!u.overInspector(x, y)) {
-            if (layout.split.contains(x, y)) return Cursor::sizeNS;
-            if (const auto hit = u.fitAt(x, y); hit.index >= 0)
-                return hit.whole ? Cursor::sizeAll : Cursor::sizeWE;
-            for (const auto& b : u.bands)
-                if (b.chip.contains(x, y)) return Cursor::arrow;
-        }
-    }
+    if (overSplit(x, y)) return Cursor::sizeNS;
+    if (const auto hit = u.fitAt(x, y); hit.index >= 0) return hit.whole ? Cursor::sizeAll : Cursor::sizeWE;
     if (const auto* t = u.targetAt(x, y)) {
         switch (t->act) {
         case Act::search:
@@ -1202,18 +1220,11 @@ StudioAction Studio::down(Workspace& w, float x, float y, bool doubleClick) {
         u.dirty = true;
     }
     u.pressed = true;
-    if (guideOpen && y < Tokens::commandH) {
-        guideOpen = false;
-        u.touch();
-        for (const auto& t : u.targets)
-            if (t.act == Act::guide && t.r.contains(x, y)) return StudioAction::none;
-    }
     if (guideOpen) {
         if (!u.guideBox.contains(x, y) || u.guideClose().contains(x, y))
             guideOpen = false;
-        else
-            for (const auto& t : u.targets)
-                if (t.r.contains(x, y)) return u.activate(w, t);
+        else if (const auto* t = u.targetAt(x, y))
+            return u.activate(w, *t);
         u.dirty = true;
         return StudioAction::none;
     }
@@ -1224,7 +1235,7 @@ StudioAction Studio::down(Workspace& w, float x, float y, bool doubleClick) {
         u.dirty = true;
         return StudioAction::none;
     }
-    if (u.inspectorFold.to == 1 && layout.inspector.contains(x, y)) return StudioAction::none;
+    if (!u.accepts(Act::none, x, y)) return StudioAction::none;
     if (u.overInspector(x, y)) {
         if (const auto* t = u.targetAt(x, y)) return u.activate(w, *t);
         return StudioAction::none;
@@ -1404,6 +1415,7 @@ bool Studio::Impl::navigable(const Target& t) const {
     if (menu == Act::gate) return t.act == Act::gate;
     if (menu != Act::none) return t.act == Act::choice;
     if (t.act == Act::gatePrevious || t.act == Act::gateNext) return false;
+    if (!accepts(t.act, t.r.x, t.r.y) || !accepts(t.act, t.r.x + t.r.w - .01f, t.r.y + t.r.h - .01f)) return false;
     return t.act != Act::removeRecent && t.act != Act::remove && t.act != Act::legend;
 }
 void Studio::Impl::drawFocus() {
@@ -1605,6 +1617,7 @@ void Studio::wheel(Workspace& w, float x, float y, int delta, unsigned lines) {
     auto& u = *impl;
     if (savePrompt || !delta || !lines || u.manipulating()) return;
     u.build(w);
+    if (!guideOpen && u.menu == Act::none && !u.accepts(Act::none, x, y)) return;
     if (u.menu == Act::gate ||
         (!guideOpen && u.menu == Act::none && u.field == Field::none && u.branches.size() > 1 &&
          (u.picker.contains(x, y) || (u.keyboardFocus && u.focusTarget.act == Act::gate)))) {

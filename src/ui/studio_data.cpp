@@ -309,7 +309,7 @@ void Studio::Impl::rail(Workspace& w) {
         hit({search.x, search.y, search.w - (query.empty() ? 0 : 24), search.h}, Act::search);
         if (!query.empty()) {
             const R clear{x + ww - 24, top + 4, 20, 20};
-            if (clear.contains(pointerX, pointerY)) box(clear, raised, Tokens::pill);
+            if (hovered(clear, Act::clearSearch)) box(clear, raised, Tokens::pill);
             add(Mark::close, clear, colors[muted]);
             hit(clear, Act::clearSearch);
         }
@@ -401,6 +401,7 @@ void Studio::Impl::rail(Workspace& w) {
             centerText(item, std::to_string(railScroll + j + 1), {12, active ? shade : muted, active, 1});
             continue;
         }
+        rowHover.push_back(item);
         const bool companion = entry.output != Str::npos && s.selected == entry.output;
         const auto& row = companion ? w.results[s.selected] : data;
         auto state = status(row);
@@ -424,7 +425,7 @@ void Studio::Impl::rail(Workspace& w) {
                 line(check.x + 7, check.y + 11, check.x + 12, check.y + 5, checkInk, 1.5f);
             }
             hit({actionX - 12, y + 23, 24, 24}, Act::check, entry.row);
-        } else if (!s.readOnly && item.contains(pointerX, pointerY)) {
+        } else if (!s.readOnly && hovered(item, entry.act)) {
             R remove{actionX - 10, y + 23, 20, 20};
             bool hover = remove.contains(pointerX, pointerY);
             if (hover) box(remove, selectedFill, Tokens::pill);
@@ -597,6 +598,9 @@ void Studio::Impl::inspector(Workspace& w) {
                                      return t.r.y < viewport.y || t.r.y + t.r.h > bottom || t.r.x + t.r.w > width;
                                  }),
                   targets.end());
+    // Apply feedback only to surviving cells, after both nested clips and any scroll correction.
+    for (const auto& target : std::span(targets).subspan(first))
+        if (target.feedback != Feedback::none) tint(target);
     if (hasFooter) {
         const R exclude{r.x + Tokens::inspectorPad, footer + 8, r.w - 2 * Tokens::inspectorPad, Tokens::controlH};
         line(r.x, footer, width, footer, edge);
@@ -654,13 +658,13 @@ float Studio::Impl::inspectorBody(Workspace& w, R r) {
         const R stack{valueX, y, valueW, Tokens::controlH};
         centerText({x, y, labelWidth, stack.h}, "Dielectric", {12, muted});
         const bool open = stackOpen && !fets.empty();
-        const bool over = stack.contains(pointerX, pointerY);
-        box(stack, over ? selectedFill : raised, Tokens::control);
-        add(Mark::stroke, stack, colors[over ? accent : edge], Tokens::control, 1);
+        const auto first = items.size();
+        box(stack, raised, Tokens::control);
+        add(Mark::stroke, stack, colors[edge], Tokens::control, 1);
+        if (!fets.empty()) control({stack, Act::source, 0}, first, {}, Feedback::disclosure);
         centerText({valueX + 10, y, valueW - 36, stack.h}, open ? "Hide calculator" : "C_{ox} calculator",
                    {12, shade, true});
         centerText({valueX + valueW - 26, y, 24, stack.h}, open ? "−" : "+", {13, shade, false, 1});
-        if (!fets.empty()) hit(stack, Act::source);
         y += rowStep;
     }
     const float reveal = animate(stackReveal, stackOpen && !s.tlm, 180);
@@ -684,10 +688,10 @@ float Studio::Impl::inspectorBody(Workspace& w, R r) {
             fieldBox(numericX + cell + gap, cell, Field::thickness, "t_{ox}", "nm", i);
             if (rows > 1 && d && !s.readOnly) {
                 R remove{x + ww - 24, y + 4, 20, 20};
-                const bool over = remove.contains(pointerX, pointerY);
-                if (over) box(remove, selectedFill, Tokens::pill);
-                add(Mark::close, remove, colors[over ? primary : muted]);
-                hit(remove, Act::removeLayer, i);
+                const auto mark = items.size();
+                box({}, selectedFill, Tokens::pill);
+                add(Mark::close, remove, colors[muted]);
+                control({remove, Act::removeLayer, i}, mark, {}, Feedback::removeLayer);
             }
             y += Tokens::controlH;
         }
@@ -854,16 +858,14 @@ StudioAction Studio::Impl::dataAction(Workspace& w, const Target& t) {
 std::optional<ContextTarget> Studio::contextAt(Workspace& w, float x, float y) {
     if (savePrompt) return {};
     impl->build(w);
-    if (guideOpen || impl->menu != Act::none || impl->overInspector(x, y)) return {};
+    if (!impl->accepts(Act::none, x, y) || impl->overInspector(x, y)) return {};
     TreeRow entry{Act::member, selected};
     if (x < 0 && y < 0) {
         auto it = std::ranges::find(impl->tree, selected, &TreeRow::row);
         if (it != impl->tree.end()) entry = *it;
     } else {
-        const auto& targets = impl->targets;
-        auto t = std::find_if(targets.rbegin(), targets.rend(),
-                              [&](const Target& hit) { return hit.r.contains(x, y); });
-        if (t == targets.rend()) return {};
+        const auto* t = impl->targetAt(x, y);
+        if (!t) return {};
         if (t->act == Act::remove)
             entry = impl->tree[t->index];
         else if (t->act == Act::group || t->act == Act::fold)

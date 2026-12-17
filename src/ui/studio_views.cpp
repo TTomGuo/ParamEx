@@ -259,7 +259,7 @@ void Studio::Impl::recentRail() {
                    {Tokens::small, muted});
         hit({row.x, row.y, remove.x - row.x, row.h}, Act::openRecent, i);
         hit(remove, Act::removeRecent, i);
-        if (row.contains(pointerX, pointerY)) {
+        if (hovered(row, Act::openRecent)) {
             const bool over = remove.contains(pointerX, pointerY);
             plate(remove, over ? selectedFill : surface, edge, Tokens::pill);
             add(Mark::close, remove, colors[over ? primary : muted]);

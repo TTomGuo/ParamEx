@@ -195,7 +195,7 @@ struct Item {
     bool live = false, inspectorBound = false, interactive = false;
     Str metric; // Static metric key for retained numeric readouts during a fit drag.
 };
-enum class Feedback { none, button, segment, command, input };
+enum class Feedback { none, button, segment, command, input, disclosure, removeLayer };
 struct Target {
     R r;
     Act act;
@@ -215,7 +215,7 @@ struct Band {
     Text metric, branch;
     double slope = missing, intercept = missing, yLo = 0, yHi = 1, scale = 1;
     double value = missing;
-    bool absX = false;
+    bool absX = false, shaded = false;
     Vector<double> samples;
     float screenX(double rawX) const;
     void pan(double startLeft, double startRight, double fraction);
@@ -353,6 +353,9 @@ struct Studio::Impl {
         bool upper = false, whole = false;
     };
     FitHit fitAt(float x, float y) const;
+    bool accepts(ui::Act, float x, float y) const;
+    R exposed(R, ui::Act) const;
+    bool hovered(R, ui::Act) const;
     const ui::Target* targetAt(float x, float y) const;
     float guideScroll = 0, guideScrollMax = 0;
     ui::Act menu = ui::Act::none;
@@ -383,11 +386,13 @@ struct Studio::Impl {
     // a transient tail which paint discards before the next pointer event.
     Vector<ui::Item> items;
     Vector<ui::Target> targets;
+    Vector<R> rowHover;
     Vector<ui::Trace> traces;
     Vector<ui::PlotArea> plots;
     Vector<ui::Band> bands;
     size_t traceCount = 0, bandCount = 0;
     size_t inspectorStart = 0;
+    bool clippingInspector = false;
     Vector<ui::DeviceRow> fets, tlmGroups;
     std::span<const ui::DeviceRow> devices;
     bool showSwitcher() const { return !fets.empty() && !tlmGroups.empty(); }

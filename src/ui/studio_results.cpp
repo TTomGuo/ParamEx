@@ -295,7 +295,7 @@ void Drawer::rows(float top, float bottom) {
         R rect{r.x, y, r.w, Tokens::rowH};
         if (i == selectedRow)
             view.box(rect, selectedFill);
-        else if (rect.contains(view.pointerX, view.pointerY))
+        else if (view.hovered(rect, Act::row))
             view.box(rect, raised);
         if (!view.mobilities.empty())
             view.add(Mark::mobilityBar, {xs[1] + 6, y + 14, widths[1] - 58, 4}, view.colors[accent], 2, i).live =

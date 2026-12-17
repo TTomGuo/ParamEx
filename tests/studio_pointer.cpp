@@ -155,11 +155,170 @@ void compare(Workspace w) {
     CHECK(std::ranges::any_of(u.items,
                               [&](const Item& i) { return i.text == "Compare" && i.color == u.colors[gray]; }));
 }
+void occlusion(Workspace w) {
+    Studio view;
+    auto cell = target(view, w, Act::edit, size_t(Field::width));
+    auto& u = StudioTestAccess::layout(view, w);
+    const auto row = target(view, w, Act::row, 2);
+    view.openGuide();
+    u.build(w);
+    view.animationsEnabled = true;
+    view.cancel();
+    u.build(w);
+    CHECK(u.guideBox.contains(cell.x, cell.y));
+    CHECK(click(view, w, cell.x + 4, cell.y + 4) == StudioAction::none);
+    CHECK(u.field == Field::none);
+    for (double t : {0., 16., 40., 80., 160., 180.}) {
+        view.advanceAnimations(t);
+        u.build(w);
+        if (t < 180) {
+            const float x = std::max(960.f, u.guideBox.x);
+            CHECK(!view.contextAt(w, x, row.y + 1));
+            CHECK(view.cursorAt(x, cell.y + 4) == Cursor::arrow);
+            CHECK(!u.targetAt(x, cell.y + 4));
+            view.wheel(w, x, row.y + 1, -120);
+            CHECK(!u.tableScroll);
+        }
+    }
+    CHECK(view.cursorAt(cell.x + 4, cell.y + 4) == Cursor::ibeam);
+    view.openGuide();
+    auto theme = target(view, w, Act::theme);
+    click(view, w, theme.x + 3, theme.y + 3);
+    CHECK(!view.guideOpen && !view.dark);
+}
+void immovable(Workspace w) {
+    Studio view;
+    view.selected = 1;
+    auto& u = StudioTestAccess::layout(view, w);
+    const auto b = u.bands.front();
+    for (bool failed : {true, false}) {
+        for (auto& m : w.results[1].analysis.metrics)
+            if (m.key == b.metric && m.branch == b.branch) {
+                m.xMin = failed ? missing : b.samples.front();
+                m.xMax = failed ? missing : b.samples.back();
+            }
+        view.invalidate();
+        u.build(w);
+        const auto& band = u.bands.front();
+        const float y = band.frame.y + 10, x = band.screenX((band.left + band.right) / 2);
+        CHECK(view.cursorAt(x, y) == Cursor::cross);
+        view.down(w, x, y);
+        CHECK(!u.manipulating());
+        view.up(w, x, y);
+        CHECK(view.cursorAt(band.screenX(band.left), y) == Cursor::sizeWE);
+    }
+}
+void numbers(Workspace w) {
+    Studio view;
+    auto bound = target(view, w, Act::bound, 0);
+    auto& u = StudioTestAccess::layout(view, w);
+    CHECK(view.cursorAt(bound.x + 4, bound.y + 4) == Cursor::ibeam);
+    view.hover(bound.x + 4, bound.y + 4);
+    u.build(w);
+    CHECK(std::ranges::any_of(u.items, [&](const Item& i) {
+        return i.mark == Mark::elevation && i.r.x == bound.x && i.r.w == bound.w;
+    }));
+    auto chip = u.bands.front().chip;
+    view.hover(chip.x + chip.w - 5, chip.y + 5);
+    u.build(w);
+    CHECK(std::ranges::none_of(
+        u.items, [&](const Item& i) { return i.mark == Mark::elevation && chip.contains(i.r.x, i.r.y); }));
+}
+void gutter(Workspace w) {
+    Studio view;
+    auto& u = StudioTestAccess::layout(view, w);
+    auto& b = u.bands.front();
+    for (auto& m : w.results[0].analysis.metrics)
+        if (m.key == b.metric && m.branch == b.branch) m.xMin = b.lo;
+    view.invalidate();
+    u.build(w);
+    const auto x = b.frame.x, y = b.frame.y + 20;
+    CHECK(view.cursorAt(x - 4, y) == Cursor::sizeWE);
+    CHECK(view.hover(x - 4, y));
+    u.build(w);
+    CHECK(u.handleHeat.front().value == 1);
+    CHECK(view.hover(x - 12, y));
+    u.build(w);
+    CHECK(!u.handleHeat.front().value);
+}
+void rowHover(Workspace w) {
+    Studio view;
+    auto out = target(view, w, Act::member, 1);
+    CHECK(view.hover(out.x + 14, out.y + 28));
+    auto& u = StudioTestAccess::layout(view, w);
+    CHECK(has(u, Act::remove));
+}
+void covered(Workspace w) {
+    Studio view;
+    view.resize(1024, 680);
+    press(view, w, Act::toggleInspector);
+    auto r = target(view, w, Act::row, 2);
+    auto& u = StudioTestAccess::layout(view, w);
+    view.hover(960, r.y + 2);
+    view.invalidate();
+    u.build(w);
+    CHECK(std::ranges::none_of(u.items, [&](const Item& i) {
+        return i.mark == Mark::fill && i.r.y == r.y && i.r.x == r.x && i.color == u.colors[raised];
+    }));
+}
+void closing(Workspace w) {
+    Studio view;
+    view.resize(1024, 360);
+    press(view, w, Act::toggleInspector);
+    auto& u = StudioTestAccess::layout(view, w);
+    view.animationsEnabled = true;
+    press(view, w, Act::toggleInspector);
+    u.build(w);
+    view.wheel(w, 980, 220, -120);
+    CHECK(!u.inspectorScroll);
+    for (const auto& t : u.targets)
+        if (view.layout.inspector.contains(t.r.x, t.r.y)) CHECK(!u.navigable(t));
+}
+void legendHeat(Workspace w) {
+    Studio view;
+    press(view, w, Act::compare);
+    auto& u = StudioTestAccess::layout(view, w);
+    auto pos =
+        std::ranges::find_if(u.targets, [](const Target& t) { return t.act == Act::legend && t.r.x > 600; });
+    CHECK(pos != u.targets.end());
+    view.hover(pos->r.x + 4, pos->r.y + 4);
+    view.openGuide();
+    u.build(w);
+    CHECK(std::ranges::none_of(u.items,
+                               [](const Item& i) { return i.mark == Mark::trace && i.color >> 24 == 0x30; }));
+}
+void clipped(Workspace w) {
+    Studio view;
+    view.resize(1280, 360);
+    auto& u = StudioTestAccess::layout(view, w);
+    auto field = target(view, w, Act::edit, size_t(Field::width));
+    press(view, w, Act::source);
+    view.wheel(w, 1100, 120, -120);
+    u.build(w);
+    CHECK(u.inspectorScroll == 48);
+    const float y = field.y - u.inspectorScroll;
+    view.hover(field.x + 3, y + 12);
+    view.invalidate();
+    u.build(w);
+    CHECK(!u.targetAt(field.x + 3, y + 12));
+    CHECK(std::ranges::none_of(u.items, [&](const Item& i) {
+        return i.mark == Mark::stroke && i.r.y == y && i.r.x == field.x && i.color == u.colors[gray];
+    }));
+}
 } // namespace
 void checkPointer(const Workspace& fixture) {
     caption(fixture);
     picker(fixture);
     selection(fixture);
     compare(fixture);
+    occlusion(fixture);
+    immovable(fixture);
+    numbers(fixture);
+    gutter(fixture);
+    rowHover(fixture);
+    covered(fixture);
+    closing(fixture);
+    legendHeat(fixture);
+    clipped(fixture);
 }
 } // namespace px::test

@@ -808,12 +808,13 @@ void checkCursors(Workspace w) {
     for (const auto& t : u.targets) {
         if (t.act != Act::bound) continue;
         const bool inspector = view.layout.inspector.contains(t.r.x, t.r.y);
-        CHECK(cursor(t.r) == (inspector ? Cursor::ibeam : Cursor::arrow));
+        CHECK(cursor(t.r) == Cursor::ibeam);
         if (inspector) ++bounds;
     }
     CHECK(bounds == 4);
     const auto chip = u.bands.front().chip;
-    CHECK(cursor(chip) == Cursor::arrow && view.cursorAt(chip.x + chip.w - 5, chip.y + 10) == Cursor::arrow);
+    CHECK(view.cursorAt(chip.x + 1, chip.y + 1) == Cursor::arrow &&
+          view.cursorAt(chip.x + chip.w - 5, chip.y + 10) == Cursor::arrow);
     const auto left = view.handle("VT", false), right = view.handle("VT", true);
     CHECK(left.w && right.x - left.x > 16);
     const float mid = (left.x + right.x + left.w) / 2, y = left.y + 10;
@@ -1067,15 +1068,17 @@ void checkMotionAndInput(const Workspace& fixture) {
         CHECK(fill != u.items.end());
         return fill->color;
     };
-    view.down(w, exportButton.x + 8, exportButton.y + 8);
+    view.hover(exportButton.x + 8, exportButton.y + 8);
     frame();
     CHECK(exportFill() == u.colors[actionFill]);
     frame(35);
     CHECK(exportFill() != u.colors[actionFill] && exportFill() != u.colors[actionHover]);
     frame(125);
-    view.up(w, exportButton.x + 8, exportButton.y + 8);
-    frame();
     CHECK(exportFill() == u.colors[actionHover]);
+    press(view, w, Act::exports);
+    frame();
+    frame(160);
+    CHECK(exportFill() == u.colors[actionFill]);
     view.cancel();
     press(view, w, Act::theme);
     frame();
@@ -1225,7 +1228,9 @@ void checkGuide(Workspace& w) {
     CHECK(!view.guideOpen);
     open(0);
     press(view, w, Act::exports);
-    CHECK(!view.guideOpen && StudioTestAccess::layout(view, w).menu == Act::exports);
+    CHECK(!view.guideOpen && StudioTestAccess::layout(view, w).menu == Act::none);
+    press(view, w, Act::exports);
+    CHECK(StudioTestAccess::layout(view, w).menu == Act::exports);
     view.cancel();
     press(view, w, Act::ivView, 1);
     CHECK(view.outputView);

@@ -64,8 +64,7 @@ void Studio::Impl::guide() {
     constexpr float top = Tokens::commandH;
     if (s.guideOpen) std::erase_if(targets, [](const Target& t) { return t.r.y >= top; });
     const auto firstTarget = targets.size();
-    const float w = std::min(680.f, width - 64);
-    guideBox = {width - w * guideSlide.value, top, w, height - top};
+    const float w = guideBox.w;
     const float left = guideBox.x + 28, span = w - 56, right = left + span;
     sidePanel(guideBox, true);
 
@@ -75,7 +74,7 @@ void Studio::Impl::guide() {
     box(version, raised, 11);
     centerText(version, Text("v").append(appVersion), {11, muted, true, 1});
     const R close = guideClose();
-    if (close.contains(pointerX, pointerY)) plate(close, raised, edge, Tokens::control);
+    if (hovered(close, Act::guideTab)) plate(close, raised, edge, Tokens::control);
     add(Mark::close, close, colors[muted]);
 
     const size_t page = s.guideTab;

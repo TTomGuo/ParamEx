@@ -78,7 +78,7 @@ void Studio::Impl::inspect(const Result& res, R r) {
         R inner = insetRect(r, {12, 8, 12, 7});
         if (dual || length) {
             R toggle = itemRect(inner, {-5, 0, 22, 24}, true);
-            if (toggle.contains(pointerX, pointerY)) box(toggle, raised, Tokens::pill);
+            if (hovered(toggle, Act::zoom)) box(toggle, raised, Tokens::pill);
             add(Mark::zoom, toggle, colors[muted]);
             hit(toggle, Act::zoom, length ? 1 : side);
         }
@@ -234,7 +234,7 @@ void Studio::Impl::chart(const Result& res, R r, Plot kind, Str branch, float wi
         float center = legendY + 12;
         if (series != Str::npos) {
             R target{legendX - 2, legendY + 1, labelW + 17, 21};
-            if (target.contains(pointerX, pointerY)) box(target, selectedFill, Tokens::pill);
+            if (hovered(target, Act::gateStep)) box(target, selectedFill, Tokens::pill);
             hit(target, Act::gateStep, series);
         }
         line(legendX, center, legendX + (dashed ? 4 : 10), center, ink, 1.8f);
@@ -346,12 +346,16 @@ void Studio::Impl::chart(const Result& res, R r, Plot kind, Str branch, float wi
         for (auto p : measured->points)
             if (std::isfinite(p.x)) b.samples.push_back(p.x);
         if (!std::ranges::is_sorted(b.samples)) std::ranges::sort(b.samples);
-        add(Mark::window, frame, std::isfinite(m->xMin) ? colors[accentBg] : 0, 0, idx);
-        if (!s.readOnly && chip.contains(pointerX, pointerY)) elevate(chip, Tokens::control);
+        b.shaded = editing || (std::isfinite(m->xMin) && std::isfinite(m->xMax) && m->xMin < m->xMax);
+        add(Mark::window, frame, b.shaded ? colors[accentBg] : 0, 0, idx);
         box(chip, selectedFill, Tokens::control);
         const auto [lowerW, upperW, arrowW, qualityW] = widths;
         for (int side = 0; side < 2; ++side) {
             R bound{chip.x + 4 + (side ? lowerW + arrowW : 0), chip.y + 2, side ? upperW : lowerW, chip.h - 4};
+            if (!s.readOnly && hovered(bound, Act::bound)) {
+                elevate(bound, Tokens::pill);
+                box(bound, surface, Tokens::pill);
+            }
             float size = Tokens::small;
             if (compactBounds) {
                 const auto value = side ? boundValue(right) + boundUnit : boundValue(left);
@@ -385,7 +389,7 @@ void Studio::Impl::chart(const Result& res, R r, Plot kind, Str branch, float wi
         tr.points.reserve(count);
         return tr;
     };
-    size_t hovered = Str::npos;
+    size_t highlighted = Str::npos;
     if (!comparisons.empty()) {
         // A device can contribute both sweep directions but needs only one legend entry.
         auto remaining = std::ranges::count(plotted, true);
@@ -403,9 +407,9 @@ void Studio::Impl::chart(const Result& res, R r, Plot kind, Str branch, float wi
                 break;
             }
             R pill{leftEdge, frame.y - 31, w, 20};
-            if (pill.contains(pointerX, pointerY)) hovered = k;
-            if (!exporting && (hovered == k || k == 0)) elevate(pill, 10);
-            plate(pill, hovered == k ? selectedFill : surface, edge, 10);
+            if (hovered(pill, Act::legend)) highlighted = k;
+            if (!exporting && (highlighted == k || k == 0)) elevate(pill, 10);
+            plate(pill, highlighted == k ? selectedFill : surface, edge, 10);
             add(Mark::dot, {pill.x + 9, pill.y + 10}, colors[spectrum[k]], 3);
             centerText({pill.x + 16, pill.y, w - 18, 20}, name, {11, primary, true});
             hit(pill, Act::legend, k);
@@ -415,7 +419,7 @@ void Studio::Impl::chart(const Result& res, R r, Plot kind, Str branch, float wi
     }
     add(Mark::clip, frame);
     auto tone = [&](Color ink, size_t series, bool inactive) {
-        if (hovered != Str::npos && hovered != series) return (ink & 0xffffff) | 0x30000000u;
+        if (highlighted != Str::npos && highlighted != series) return (ink & 0xffffff) | 0x30000000u;
         return inactive ? (ink & 0xffffff) | 0x5c000000u : ink;
     };
     for (auto [c, series] : comparisons) {
@@ -524,8 +528,7 @@ void Studio::Impl::chart(const Result& res, R r, Plot kind, Str branch, float wi
         for (size_t i = liveStart; i < items.size(); ++i) items[i].live = true;
 }
 bool Studio::Impl::canReadout(float x, float y) const {
-    return !s.guideOpen && guideSlide.value == 0 && !s.savePrompt && !s.dragHover && menu == Act::none &&
-           field == Field::none && !splitting && !overInspector(x, y);
+    return accepts(Act::none, x, y) && field == Field::none && !splitting && !overInspector(x, y);
 }
 const PlotArea* Studio::Impl::samplePlotAt(float x, float y) const {
     for (const auto& plot : plots)
