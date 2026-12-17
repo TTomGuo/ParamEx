@@ -187,7 +187,7 @@ void Studio::Impl::chart(const Result& res, R r, Plot kind, Str branch, float wi
     // Keep the chip in place when a manual fit adds Reset or a bound gains a digit.
     const float resetW = measure.advance("Reset", Tokens::small, true) + 10 + resetGap;
     float headerRight = headerEnd - resetW, legendY = r.y;
-    bool secondLine = false;
+    bool secondLine = false, compactBounds = false;
     if (m && !length) {
         widths = measureChip(measure, left, right, fit->r2);
         chip.w = widths.total();
@@ -199,10 +199,26 @@ void Studio::Impl::chart(const Result& res, R r, Plot kind, Str branch, float wi
             headerRight = r.x + r.w - resetW;
             if (titleSpan + 8 > headerEnd - r.x) legendY += 23;
         }
-        chip.x = headerRight - chip.w;
+        // Squeeze spare padding first. Keep at least 80 DIP for the pair before spending space on R².
+        const float available = headerRight - r.x;
+        compactBounds = chip.w > available;
+        if (compactBounds) {
+            const float room = available - widths.arrow - 8;
+            if (room < widths.quality + 80) widths.quality = 0;
+            const float scale = std::clamp((room - widths.quality) / (widths.lower + widths.upper), 0.f, 1.f);
+            widths.lower *= scale;
+            widths.upper *= scale;
+            chip.w = widths.total();
+        }
+        chip.x = std::max(r.x, headerRight - chip.w);
         chip.y = legendY + (secondLine ? 25 : 0);
         chip.h = 24;
         headerRight = secondLine ? headerEnd : chip.x - 4;
+    }
+    if (titleW > headerRight - r.x) {
+        if (log) title = "SS & Leakage";
+        if (out) title = "Output";
+        titleW = std::min(measure.advance(title, 13, true) + 1, std::max(0.f, headerRight - r.x));
     }
     centerText({r.x, r.y, titleW, 24}, middle(measure, title, titleW, Tokens::title, true),
                {Tokens::title, primary, true});
@@ -337,16 +353,23 @@ void Studio::Impl::chart(const Result& res, R r, Plot kind, Str branch, float wi
         const auto [lowerW, upperW, arrowW, qualityW] = widths;
         for (int side = 0; side < 2; ++side) {
             R bound{chip.x + 4 + (side ? lowerW + arrowW : 0), chip.y + 2, side ? upperW : lowerW, chip.h - 4};
-            add(Mark::boundText, centeredLine(bound, measure.layout("0", Tokens::small, false)), colors[shade],
-                Tokens::small, idx * 2 + side, side ? boundUnit : "");
+            float size = Tokens::small;
+            if (compactBounds) {
+                const auto value = side ? boundValue(right) + boundUnit : boundValue(left);
+                size *= std::min(1.f, (bound.w - 1) / measure.advance(value, size));
+            }
+            add(Mark::boundText, centeredLine(bound, measure.layout("0", size, false)), colors[shade], size,
+                idx * 2 + side, side ? boundUnit : "");
             if (!s.readOnly) hit(bound, Act::bound, idx * 2 + side);
         }
         centerText({chip.x + 4 + lowerW, chip.y, arrowW, chip.h}, "→", {11, shade, false, 1});
-        float separator = chip.x + chip.w - qualityW - 3;
-        line(separator, chip.y + 4, separator, chip.y + 20, edge);
-        R qualityBox{separator + 3, chip.y, qualityW - 5, chip.h};
-        add(Mark::fitText, centeredLine(qualityBox, measure.layout("R²", Tokens::caption, false)), colors[muted],
-            Tokens::caption, idx, quality(m->r2));
+        if (qualityW) {
+            float separator = chip.x + chip.w - qualityW - 3;
+            line(separator, chip.y + 4, separator, chip.y + 20, edge);
+            R qualityBox{separator + 3, chip.y, qualityW - 5, chip.h};
+            add(Mark::fitText, centeredLine(qualityBox, measure.layout("R²", Tokens::caption, false)),
+                colors[muted], Tokens::caption, idx, quality(m->r2));
+        }
     } else if (m)
         centerText({headerEnd - resetW - 82, r.y, 80, 24}, quality(m->r2), {11, shade, false, 2});
     const bool manualFit = m && m->manual;

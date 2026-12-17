@@ -119,6 +119,18 @@ void test_session() {
     auto geometry = inheritGeometry(cohort.geometry, dev.geometry);
     CHECK(geometry.lengthUm == 10 && geometry.ci == 8.0625 && geometry.widthUm == 100);
     CHECK(dev.overrides[0].source == "a.csv" && dev.overrides[0].sweep == "a.csv");
+    auto incomplete = encoded;
+    constexpr std::string_view field = R"(,"sweep":"a.csv")";
+    const auto sweep = incomplete.find(field);
+    CHECK(sweep != Text::npos);
+    incomplete.erase(sweep, field.size());
+    CHECK(readSession(incomplete, error).cohorts.empty() && error.find("sweep") != Text::npos);
+    auto unnamed = s;
+    unnamed.cohorts.front().substrates.front().devices.front().overrides.front().sweep.clear();
+    const auto explicitScope = writeSession(unnamed, error);
+    CHECK(error.empty() && explicitScope.find(R"("sweep":"")") != Text::npos);
+    auto roundTrip = readSession(explicitScope, error);
+    CHECK(error.empty() && writeSession(roundTrip, error) == explicitScope);
     auto rejectPath = [](const px::Text&, const void*, px::Text& why) -> px::Text {
         why = "Path conversion failed";
         return {};

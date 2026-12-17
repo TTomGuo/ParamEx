@@ -22,6 +22,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - name: Resolve and validate release tag
         id: release
         run: |
@@ -32,9 +33,17 @@ jobs:
           }
           $asset = "ParamEx-$tag-windows-x64.exe"
           "version=$version", "tag=$tag", "asset=$asset" >> $env:GITHUB_OUTPUT
+      - name: Check formatting and Clang warnings
+        run: |
+          python -m pip install uv==0.11.8
+          ./build/check-source.ps1 -Clang
       - name: Build and test
         shell: cmd
-        run: powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build\build-cpp.ps1
+        run: powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build\build-cpp.ps1 -RenderPreviews obj\previews
+      - name: Check documentation, gallery pixels and CLI example
+        env:
+          PYTHONUTF8: "1"
+        run: uv run --no-project --python 3.12 --with pillow==11.3.0 python build/check-docs.py obj/previews
       - name: Package and verify PE product version
         id: package
         env:

@@ -70,7 +70,7 @@ Below the 44 DIP title bar, Recent sessions occupies the same 244 DIP as the ope
 
 The full-size canvas centers a 460 × 400 DIP block with the 46 DIP mark, title, description, two equal pickers, drop hint and shortcut table. The pickers and recent rows activate on release inside the pressed target. Tab starts with the folder and files pickers, then visits recent sessions and the header controls. On Welcome, **Ctrl+O** opens a measurement folder, **Ctrl+Shift+O** opens files or a session, **T** toggles the theme and **?** opens the Shortcuts page. In a populated workspace **Ctrl+O** opens files and **Ctrl+Shift+O** opens a folder.
 
-Dragging files, folders or a session over Welcome draws a dashed accent outline inside the canvas. The layout stays fixed. Notices appear below the shortcuts. Below 668 DIP wide the rail narrows until it reaches 168 DIP. Below 480 DIP wide it moves under the actions and reserves 276 DIP for its heading, five 40 DIP rows and footer. A canvas under 480 DIP high uses a 314 DIP action block.
+Dragging files, folders or a session over Welcome draws a dashed accent outline inside the canvas. The layout stays fixed. Below 668 DIP wide the rail narrows until it reaches 168 DIP. Below 480 DIP wide it moves under the actions and uses up to 276 DIP for its heading, five 40 DIP rows and footer. The canvas keeps at least 152 DIP for the two pickers, title, drop hint and a notice. A compact 314 DIP block drops the shortcut table first, then the logo and subtitle if needed. At 416 × 320 DIP the rail shows one complete row. The wheel or **Page Up** and **Page Down** reveal the rest.
 
 Dropping measurements appends them. Dropping a session requests replacement. A full-client wash and inset outline indicate an active drop over a populated workspace. The save prompt blocks drops.
 
@@ -86,7 +86,7 @@ FET offers Transfer and Output. Transfer uses **Forward**, **Backward** and **Du
 
 ## Device navigator
 
-The 244 DIP navigator collapses to 52 DIP with **[**. Press **Ctrl+F** or **Ctrl+K** to dismiss popovers, reopen the navigator and focus **Filter FETs…** or **Filter TLM…**. The caret stays visible while typing and follows the Windows blink setting when idle. Only mixed lots show **FET · N** and **TLM · M** above search. Each count covers the whole lot. Switching clears search and status filters and restores the selected sweep or array. Single-family lots put search at the top. The **All · Auto · Manual · Flagged** filters sit below search. Their widths follow the labels with equal horizontal padding. **Open Lot** stays at the bottom.
+The 244 DIP navigator collapses to 52 DIP with **[**. Press **Ctrl+F** or **Ctrl+K** to dismiss popovers, reopen the navigator and focus **Filter FETs…** or **Filter TLM…**. Below 756 DIP wide, the forced 52 DIP rail has no filter field. Entering that layout clears the query and focus. Both search shortcuts stay inactive until the field can be shown. The caret stays visible while typing and follows the Windows blink setting when idle. Only mixed lots show **FET · N** and **TLM · M** above search. Each count covers the whole lot. Switching clears search and status filters and restores the selected sweep or array. Single-family lots put search at the top. The **All · Auto · Manual · Flagged** filters sit below search. Their widths follow the labels with equal horizontal padding. **Open Lot** stays at the bottom.
 
 - FET and TLM rows share a 50 DIP pitch and 10 DIP side insets. Filter widths reserve the larger tab count. Status badges and Compare checks leave the Out target fixed. Compare supports up to six compatible traces including the active device.
 - Expand a group to inspect members. Right-click for source identity, location, inclusion and removal. Removing a record leaves its file intact.
@@ -104,7 +104,7 @@ Numeric fields keep the value on the left and pin the muted unit 9 DIP from the 
 
 **Vₜₕ / µ (V)** and **SS (V)** for Transfer or **Output (V)** for Output pair two 68 DIP fields across a 20 DIP arrow gutter. The row label carries the voltage unit. **Reset to Auto** clears the displayed fit windows together. **Reset** on a plot clears only that window.
 
-Right-align inspector links 14 DIP from the edge. Pin **Exclude Device** or **Include Device** opposite **Open Lot**, 8 DIP above the bottom with a 1 DIP rule above the footer. Only individual sources have this action.
+Right-align inspector links 14 DIP from the edge. Pin **Exclude Device** or **Include Device** opposite **Open Lot**, 8 DIP above the bottom with a 1 DIP rule above the footer. Only individual sources have this action. When the fields exceed the available height, the inspector body scrolls with the wheel or **Page Up** and **Page Down**. The body clips above the footer. Only fully visible controls accept input.
 
 ## Measurement stage
 
@@ -126,7 +126,7 @@ The strip reserves 12 DIP on each side. Muted 10.5 DIP semibold labels, primary 
 | Output | Gate button, legend or table row | Drain sweeps and the active high-field tangent |
 | TLM | Selected gate or sweep, slider and group members | Length regression, gate-bias sweep or a raw source |
 
-Plot headers reserve room for Reset so switching devices keeps the fit chip and zoom control anchored. **Copy TSV** stays at the right of the drawer header. The threshold dot and turn-on ring carry voltage tags. **F** or **Z** focuses the Transfer plot under the pointer, defaulting to the first plot. Use the same key or **Esc** to return. In a TLM group, the corner control switches between length and gate-bias plots.
+Plot headers reserve room for Reset so switching devices keeps the fit chip and zoom control anchored. If the full chip will not fit between the 12 DIP plot insets, the chip drops R² and fits both editable limits in the remaining width. Focus the plot to see the full chip. **Copy TSV** stays at the right of the drawer header. The threshold dot and turn-on ring carry voltage tags. **F** or **Z** focuses the Transfer plot under the pointer, defaulting to the first plot. Use the same key or **Esc** to return. In a TLM group, the corner control switches between length and gate-bias plots.
 
 Hover snaps to the nearest measured sample in screen space. Drag a handle to change one endpoint or move the shaded band to pan. Release commits and Escape discards the draft. Click a bound for exact entry. Double-click inside a manual window to restore Auto.
 

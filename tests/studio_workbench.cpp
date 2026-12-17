@@ -533,8 +533,8 @@ void checkWelcome() {
                 for (int i = 0; i < rows; ++i) {
                     const R row = target(view, empty, Act::openRecent, i);
                     const R remove = target(view, empty, Act::removeRecent, i);
-                    CHECK(containsRect(rail, row) && containsRect(row, remove) && remove.w == 20 &&
-                          remove.h == 20);
+                    CHECK(containsRect(rail, row) && containsRect(rail, remove) && separate(row, remove) &&
+                          remove.w == 20 && remove.h == 20);
                     const float y = row.y + row.h / 2;
                     CHECK(view.cursorAt(row.x + 24, y) == Cursor::arrow);
                     const auto glyphs = [&](Ink ink) {
@@ -720,7 +720,15 @@ void checkAnchors(Workspace w) {
                 fixed.push_back(t);
         CHECK(fixed.size() == 14);
         auto checkFixed = [&] {
-            for (const auto& t : fixed) CHECK(same(t.r, rect(t.act, t.index)));
+            for (const auto& t : fixed) {
+                auto area = rect(t.act, t.index);
+                if (t.act == Act::search && !scene.query.empty()) {
+                    const auto clear = rect(Act::clearSearch);
+                    CHECK(area.x + area.w == clear.x && containsRect(t.r, clear));
+                    area.w += clear.w + 4;
+                }
+                CHECK(same(t.r, area));
+            }
         };
         const auto transfer = rect(Act::ivView, 0), output = rect(Act::ivView, 1);
         const auto chip = scene.bands.front().chip, zoom = rect(Act::zoom), copy = rect(Act::copy);
@@ -1785,8 +1793,9 @@ void checkControls(const Workspace& fixture) {
         CHECK(view.hover(x, y));
         const auto row = target(view, w, Act::device, 0), remove = target(view, w, Act::remove);
         CHECK(tag.h == 18 && y == row.y + 14);
-        CHECK(remove.w == 20 && remove.h == 20 && containsRect(row, remove) && separate(tag, remove));
-        CHECK(tag.x + tag.w == row.x + row.w - 8);
+        CHECK(remove.w == 20 && remove.h == 20 && containsRect(view.layout.rail, remove) && separate(tag, remove));
+        CHECK(separate(row, remove) && separate(row, tag));
+        CHECK(tag.x + tag.w == view.layout.rail.w - 18);
         auto hovered = target(view, w, Act::member, index);
         CHECK(hovered.x == tag.x && hovered.y == tag.y && hovered.w == tag.w);
         click(view, w, x, y);

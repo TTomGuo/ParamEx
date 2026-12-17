@@ -219,14 +219,22 @@ void Studio::Impl::recentRail() {
     line(0, rail.y, rail.w, rail.y, edge);
     if (!stacked) line(rail.w, rail.y, rail.w, height, edge);
     const float pad = rail.w < 200 ? 12.f : 20.f;
-    const float headerH = stacked ? 32.f : 48.f;
+    const float headerH = stacked ? Tokens::recentHeaderH : 48.f;
     centerText({pad, rail.y, rail.w - 2 * pad, headerH}, "RECENT SESSIONS", {Tokens::small, muted, true});
 
-    const size_t rows = std::min<size_t>(5, s.recentSessions.size());
-    const float top = rail.y + headerH, rowH = stacked ? 40.f : 56.f;
+    const float top = rail.y + headerH, rowH = stacked ? Tokens::recentRowH : 56.f;
+    const float bottom = height - Tokens::recentFooterH;
+    const int rows = int(std::min<size_t>(5, s.recentSessions.size()));
+    railCapacity = std::clamp(int((bottom - top) / rowH), 0, 5);
+    railScroll = std::clamp(railScroll, 0, std::max(0, rows - railCapacity));
     if (!rows) centerText({pad, top, rail.w - 2 * pad, 32}, "No recent sessions yet", {Tokens::body, muted});
-    for (size_t i = 0; i < rows; ++i) {
-        const R row{8, top + i * rowH, rail.w - 16, rowH};
+    if (rows > railCapacity && railCapacity) {
+        const float unit = (bottom - top) / rows;
+        box({rail.w - 5, top + railScroll * unit, 3, railCapacity * unit}, gray, 1.5f);
+    }
+    for (int j = 0; j < std::min(rows, railCapacity); ++j) {
+        const auto i = size_t(railScroll + j);
+        const R row{8, top + j * rowH, rail.w - 16, rowH};
         hoverBox(insetRect(row, {0, 1, 0, 1}), Act::openRecent, i);
         const float cy = row.y + row.h / 2;
         const R remove{row.x + row.w - 24, cy - 10, 20, 20};
@@ -237,7 +245,7 @@ void Studio::Impl::recentRail() {
                    {Tokens::title, primary, true});
         centerText({x, cy, span, 18}, middle(measure, parentPath(path), span, Tokens::small, false),
                    {Tokens::small, muted});
-        hit(row, Act::openRecent, i);
+        hit({row.x, row.y, remove.x - row.x, row.h}, Act::openRecent, i);
         hit(remove, Act::removeRecent, i);
         if (row.contains(pointerX, pointerY)) {
             const bool over = remove.contains(pointerX, pointerY);
@@ -246,7 +254,7 @@ void Studio::Impl::recentRail() {
         }
     }
     // Match the Open Lot control's center and divider in the populated navigator.
-    line(12, height - 44, rail.w - 12, height - 44, edge);
+    line(12, bottom, rail.w - 12, bottom, edge);
     const float half = rail.w / 2 - pad;
     centerText({pad, height - 36, half, Tokens::controlH}, "ParamEx", {Tokens::small, muted});
     centerText({rail.w / 2, height - 36, half, Tokens::controlH}, Text("v").append(appVersion),
@@ -263,48 +271,55 @@ void Studio::Impl::welcome() {
     const float rowH = compact ? 30.f : 36.f;
     const float keysOffset = compact ? 194.f : 244.f;
     const float headingH = compact ? 30.f : 48.f;
-    const float blockH = keysOffset + headingH + 3 * rowH;
-    const float top = canvas.y + std::floor((canvas.h - blockH - (compact && !s.message.empty() ? 30 : 0)) / 2);
-    const R logo{cx - 23, top, 46, 46};
-    box(logo, brandBg, 11);
-    if (themeBlend.value > 0) add(Mark::stroke, logo, fade(colors[edge], themeBlend.value), 11);
-    add(Mark::tft, logo, colors[white]);
-    centerText({x, top + (compact ? 47 : 58), span, 32}, "ParamEx", {25, primary, true, 1});
-    const float subtitle = top + (compact ? 95 : 109);
-    if (span < 352) {
-        centerText({x, subtitle - 17, span, 17}, "Extract TFT and TLM parameters", {13, muted, false, 1});
-        centerText({x, subtitle, span, 17}, "from measurement data", {13, muted, false, 1});
-    } else {
-        centerText({x, subtitle - 11, span, 22}, "Extract TFT and TLM parameters from measurement data",
-                   {13, muted, false, 1});
+    const float noticeH = compact && !s.message.empty() ? 30.f : 0.f;
+    const float fullH = keysOffset + headingH + 3 * rowH;
+    const bool showKeys = canvas.h >= fullH + noticeH;
+    const bool condensed = canvas.h < 182 + noticeH;
+    const float blockH = showKeys ? fullH : condensed ? 106.f : 182.f;
+    const float top = canvas.y + std::floor(std::max(0.f, canvas.h - blockH - noticeH) / 2);
+    if (!condensed) {
+        const R logo{cx - 23, top, 46, 46};
+        box(logo, brandBg, 11);
+        if (themeBlend.value > 0) add(Mark::stroke, logo, fade(colors[edge], themeBlend.value), 11);
+        add(Mark::tft, logo, colors[white]);
+        const float subtitle = top + (compact ? 95 : 109);
+        if (span < 352) {
+            centerText({x, subtitle - 17, span, 17}, "Extract TFT and TLM parameters", {13, muted, false, 1});
+            centerText({x, subtitle, span, 17}, "from measurement data", {13, muted, false, 1});
+        } else {
+            centerText({x, subtitle - 11, span, 22}, "Extract TFT and TLM parameters from measurement data",
+                       {13, muted, false, 1});
+        }
     }
-
-    const float actionY = top + (compact ? 116 : 142), actionH = compact ? 34.f : 38.f;
+    centerText({x, top + (condensed ? 0 : compact ? 47 : 58), span, 32}, "ParamEx", {25, primary, true, 1});
+    const float actionY = top + (condensed ? 40 : compact ? 116 : 142), actionH = compact ? 34.f : 38.f;
     const float buttonW = (span - 10) / 2;
     button({x, actionY, buttonW, actionH}, "Open folder…", Act::loadFolder, {.size = 13, .active = true});
     button({cx + 5, actionY, buttonW, actionH}, "Open files…", Act::loadFiles, {.size = 13});
-    const float prompt = top + (compact ? 170 : 202);
+    const float prompt = actionY + actionH + (compact ? 20 : 22);
     centerText({x, prompt - 12, span, 24}, "Or drop files, folders, or a .paramex session here",
                {Tokens::body, s.dragHover ? accent : muted, false, 1});
 
-    float y = top + keysOffset;
-    line(x, y, x + span, y, edge);
-    centerText({x, y, span, headingH}, "Keyboard shortcuts", {Tokens::body, muted, true});
-    y += headingH;
-    constexpr struct {
-        Str label, key;
-    } shortcuts[]{{"Open measurement folder", "Ctrl+O"}, {"Toggle theme", "T"}, {"Open keyboard guide", "?"}};
-    for (const auto& shortcut : shortcuts) {
-        const float keyW = std::max(22.f, measure.advance(shortcut.key, Tokens::small, true) + 16);
-        const R chip{x + span - keyW, y + (rowH - 22) / 2, keyW, 22};
-        centerText({x, y, span - keyW - 8, rowH}, shortcut.label, {Tokens::body, primary});
-        plate(chip, surface, edge, 5);
-        centerText(chip, shortcut.key, {Tokens::small, muted, true, 1});
-        y += rowH;
-        if (y < top + blockH) line(x, y, x + span, y, edge);
+    if (showKeys) {
+        float y = top + keysOffset;
+        line(x, y, x + span, y, edge);
+        centerText({x, y, span, headingH}, "Keyboard shortcuts", {Tokens::body, muted, true});
+        y += headingH;
+        constexpr struct {
+            Str label, key;
+        } shortcuts[]{{"Open measurement folder", "Ctrl+O"}, {"Toggle theme", "T"}, {"Open keyboard guide", "?"}};
+        for (const auto& shortcut : shortcuts) {
+            const float keyW = std::max(22.f, measure.advance(shortcut.key, Tokens::small, true) + 16);
+            const R chip{x + span - keyW, y + (rowH - 22) / 2, keyW, 22};
+            centerText({x, y, span - keyW - 8, rowH}, shortcut.label, {Tokens::body, primary});
+            plate(chip, surface, edge, 5);
+            centerText(chip, shortcut.key, {Tokens::small, muted, true, 1});
+            y += rowH;
+            if (y < top + blockH) line(x, y, x + span, y, edge);
+        }
     }
     if (!s.message.empty()) {
-        const R status{x, y + (compact ? 4 : 16), span, 24};
+        const R status{x, top + blockH + (compact ? 4 : 16), span, 24};
         const auto text = insetRect(status, {10, 0, 10, 0});
         Text notice = s.message;
         std::ranges::replace(notice, '\r', ' ');
@@ -380,6 +395,7 @@ StudioAction Studio::Impl::activate(Workspace& w, const Target& t) {
         railScroll = 0;
         [[fallthrough]];
     case Act::search:
+        if (width < Tokens::minSearchWidth) break;
         menu = Act::none;
         railClosed = false;
         searching = true;

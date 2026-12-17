@@ -271,8 +271,10 @@ void Studio::Impl::geometry(const Workspace& w) {
         s.layout = {
             {0, 0, width, top}, {0, top, left, height - top}, {left, top, width - left, height - top}, {}, {}, {}};
         if (width < 480) {
-            // Keep five compact rows available below the actions, even with no history.
-            constexpr float railH = 32 + 5 * 40 + 44;
+            // The compact title, actions, drop hint and notice take priority over history.
+            constexpr float minActions = 152;
+            constexpr float fullRail = Tokens::recentHeaderH + 5 * Tokens::recentRowH + Tokens::recentFooterH;
+            const float railH = std::clamp(height - top - minActions, 0.f, fullRail);
             s.layout.rail = {0, height - railH, width, railH};
             s.layout.stage = {0, top, width, height - top - railH};
         }
@@ -282,10 +284,8 @@ void Studio::Impl::geometry(const Workspace& w) {
     constexpr float minSplitY = 332, minDrawer = 168;
     // A high-DPI work area can be smaller than the requested minimum. Keep the plot usable
     // without changing the user's pane preferences for the next full-size layout.
-    const float left =
-        width < Tokens::railW + Tokens::minTableWidth
-            ? Tokens::collapsedRailW
-            : Tokens::railW - (Tokens::railW - Tokens::collapsedRailW) * animate(railFold, railClosed, 180);
+    const float fold = width < Tokens::minSearchWidth ? 1.f : animate(railFold, railClosed, 180);
+    const float left = Tokens::railW - (Tokens::railW - Tokens::collapsedRailW) * fold;
     // A compact inspector floats above the stage. Preserve the user's wide-window dock preference.
     const bool hidden = compactInspector ? !overlayOpen : inspectorClosed;
     const float right = Tokens::inspectorW * (1 - animate(inspectorFold, hidden, 180));
@@ -317,6 +317,10 @@ void Studio::resize(float w, float h) {
             if (!compact && impl->overlayOpen && editingInspector) impl->inspectorClosed = false;
             impl->overlayOpen = compact && editingInspector;
             impl->inspectorFold = {-1};
+        }
+        if (w < Tokens::minSearchWidth) {
+            impl->searching = false;
+            impl->query.clear();
         }
         impl->width = w;
         impl->height = h;
@@ -590,6 +594,7 @@ void Studio::Impl::change() {
 }
 void Studio::Impl::select(size_t row) {
     if (row != s.selected && lastSelected != Str::npos) stageReveal = {};
+    if (row != s.selected) inspectorScroll = 0;
     s.selected = row;
     railNotice = {};
     inheritedRows = 0;
@@ -703,6 +708,7 @@ void Studio::Impl::build(Workspace& w) {
             add(Mark::endClip, {});
             for (size_t i = railStart; i < targets.size(); ++i)
                 targets[i].r.w = std::min(targets[i].r.w, s.layout.rail.w - targets[i].r.x);
+            std::erase_if(targets, [](const Target& t) { return t.r.w <= 0; });
         }
         stage(w);
         // A single surface wash also covers dynamic fit marks drawn during replay.
@@ -739,15 +745,11 @@ void Studio::Impl::build(Workspace& w) {
     for (size_t i = 0; i < handleHeat.size(); ++i)
         animate(handleHeat[i], nearest >= 0 && i == size_t(2 * nearest + high), 120);
     if (field != Field::none) {
-        bool bound = field == Field::lower || field == Field::upper;
-        auto index = bound ? boundIndex * 2 + (field == Field::upper) : static_cast<size_t>(field);
         for (const auto& target : targets)
-            if (target.act == (bound ? Act::bound : Act::edit) && target.index == index &&
-                (bound ? inspectorBound == s.layout.inspector.contains(target.r.x, target.r.y)
-                       : target.series == editLayer)) {
+            if (edits(target)) {
                 s.editRect = target.editorRect();
                 // Clear only the native editor slice, leaving prefixes and units visible.
-                if (bound && !inspectorBound)
+                if (target.act == Act::bound && !inspectorBound)
                     add(Mark::focus, s.editRect, colors[accent], Tokens::pill);
                 else {
                     box(s.editRect, raised);
@@ -1563,6 +1565,15 @@ StudioAction Studio::key(Workspace& w, unsigned vk, bool ctrl, bool shift) {
         cancel();
         return StudioAction::none;
     }
+    if ((vk == 33 || vk == 34) && u.field == Field::none) {
+        const float direction = vk == 33 ? -1.f : 1.f;
+        if (w.results.empty()) {
+            u.railScroll += int(direction) * u.railCapacity;
+            u.touch();
+        } else if (layout.inspector.w)
+            u.scrollInspector(direction * u.inspectorPage);
+        return StudioAction::none;
+    }
     if (w.results.empty()) return StudioAction::none;
     if (vk == 'C' && u.field == Field::none) return u.activate(w, {{}, Act::compare, 0});
     if (vk == 'X') return u.activate(w, {{}, Act::exclude, 0});
@@ -1581,7 +1592,7 @@ StudioAction Studio::key(Workspace& w, unsigned vk, bool ctrl, bool shift) {
 }
 void Studio::wheel(Workspace& w, float x, float y, int delta, unsigned lines) {
     auto& u = *impl;
-    if (savePrompt || !delta || !lines || u.menu != Act::none || (!guideOpen && u.overInspector(x, y))) return;
+    if (savePrompt || !delta || !lines || u.menu != Act::none) return;
     u.build(w);
     // The guide can scroll continuously. Row-based views retain sub-row input
     // in wheel units, without carrying a fraction from one view to another.
@@ -1589,6 +1600,9 @@ void Studio::wheel(Workspace& w, float x, float y, int delta, unsigned lines) {
         const float distance = lines == ~0u ? u.height - 152 : 16.f * lines;
         u.guideScroll = std::clamp(u.guideScroll - distance * delta / 120, 0.f, u.guideScrollMax);
         u.touch();
+    } else if (layout.inspector.contains(x, y)) {
+        const float distance = lines == ~0u ? u.inspectorPage : 16.f * lines;
+        u.scrollInspector(-distance * delta / 120);
     } else {
         auto scroll = [&](int& offset, int capacity) {
             if (u.wheelTarget != &offset) {

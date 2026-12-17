@@ -145,6 +145,8 @@ struct Reader {
         r.metric = textField(obj, "metric", true);
         r.branch = textField(obj, "branch", true);
         r.source = textField(obj, "source", true);
+        // An explicit empty name selects an unnamed sweep. An absent key has no scope.
+        if (!obj.find("sweep") && error.empty()) error = "Missing fit review field sweep";
         r.sweep = textField(obj, "sweep");
         r.xMin = numericField(obj, "xMin");
         r.xMax = numericField(obj, "xMax");
@@ -263,7 +265,7 @@ public:
         real("xMin", r.xMin);
         real("xMax", r.xMax);
         path("source", r.source);
-        if (!r.sweep.empty()) text("sweep", r.sweep);
+        text("sweep", r.sweep);
         out += '}';
     }
 };

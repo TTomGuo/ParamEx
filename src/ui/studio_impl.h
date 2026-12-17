@@ -35,7 +35,8 @@ struct Tokens {
     static constexpr float commandH = 44, railW = 244, collapsedRailW = 52, inspectorW = 268;
     static constexpr float captionButtonW = 46, captionW = 3 * captionButtonW;
     static constexpr float inspectorPad = 14, splitHalf = 5;
-    static constexpr float minTableWidth = 512;
+    static constexpr float minTableWidth = 512, minSearchWidth = railW + minTableWidth;
+    static constexpr float recentHeaderH = 32, recentRowH = 40, recentFooterH = 44;
     static constexpr float pad = 12, gap = 4, controlH = 28, rowH = 32, headerH = 34;
 };
 enum Ink : uint8_t {
@@ -290,6 +291,9 @@ struct Studio::Impl {
     bool overInspector(float x, float y) const { return compactInspector && s.layout.inspector.contains(x, y); }
     bool stackOpen = false, both = false, sweep = false;
     bool inspectorBound = false;
+    float inspectorScroll = 0, inspectorMax = 0, inspectorPage = 0;
+    void scrollInspector(float distance);
+    bool edits(const ui::Target&) const;
     size_t boundIndex = 0, editLayer = 0, inheritedRows = 0;
     float pointerX = -1, pointerY = -1;
     bool pressed = false;
@@ -424,7 +428,8 @@ struct Studio::Impl {
     bool commitData(Workspace&, Str, Text&);
     void inspector(Workspace&);
     R inspectorInput(ui::Target, Str unit, bool enabled);
-    void inspectorFits(Workspace&, float y, bool transfer);
+    float inspectorBody(Workspace&, R);
+    float inspectorFits(Workspace&, float y, bool transfer);
     void drawer(const Workspace&);
     bool canReadout(float x, float y) const;
     const ui::PlotArea* samplePlotAt(float x, float y) const;

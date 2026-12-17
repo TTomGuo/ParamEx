@@ -7,7 +7,7 @@
 ![Welcome screen with recent sessions and the folder and file pickers](images/welcome.png)
 
 1. Run `ParamEx.exe --portable` on Windows 10 or 11 x64 to work in place. A normal installed launch registers `.paramex` for the current user. The release executable runs without Excel, Python or a TeX installation.
-2. Drop a file, a folder or a saved session onto Studio. On Welcome, **Ctrl+O** opens a folder and **Ctrl+Shift+O** opens files or a session. In a populated workspace, **Ctrl+O** opens files and **Ctrl+Shift+O** opens a folder. Opening a session replaces the workspace after any save prompt. Opening measurements adds them to the workspace.
+2. Drop a file, a folder or a saved session onto Studio. On Welcome, **Ctrl+O** opens a folder and **Ctrl+Shift+O** opens files or a session. In a populated workspace, **Ctrl+O** opens files and **Ctrl+Shift+O** opens a folder. If the recent list is short on space, scroll it with the wheel or **Page Up** and **Page Down**. Opening a session replaces the workspace after any save prompt. Opening measurements adds them to the workspace.
 3. Select a device or array in the left rail. Only mixed lots show the **FET** (**1**) and **TLM** (**2**) tabs. The counts show all transistors and arrays in the lot, even while filtering. Paired Transfer and Output sweeps count as one transistor. If both sweeps are available, **Out** or **Output** selects the drain family.
 4. Check the signed bias, width and channel length in µm, and areal gate capacitance in nF/cm². Review the trace, fit interval, status and diagnostic together.
 5. Press **Ctrl+S** to save the review. **Ctrl+C** copies the current table and its Overall statistics. **Ctrl+E** exports the complete bundle.
@@ -50,7 +50,7 @@ The gallery below shows a different device. Its high-field fit is valid, but the
 | Flat `.csv` or `.tsv` | Use comma or tab respectively. Put a single unambiguous header within the first 200 records. Keep metadata before the samples. |
 | `.txt` or `.dat` | Both comma and tab grammars are evaluated. If both plausibly describe measurements, verify the separator and save with the corresponding explicit extension. |
 | `.xlsx` | Use one flat table per measurement sheet. Matched `Setup(*)` and `List(*)` sheets share metadata. Keep separate acquisitions on separate sheets. Use measured values or stored numeric results. |
-| `.paramex` | Reopen with the original inputs available. A missing or changed source is diagnosed before it can contribute a new fit. |
+| `.paramex` | Reopen with the original inputs available. A missing or changed source is diagnosed before it can contribute a new fit. Each fit review needs an explicit sweep. If its name has no match in the source, the diagnostics identify the unapplied review. |
 
 ### What the importer trusts
 
@@ -88,7 +88,7 @@ The 44 DIP command bar also serves as the Windows title bar. On Windows 11 the f
 
 The navigator shows a result below each device or group. Check the signed bias in the header. The 34 DIP strip above the plots shows values and units for the active branch or gate. It is read-only. A dash marks an unavailable value. Amber and red dots flag warnings and errors. Use the plot or inspector to change a fit. On Transfer plots, the dot labels threshold voltage and the ring labels turn-on voltage when available.
 
-Press **T** or click the moon or sun to switch between light and dark themes. Installed Studio remembers the choice. Below 1160 DIP, **]** opens the inspector over the plots and **Esc** closes it. Press **F** over either plot to focus it, or use its corner icon. Press **F** again or **Esc** to restore both plots. Drag the grip above the results to give either region more space. Double-click the grip to restore the default split. Click **Lot Summary** to collapse or reopen the table. These settings leave the session unchanged.
+Press **T** or click the moon or sun to switch between light and dark themes. Installed Studio remembers the choice. Below 1160 DIP, **]** opens the inspector over the plots and **Esc** closes it. In a short window, scroll the inspector with the wheel or **Page Up** and **Page Down** to reach the fit bounds. **Exclude Device** stays pinned at the bottom. Press **F** over either plot to focus it, or use its corner icon. Press **F** again or **Esc** to restore both plots. Drag the grip above the results to give either region more space. Double-click the grip to restore the default split. Click **Lot Summary** to collapse or reopen the table. These settings leave the session unchanged.
 
 - **Transfer** uses the **Forward** or **Backward** sweep. **Dual** overlays its partner. Use **Pair** to step through additional cycles. Each sweep retains its own reviewed bounds. The strip continues to report the active branch in Dual.
 - **Output** groups samples by gate voltage. Select the gate button, a legend entry or a result row. Positive and negative drain branches are separate when both occur.
@@ -98,7 +98,7 @@ Use **Compare** or press **C** to overlay up to six measurements. Change the che
 
 Switching workspaces clears search and status filters and restores the last selection in each workspace, including the Transfer or Output view.
 
-Press **Ctrl+F** or **Ctrl+K** to focus **Filter FETs…** or **Filter TLM…**. The navigator opens if collapsed. Type part of a device name, substrate or source path to narrow the list. **Enter** selects the first match and keeps the filter. **Esc** clears the filter while you type. To clear it after pressing Enter, click the × in the search field.
+Press **Ctrl+F** or **Ctrl+K** to focus **Filter FETs…** or **Filter TLM…**. The navigator opens if collapsed. Below 756 DIP wide, the filter clears and these shortcuts stay inactive until you widen the window. Type part of a device name, substrate or source path to narrow the list. **Enter** selects the first match and keeps the filter. **Esc** clears the filter while you type. To clear it after pressing Enter, click the × in the search field.
 
 Use **All · Auto · Manual · Flagged** to narrow the list further. **Auto** shows unflagged rows without manual fits. **Manual** shows rows with a reviewed fit. **Flagged** includes exclusions, warnings, errors and missing geometry. A reviewed fit with a warning appears under both **Manual** and **Flagged**.
 

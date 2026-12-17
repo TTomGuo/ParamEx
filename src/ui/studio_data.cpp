@@ -296,7 +296,7 @@ void Studio::Impl::rail(Workspace& w) {
         const Str placeholder = s.tlm ? "Filter TLM…" : "Filter FETs…";
         centerText(input, query.empty() ? placeholder : Str(text),
                    {Tokens::body, query.empty() ? muted : primary});
-        hit(search, Act::search);
+        hit({search.x, search.y, search.w - (query.empty() ? 0 : 24), search.h}, Act::search);
         if (!query.empty()) {
             const R clear{x + ww - 24, top + 4, 20, 20};
             if (clear.contains(pointerX, pointerY)) box(clear, raised, Tokens::pill);
@@ -344,7 +344,8 @@ void Studio::Impl::rail(Workspace& w) {
         if (!s.message.empty() || !problem.empty()) {
             const bool error = !problem.empty() && status(data, br) == State::error;
             if (!problem.empty() && !s.message.empty()) problem.append("\n").append(s.message);
-            notice({x, top + rowH, ww, bottom - top - rowH}, problem.empty() ? Str(s.message) : Str(problem),
+            const float noticeTop = top + rowH + Tokens::gap;
+            notice({x, noticeTop, ww, bottom - noticeTop}, problem.empty() ? Str(s.message) : Str(problem),
                    problem.empty() ? infoFill
                    : error         ? errorFill
                                    : warnFill,
@@ -385,8 +386,8 @@ void Studio::Impl::rail(Workspace& w) {
             box(item, selectedFill, Tokens::pill);
         } else
             hoverBox(item, entry.act, entry.row);
-        hit(item, entry.act, entry.row);
         if (compact) {
+            hit(item, entry.act, entry.row);
             centerText(item, std::to_string(railScroll + j + 1), {12, active ? shade : muted, active, 1});
             continue;
         }
@@ -399,6 +400,10 @@ void Studio::Impl::rail(Workspace& w) {
         if (entry.act == Act::member && !data.sweep.empty() && data.sweep != name)
             name.append(" · ").append(data.sweep);
         const float actionX = x + ww - 18;
+        // The primary row action owns the space between the fold and trailing controls.
+        const bool group = entry.act == Act::group;
+        const auto primaryHit = targets.size();
+        hit(group ? insetRect(item, {34, 0, 0, 0}) : item, entry.act, entry.row);
         if (comparing && s.selected < w.results.size() && canCompare(w.results[s.selected], row)) {
             const auto it = std::ranges::find(overlay, &row);
             const R check{actionX - 8, y + 27, 16, 16};
@@ -417,14 +422,13 @@ void Studio::Impl::rail(Workspace& w) {
             add(Mark::close, remove, colors[hover ? red : muted]);
             hit(remove, Act::remove, static_cast<size_t>(railScroll + j));
         }
-        const bool group = entry.act == Act::group;
         if (group) {
             bool expanded = std::ranges::find(folded, entry.row) == folded.end();
             name = fileName(data.substrate);
             if (name.empty() || name == ".") name = "Length series";
             R chevron = itemRect(item, {18, 3, 16, 22});
             add(expanded ? Mark::downChevron : Mark::rightChevron, chevron, colors[muted]);
-            hit(chevron, Act::fold, entry.row);
+            hit({item.x, item.y, 34, item.h}, Act::fold, entry.row);
             if (state == State::ok && std::any_of(w.results.begin(), w.results.end(), [&](const Result& member) {
                     return sameGroup(member, data) && failed(member);
                 }))
@@ -444,6 +448,9 @@ void Studio::Impl::rail(Workspace& w) {
             hit(tag, Act::member, k);
             right -= 34;
         }
+        auto& primaryRow = targets[primaryHit].r;
+        for (const auto& child : std::span(targets).subspan(primaryHit + 1))
+            if (child.act != Act::fold) primaryRow.w = std::min(primaryRow.w, child.r.x - primaryRow.x);
         if (data.excluded || state != State::ok)
             right = badge({right - 56, y + 5, 56, 18}, data.excluded ? State::excluded : state, {}, true) - 6;
         const float nameX = x + (group || entry.act == Act::member ? 34 : 23);
@@ -523,11 +530,74 @@ Studio::Impl::R Studio::Impl::inspectorInput(Target target, Str unit, bool enabl
     }
     return target.editorRect();
 }
+bool Studio::Impl::edits(const Target& target) const {
+    if (field == Field::lower || field == Field::upper)
+        return target.act == Act::bound && target.index == boundIndex * 2 + (field == Field::upper) &&
+               inspectorBound == (target.r.x >= s.layout.inspector.x);
+    return target.act == Act::edit && target.index == size_t(field) && target.series == editLayer;
+}
+void Studio::Impl::scrollInspector(float distance) {
+    if (field != Field::none || !inspectorMax) return;
+    inspectorScroll = std::clamp(inspectorScroll + distance, 0.f, inspectorMax);
+    touch();
+}
 void Studio::Impl::inspector(Workspace& w) {
-    auto r = s.layout.inspector;
-    if (!r.w) return;
+    const R panel = s.layout.inspector;
+    if (!panel.w) return;
+    R r = panel;
     r.w = Tokens::inspectorW;
     sidePanel(r, compactInspector);
+    const bool hasFooter = s.selected < w.results.size() && !w.results[s.selected].source.empty();
+    const float footer = panel.y + panel.h - (hasFooter ? Tokens::controlH + 16 : 0);
+    const R viewport{panel.x, panel.y, panel.w, std::max(0.f, footer - panel.y - Tokens::gap)};
+    const float bottom = viewport.y + viewport.h;
+    inspectorPage = std::max(0.f, viewport.h - rowStep);
+    const auto first = targets.size(), clip = items.size();
+    add(Mark::clip, viewport);
+    auto drawBody = [&] {
+        R content = r;
+        content.y -= inspectorScroll;
+        return inspectorBody(w, content) + inspectorScroll;
+    };
+    inspectorMax = std::max(0.f, drawBody() - bottom);
+    float offset = std::min(inspectorScroll, inspectorMax);
+    // A native editor must follow its field when a resize pushes the field past the footer.
+    if (field != Field::none) {
+        for (const auto& t : std::span(targets).subspan(first)) {
+            if (!edits(t)) continue;
+            const float visibleY = std::clamp(t.r.y, viewport.y, std::max(viewport.y, bottom - t.r.h));
+            offset = std::clamp(inspectorScroll + t.r.y - visibleY, 0.f, inspectorMax);
+            break;
+        }
+    }
+    if (offset != inspectorScroll) {
+        inspectorScroll = offset;
+        targets.resize(first);
+        items.resize(clip + 1);
+        drawBody();
+    }
+    add(Mark::endClip, {});
+    if (inspectorMax > 0) {
+        // The cached backdrop and live controls replay separately. Keep both clip marks with the controls.
+        for (auto& item : std::span(items).subspan(clip)) item.live = true;
+        const float scale = viewport.h / (viewport.h + inspectorMax);
+        box({r.x + r.w - 6, viewport.y + inspectorScroll * scale, 3, viewport.h * scale}, gray, 1.5f);
+    }
+    targets.erase(std::remove_if(targets.begin() + first, targets.end(),
+                                 [&](const Target& t) {
+                                     return t.r.y < viewport.y || t.r.y + t.r.h > bottom || t.r.x + t.r.w > width;
+                                 }),
+                  targets.end());
+    if (hasFooter) {
+        const R exclude{r.x + Tokens::inspectorPad, footer + 8, r.w - 2 * Tokens::inspectorPad, Tokens::controlH};
+        line(r.x, footer, width, footer, edge);
+        plate(exclude, raised, edge, 6);
+        centerText(exclude, w.results[s.selected].excluded ? "Include Device" : "Exclude Device",
+                   {12, errorInk, true, 1});
+        if (!s.readOnly && exclude.x + exclude.w <= width) hit(exclude, Act::exclude);
+    }
+}
+float Studio::Impl::inspectorBody(Workspace& w, R r) {
     const float x = r.x + Tokens::inspectorPad, ww = r.w - 2 * Tokens::inspectorPad;
     const float valueX = x + valueOffset, valueW = ww - valueOffset;
     const auto g = geometryAt(w, s.selected);
@@ -638,9 +708,9 @@ void Studio::Impl::inspector(Workspace& w) {
         centerText(apply, "C_{ox} → All", {11, shade, true, 2});
         hit(apply, Act::applyLotCi);
     }
-    inspectorFits(w, y + 28, transfer);
+    return inspectorFits(w, y + 28, transfer);
 }
-void Studio::Impl::inspectorFits(Workspace& w, float y, bool transfer) {
+float Studio::Impl::inspectorFits(Workspace& w, float y, bool transfer) {
     auto r = s.layout.inspector;
     r.w = Tokens::inspectorW;
     const float x = r.x + Tokens::inspectorPad, ww = r.w - 2 * Tokens::inspectorPad;
@@ -688,14 +758,7 @@ void Studio::Impl::inspectorFits(Workspace& w, float y, bool transfer) {
         }
         y += rowStep;
     }
-    if (s.selected < w.results.size() && !w.results[s.selected].source.empty()) {
-        const R exclude{x, r.y + r.h - 8 - Tokens::controlH, ww, Tokens::controlH};
-        line(r.x, exclude.y - 8, width, exclude.y - 8, edge);
-        plate(exclude, raised, edge, 6);
-        centerText(exclude, w.results[s.selected].excluded ? "Include Device" : "Exclude Device",
-                   {12, errorInk, true, 1});
-        if (!s.readOnly) hit(exclude, Act::exclude);
-    }
+    return y;
 }
 void Studio::Impl::selectTarget(Workspace& w, Act act, size_t row, size_t series) {
     if (act == Act::member) {

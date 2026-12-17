@@ -1,14 +1,12 @@
 # ParamEx changelog
 
-The candidate below covers work since the last tag. Earlier entries follow local Git tags and their creation dates. For lightweight tags the date comes from the tagged commit.
+Entries follow Git tag creation dates. For lightweight tags the date comes from the tagged commit.
 
 ## [2.5.0] - 2026-12-17
 
-Release candidate, pending independent review and tagging.
-
 - Welcome places recent sessions beside the open actions. The inspector aligns geometry fields, fit bounds and one-click regime selection.
 - Transfer, Output and fitted TLM groups put readings in a 34 DIP strip. Transfer direction changes preserve plot alignment.
-- Studio restores the window within the current monitor work area. It adapts plots and commands when the full minimum size will not fit. Native menus follow the Studio theme on supported Windows builds.
+- Studio restores the window within the current monitor work area. On small screens, the Open actions stay clear of the title bar, fit controls stay inside the plots and the inspector scrolls above its fixed footer. Native menus follow the Studio theme on supported Windows builds.
 - Session loading now uses the current scoped fit records. The updater requires versioned executable names and verifies the release digest.
 - Added deterministic parser mutations, file-lock and rollback tests, layout sweeps, a second compiler check and a 192 DPI gallery.
 

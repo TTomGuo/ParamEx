@@ -325,7 +325,9 @@ void test_studio() {
                 scene.invalidate();
             }
             const auto group = target(scene, rejected ? states : w, ui::Act::group);
-            checkDot(group, rejected ? 0xa23b52u : 0x8a6415u);
+            const auto fold = target(scene, rejected ? states : w, ui::Act::fold);
+            CHECK(separate(group, fold) && group.y == fold.y);
+            checkDot(fold, rejected ? 0xa23b52u : 0x8a6415u);
             CHECK(std::ranges::any_of(layout.items, [&](const auto& mark) {
                 return group.contains(mark.r.x, mark.r.y) && mark.text == (rejected ? "Rejected" : "Warn");
             }));

@@ -413,6 +413,7 @@ void Workspace::recompute() {
                         return r;
                     };
                     auto& input = inputs[offset++];
+                    const auto firstRow = results.size();
                     for (auto& sweep : input.sweeps) {
                         auto& r = addRow();
                         r.origin.sweep = size_t(&sweep - input.sweeps.data());
@@ -484,6 +485,16 @@ void Workspace::recompute() {
                                     r.condition = "Invalid VDS";
                             }
                             r.analysis = fitMeasurement(sweep, r, d);
+                        }
+                    }
+                    if (!input.sweeps.empty()) {
+                        for (const auto& review : d.overrides) {
+                            if (review.source != file.path ||
+                                std::ranges::find(input.sweeps, review.sweep, &Sweep::name) != input.sweeps.end())
+                                continue;
+                            results[firstRow].analysis.diagnostics.push_back(
+                                review.metric + " review not applied. No matching sweep: " +
+                                (review.sweep.empty() ? "(unnamed)" : review.sweep));
                         }
                     }
                     if (!input.error.empty()) {
