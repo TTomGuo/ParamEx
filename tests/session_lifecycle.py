@@ -98,7 +98,8 @@ def private_copy(root, binary):
     exe = root / 'ParamEx.exe'
     shutil.copyfile(binary, exe)
     (root / 'ParamEx.exe.update-lock').touch()
-    env = dict(os.environ, LOCALAPPDATA=str(root / 'local'), APPDATA=str(root / 'profile'), TEMP=str(root), TMP=str(root))
+    env = dict(os.environ, LOCALAPPDATA=str(root / 'local'), APPDATA=str(root / 'profile'),
+               TEMP=str(root), TMP=str(root), PARAMEX_TEST_MODE='1')
     return exe, env
 
 
@@ -190,6 +191,7 @@ def exercise(root, binary):
         click(h, 85, 656)
         click(h, 85, 575)
         dlg = wait(lambda: window(pid, '#32770'), 'Open picker')
+        assert title(dlg) == 'Open Measurement Files'
         pick_path(dlg, unsupported)
         assert width() == 321.5
         named(second, True)
@@ -231,6 +233,7 @@ def exercise(root, binary):
         assert post(h, 0x10, 0, 0)
         answer('enter')
         picker = wait(lambda: window(pid, '#32770'), 'Save As picker')
+        assert title(picker) == 'Save ParamEx Session'
         assert post(picker, 0x111, 2, 0)
         wait(lambda: not visible(picker), 'picker cancelled')
         assert title(h).startswith('• ') and not exited()

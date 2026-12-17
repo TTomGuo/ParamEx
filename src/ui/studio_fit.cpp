@@ -26,64 +26,80 @@ void Studio::Impl::stage(Workspace& w) {
         return;
     }
     auto& res = w.results[s.selected];
-    const bool tr = res.family == "Transfer", out = res.family == "Output";
-    Str br = branches.empty() ? Str{} : branches[tr ? branchIndex : gate];
-    const bool linear = findMetric(res, "gm_max", br) != nullptr;
-    const char* const transfer[]{"VT", linear ? "mu_lin" : "mu_sat", linear ? "r_lin" : "r_sat", "SS", "Ion/Ioff", "DeltaVT"};
-    constexpr const char *output[]{"gds", "ro", "VA", "g_ohmic", "Ron"},
-        *contacts[]{"RcW", "Rsh", "2Rc", "LT", "mu0"};
-    const std::span<const char* const> keys = s.tlm ? std::span(contacts) : out ? std::span(output) :
-                                                  std::span<const char* const>(transfer);
-    const Text pair = pairName(branchIndex);
     if (!res.analysis.curves.empty() && (!s.tlm || res.source.empty())) {
-        const float pitch = body.w / keys.size();
-        const float pad = pitch < 135 ? 8.f : 12.f;
-        R tile{body.x, body.y, pitch, 68};
-        for (Str key : keys) {
-            const auto* m = findMetric(res, key, key == "DeltaVT" ? Str(pair) : br);
-            const bool main = key == "mu_sat" || key == "mu_lin" || key == "gds" || key == "RcW";
-            if (tr || out) {
-                const auto region = fitRegion(key);
-                hoverBox(insetRect(tile, {4, 4, 4, 4}), Act::kpi, size_t((tile.x - body.x) / pitch + .5f),
-                         highlight == region, true);
-                hit(tile, Act::kpi, size_t(region));
-            }
-            if (tile.x > body.x) line(tile.x, tile.y, tile.x, tile.y + tile.h, edge);
-            R top{tile.x + pad, tile.y + 8, tile.w - 2 * pad, 21};
-            const auto title = metricName(key);
-            centerText(top, title, {11, muted, true});
-            if (m) {
-                const bool warn = m->status == "Warn" || m->status == "Err";
-                Text tag = warn ? "Warn" : std::isfinite(m->r2) ? quality(m->r2) : m->manual ? "Manual" : main ? "Auto" : "";
-                const float room = top.w - measure.advance(title, 11, true) - 5;
-                if (!tag.empty() && room > 8) {
-                    float len = measure.advance(tag, 11);
-                    if (len + 10 > room) len = 0;
-                    add(Mark::dot, {top.x + top.w - len - 6, top.y + 11}, colors[warn ? warnInk : okInk], 2.5f);
-                    if (len) centerText(top, tag, {11, muted, false, 2});
-                }
-            }
-            auto [unit, factor] = displayUnit(key);
-            const double number = currentValue(m, true) * factor;
-            if (!std::isfinite(number)) unit = {};
-            const Text value = fmt(number, 3, true);
-            const float size = pitch < 110 ? 15.f : 19.f;
-            const float valueW = measure.advance(value, size, true);
-            if (valueW + measure.advance(unit, 11) + 6 > top.w) unit = {};
-            const float unitW = unit.empty() ? 0 : measure.advance(unit, 11) + 5;
-            const float scale = std::min(1.f, (top.w - 1) / (valueW + unitW));
-            const float used = measure.advance(value, size * scale, true);
-            R bottom{top.x, tile.y + 30, used, 29};
-            const auto baseline = centerText(bottom, value, {size * scale, primary, true});
-            if (m) items.back().metric = key;
-            if (!unit.empty())
-                baselineText({top.x + used + 5 * scale, bottom.y, unitW * scale, bottom.h}, baseline, unit, {11 * scale, muted});
-            tile.x += pitch;
-        }
-        body = insetRect(body, {0, 68, 0, 0});
+        constexpr short stripH = 34;
+        instrumentStrip(res, {body.x, body.y, body.w, stripH});
+        body = insetRect(body, {0, stripH, 0, 0});
         line(body.x, body.y, body.x + body.w, body.y, edge);
     }
     inspect(res, body);
+}
+void Studio::Impl::instrumentStrip(const Result& res, R r) {
+    const bool tr = res.family == "Transfer";
+    const Str br = branches.empty() ? Str{} : branches[tr ? branchIndex : gate];
+    const bool linear = tr && findMetric(res, "gm_max", br);
+    struct FieldSpec { Str key; bool divider = false; };
+    const FieldSpec transfer[]{{"VT"}, {linear ? "mu_lin" : "mu_sat"}, {linear ? "r_lin" : "r_sat"},
+                               {"SS", true}, {"Ion/Ioff"}, {"DeltaVT", true}};
+    constexpr FieldSpec output[]{{"gds"}, {"ro"}, {"VA"}, {"g_ohmic", true}, {"Ron"}};
+    constexpr FieldSpec contacts[]{{"RcW"}, {"2Rc"}, {"Rsh", true}, {"LT"}, {"mu0", true}};
+    using Fields = std::span<const FieldSpec>;
+    const Fields fields = s.tlm ? Fields(contacts) : tr ? Fields(transfer) : Fields(output);
+    const Text pair = pairName(branchIndex);
+    constexpr float smallSize = 10.5f, valueSize = 12.5f;
+    struct Reading {
+        const Metric* metric;
+        Str label, unit;
+        Text value;
+        Ink ink;
+    } readings[std::size(transfer)];
+    // Budget space for the actual glyphs. Group boundaries get a double gap.
+    float content = 0, gaps = float(fields.size() - 1), available = r.w - 24;
+    for (size_t i = 0; i < fields.size(); ++i) {
+        const auto [key, divider] = fields[i];
+        const auto* m = findMetric(res, key, key == "DeltaVT" ? Str(pair) : br);
+        const auto [unit, factor] = displayUnit(key);
+        const double number = currentValue(m, true) * factor;
+        auto& a = readings[i];
+        a = {m, metricName(key), std::isfinite(number) ? unit : Str{}, fmt(number, 3, true),
+             m && m->status == "Err" ? errorInk : m && m->status == "Warn" ? warnInk : muted};
+        if (a.ink != muted) available -= 10;
+        content += measure.advance(a.label, smallSize, true) + 5 + measure.advance(a.value, valueSize, true);
+        if (!a.unit.empty()) content += 3 + measure.advance(a.unit, smallSize);
+        if (divider) ++gaps;
+    }
+    const float gap = std::clamp((available - content) / gaps, 8.f, 36.f);
+    const float scale = std::clamp(available / (content + gap * gaps), 0.f, 1.f);
+    if (!scale) return;
+    float x = r.x + 12;
+    const auto lineBox = measure.layout("0", valueSize * scale, true);
+    const float baseline = centeredLine(r, lineBox).y + lineBox.baseline;
+    auto run = [&](Str text, float size, Ink ink, bool bold) {
+        const float w = measure.advance(text, size * scale, bold);
+        baselineText({x, r.y, w, r.h}, baseline, text, {size * scale, ink, bold});
+        x += w;
+    };
+    for (size_t i = 0; i < fields.size(); ++i) {
+        const auto& a = readings[i];
+        if (i) x += gap * scale;
+        if (fields[i].divider) {
+            const float rule = std::floor(x) + .5f;
+            line(rule, r.y + 9, rule, r.y + r.h - 9, grid);
+            x += gap * scale;
+        }
+        if (a.ink != muted) {
+            add(Mark::dot, {x + 3, r.y + r.h / 2}, colors[a.ink], 3);
+            x += 10;
+        }
+        run(a.label, smallSize, a.ink, true);
+        x += 5 * scale;
+        run(a.value, valueSize, primary, true);
+        if (a.metric) items.back().metric = fields[i].key;
+        if (!a.unit.empty()) {
+            x += 3 * scale;
+            run(a.unit, smallSize, muted, false);
+        }
+    }
 }
 void Studio::Impl::dropdown() {
     if (menu == Act::none) return;

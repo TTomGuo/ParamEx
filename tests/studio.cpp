@@ -3,12 +3,14 @@
 #include "platform/surface.h"
 
 void checkApplicationIcon();
+void checkWindowing(const px::Text& directory);
 
 void test_studio() {
     using namespace px;
     using namespace px::test;
     checkApplicationIcon();
     Fixture data;
+    checkWindowing(pathText(data.dir));
     // Reuse dynamic buffers and switch static glyph tables between draws.
     auto draw = [](Painter& p, float, float, void* warm) {
         Point points[]{{2,2},{10,10},{18,2}};
@@ -119,7 +121,7 @@ void test_studio() {
         for (auto key : {"VT", "mu_sat", "r_sat", "SS", "Ion/Ioff", "DeltaVT"}) {
             CHECK(std::ranges::any_of(ui.items, [&](const Item& item) {
                 return item.text == metricName(key) && item.r.y >= view.layout.stage.y &&
-                       item.r.y + item.r.h <= view.layout.stage.y + 44 && item.r.x >= view.layout.stage.x;
+                       item.r.y + item.r.h <= view.layout.stage.y + 34 && item.r.x >= view.layout.stage.x;
             }));
         }
         CHECK(view.key(doc, 'C', true) == StudioAction::copy && press(view, doc, Act::copy) == StudioAction::copy);

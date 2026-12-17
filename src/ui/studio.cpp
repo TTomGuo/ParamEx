@@ -422,13 +422,12 @@ void Studio::Impl::themeButton(R r, Ink background) {
     add(Mark::theme, r, colors[background], 0, int(background));
     control({r, Act::theme, 0}, first, {}, Feedback::command);
 }
-void Studio::Impl::hoverBox(R r, Act act, size_t index, bool active, bool lift) {
-    const float amount = feedback(r, act, index, active);
+void Studio::Impl::hoverBox(R r, Act act, size_t index) {
+    const float amount = feedback(r, act, index);
     if (amount <= 0) return;
     const float radius = act == Act::device || act == Act::member || act == Act::group ||
                          act == Act::openRecent ? Tokens::pill : Tokens::control;
     const auto first = items.size();
-    if (lift) elevate(r, radius);
     add(Mark::fill, r, hoverFill(amount), radius);
     fadeItems(first, std::min(amount, 1.f));
 }
@@ -564,7 +563,6 @@ void Studio::Impl::setField(Field f, R r, Text value) {
 }
 void Studio::Impl::change() {
     zoom = -1;
-    highlight = FitRegion::none;
     branchIndex = gate = 0;
     menu = Act::none;
     field = Field::none;
@@ -795,10 +793,7 @@ void Studio::Impl::drawFitWindow(Painter& p, const Item& i) {
     const auto r = i.r;
     auto& b = bands[static_cast<size_t>(i.flags)];
     float left = b.screenX(b.left), right = b.screenX(b.right);
-    if (i.color && right > left) {
-        p.fill(left, r.y, right - left, r.h, i.color);
-        if (highlight == fitRegion(b.metric)) p.fill(left, r.y, right - left, r.h, colors[selectedFill]);
-    }
+    if (i.color && right > left) p.fill(left, r.y, right - left, r.h, i.color);
     auto handle = [&](float x, bool high) {
         const size_t index = size_t(i.flags) * 2 + high;
         const float heat = dragging >= 0 ? float(dragging == i.flags && (wholeRange || high == upper)) :

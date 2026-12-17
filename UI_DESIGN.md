@@ -4,7 +4,15 @@ This specification governs `src/ui/`, `src/platform/`, and `resources/`. The por
 
 ## Studio Layout
 
-The minimum client size is 1024 × 680 device-independent pixels (DIP). A populated window has four zones. A command header spans the navigator, analytical stage and inspector. The stage includes Lot Summary below the plots. Plot focus and split ratio belong to the current window. Below 1160 DIP the inspector collapses first. At 1024 × 680 the 244 DIP navigator leaves 780 DIP for the plots and Lot Summary. **]** or the pane button slides the inspector over the stage without moving the plots. **Esc** closes it. Returning to a wider window restores the previous dock setting.
+The nominal minimum client size is 1024 × 680 device-independent pixels (DIP). Windows caps the framed minimum at the current monitor’s work area. A populated window has four zones. A command header spans the navigator, analytical stage and inspector. The stage includes Lot Summary below the plots. Plot focus and split ratio belong to the current window. Below 1160 DIP the inspector collapses first. At 1024 × 680 the 244 DIP navigator leaves 780 DIP for the plots and Lot Summary. **]** or the pane button slides the inspector over the stage without moving the plots. **Esc** closes it. Returning to a wider window restores the previous dock setting.
+
+### Windows and Explorer
+
+On first launch, Studio centers the window on the pointer’s monitor at 80% of its usable width and height, up to 1600 × 980 DIP. Below 1120 DIP wide or 720 DIP high it opens maximized. The normal bounds always fit the work area.
+
+Closing saves the normal screen bounds, DPI and maximized state in `%LOCALAPPDATA%\ParamEx\window.json`. A minimized close leaves the file alone. Restore scales the size to the nearest connected monitor and keeps the whole frame inside its work area. Portable mode and `PARAMEX_TEST_MODE=1` skip placement persistence.
+
+The embedded manifest selects PerMonitorV2 and Common Controls v6 for Windows 10 and 11. Studio owns the Explorer dialogs. Open Measurement Files, Open Measurement Folder, Save ParamEx Session and Export Excel Workbook each have a fixed client GUID so Explorer remembers their sizes and folders separately.
 
 ### Adapted Studio Stellar
 
@@ -30,7 +38,7 @@ DirectWrite uses Segoe UI with tabular figures. Titles are 13 DIP, body text 12 
 
 ### Elevation and motion
 
-Structural rules are 1 DIP. Rows and fields use a 4 DIP radius, buttons and segment thumbs 6 DIP, floating cards 10–12 DIP. One Direct2D rounded-rectangle falloff provides three shadow levels without bitmap allocation. Thumbs, primary actions, active handles and interactive pills use level 1. Popovers, readouts and panel edges use level 2. Save and Export use level 3 above a theme-aware scrim. Rail and table rows stay flat.
+Structural rules are 1 DIP. Rows and fields use a 4 DIP radius, buttons and segment thumbs 6 DIP, floating cards 10–12 DIP. One Direct2D rounded-rectangle falloff provides three shadow levels without bitmap allocation. Thumbs, primary actions, active handles and interactive pills use level 1. Popovers, floating sample readouts and panel edges use level 2. Save and Export use level 3 above a theme-aware scrim. Rail and table rows stay flat.
 
 Cubic ease-out runs on demand for 120–180 ms. Pointer feedback, selected tabs, focus rings, panels and dialogs settle before the frame timer stops. Dragging and sample readouts respond immediately. Studio honors Windows and Remote Desktop animation preferences. WIC previews and tests snap unless a test opts into motion.
 
@@ -44,7 +52,7 @@ Below the 44 DIP title bar, Recent sessions occupies the same 244 DIP as the ope
 
 The canvas centers a 460 × 400 DIP block with the 46 DIP mark, title, description, two equal pickers, drop hint and shortcut table. The pickers and recent rows activate on release inside the pressed target. Tab starts with the folder and files pickers, then visits recent sessions and the header controls. On Welcome, **Ctrl+O** opens a measurement folder, **Ctrl+Shift+O** opens files or a session, **T** toggles the theme and **?** opens the Shortcuts page. In a populated workspace **Ctrl+O** opens files and **Ctrl+Shift+O** opens a folder.
 
-Dragging files, folders or a session over Welcome draws a dashed accent outline inside the canvas. The layout stays fixed. Notices appear below the shortcuts. Below 720 DIP the rail can narrow to 168 DIP. Below 480 DIP it moves under the actions and reserves space for five compact rows. The desktop minimum size is unchanged.
+Dragging files, folders or a session over Welcome draws a dashed accent outline inside the canvas. The layout stays fixed. Notices appear below the shortcuts. Below 720 DIP the rail can narrow to 168 DIP. Below 480 DIP it moves under the actions and reserves space for five compact rows.
 
 Dropping measurements appends them. Dropping a session requests replacement. A full-client wash and inset outline indicate an active drop over a populated workspace. The save prompt blocks drops.
 
@@ -82,7 +90,13 @@ Right-align inspector links 14 DIP from the edge. Pin **Exclude Device** or **In
 
 ## Measurement stage
 
-The 68 DIP readout strip appears for Transfer, Output and fitted TLM groups with curves. Vertical rules separate the values. Each metric shows its available quality or review information above a value and unit on a shared baseline. A dash indicates a missing value.
+Transfer, Output and fitted TLM groups with curves have a static 34 DIP readout strip on the stage surface. A 1 DIP bottom rule separates it from the plots. Soft vertical rules separate only the groups below.
+
+- Transfer groups threshold, mobility and reliability together, then swing and on/off ratio, then threshold shift.
+- Output groups high-bias conductance, output resistance and Early voltage separately from ohmic conductance and on-resistance.
+- TLM groups width-normalized and paired contact resistance, then sheet resistance and transfer length, then intrinsic mobility.
+
+Muted 10.5 DIP semibold labels, primary 12.5 DIP semibold tabular values and muted 10.5 DIP regular units share one baseline. Gaps tighten before type scales down. Missing values show a dash. Only Warn and Err tint the label and add a 6 DIP dot in amber or red. The arrow stays visible with no hover or click action. R² stays in the plot fit chip and review mode stays outside the strip.
 
 | Analysis | Selection | Plots |
 | --- | --- | --- |

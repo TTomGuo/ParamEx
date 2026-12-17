@@ -242,6 +242,7 @@ def exercise(root, binary):
         print('PASS: theme persisted across launches and switched back to light')
 
     run_private(build_exe, session, env, restored, protected, portable=False)
+    assert not recent.with_name('window.json').exists()
 
 
 if __name__ == '__main__':

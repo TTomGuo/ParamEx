@@ -49,6 +49,103 @@ void checkTraceColors() {
     }
 }
 
+void checkInstrumentStrip() {
+    using namespace ui;
+    Fixture data;
+    auto& w = data.work;
+    Studio view;
+    view.resize(1280, 800);
+    auto& scene = StudioTestAccess::layout(view, w);
+    auto check = [&](std::initializer_list<Str> expected, bool flagged = false) {
+        for (auto& m : w.results[view.selected].analysis.metrics) {
+            m.status = flagged && m.key == "VT" ? "Warn" : flagged && m.key == "SS" ? "Err" : "OK";
+            m.manual = true;
+            m.r2 = 1;
+        }
+        view.invalidate();
+        scene.build(w);
+        const auto stage = view.layout.stage;
+        const R strip{stage.x, stage.y, stage.w, 34};
+        for (const auto& t : scene.targets) CHECK(separate(strip, t.r));
+        Vector<Str> groups;
+        Vector<Color> dots;
+        float baseline = 0, end = strip.x;
+        int rules = 0, values = 0;
+        for (const auto& item : scene.items) {
+            const auto r = item.r;
+            if (item.mark == Mark::line && r.x == strip.x && r.w == strip.x + strip.w &&
+                r.y == strip.y + 34.5f && r.h == r.y && item.size == 1 && item.color == scene.colors[edge])
+                ++rules;
+            // The navigator's full-height border occupies the first DIP of the stage.
+            if (!strip.contains(r.x, r.y) || r.x < strip.x + 1) continue;
+            if (item.mark == Mark::line) {
+                CHECK(r.x == r.w && r.h < strip.y + 34 && item.color == scene.colors[grid]);
+                groups.emplace_back("|");
+            } else if (item.mark == Mark::dot) {
+                CHECK(item.size == 3);
+                dots.push_back(item.color);
+            } else if (item.mark == Mark::text) {
+                CHECK(item.text.find("R²") == Text::npos && item.text != "Auto" && item.text != "Manual");
+                CHECK(r.x >= end && r.x + r.w <= strip.x + strip.w && r.y + r.h <= strip.y + strip.h);
+                end = r.x + r.w;
+                const bool bold = (item.flags & 1) != 0;
+                const auto y = r.y + scene.measure.layout(item.text, item.size, bold).baseline;
+                if (!baseline) baseline = y;
+                CHECK(std::abs(y - baseline) < .01f);
+                CHECK(scene.measure.advance(item.text, item.size, bold) <= r.w + .01f);
+                if (item.size == 12.5f) {
+                    CHECK(bold && item.color == scene.colors[primary]);
+                    ++values;
+                } else {
+                    CHECK(item.size == 10.5f);
+                    if (bold) groups.push_back(item.text);
+                    const Ink ink = flagged && item.text == metricName("VT") ? warnInk :
+                                    flagged && item.text == "SS" ? errorInk : muted;
+                    CHECK(item.color == scene.colors[ink]);
+                }
+            }
+        }
+        CHECK(rules == 1 && std::ranges::equal(groups, expected));
+        CHECK(values == int(expected.size() - std::ranges::count(groups, "|")));
+        if (flagged) CHECK(dots.size() == 2 && dots[0] == scene.colors[warnInk] && dots[1] == scene.colors[errorInk]);
+        else CHECK(dots.empty());
+        CHECK(view.cursorAt(strip.x + 50, strip.y + 17) == Cursor::arrow);
+    };
+    const std::initializer_list<Str> transfer{"V_{TH}", "µ_{sat}", "r_{sat}", "|", "SS", "I_{on}/I_{off}", "|", "ΔV_{TH}"};
+    check(transfer);
+    check(transfer, true);
+    view.dark = true;
+    view.resize(1024, 680);
+    check(transfer);
+    auto& metrics = w.results[view.selected].analysis.metrics;
+    for (auto& m : metrics) {
+        if (m.key == "mu_sat") m.key = "mu_lin";
+        if (m.key == "r_sat") m.key = "r_lin";
+    }
+    auto& gm = metrics.emplace_back();
+    gm.key = "gm_max";
+    gm.branch = "Forward";
+    check({"V_{TH}", "µ_{lin}", "r_{lin}", "|", "SS", "I_{on}/I_{off}", "|", "ΔV_{TH}"});
+    // Stress the compact layout without changing the physics fixtures.
+    for (auto& m : metrics) m.value = -1.234e-110;
+    scene.items.clear();
+    scene.instrumentStrip(w.results[view.selected], {0, 0, 500, 34});
+    float end = 0;
+    int numbers = 0;
+    for (const auto& i : scene.items) if (i.mark == Mark::text) {
+        CHECK(i.r.x >= end && i.r.x + i.r.w <= 500 && i.r.y >= 0 && i.r.y + i.r.h <= 34);
+        CHECK(scene.measure.advance(i.text, i.size, i.flags & 1) <= i.r.w + .01f);
+        end = i.r.x + i.r.w;
+        if (!i.metric.empty()) ++numbers;
+    }
+    CHECK(numbers == 6);
+    view.invalidate();
+    press(view, w, Act::ivView, 1);
+    check({"g_{ds}", "r_{o}", "V_{A}", "|", "g_{ohmic}", "R_{on}"});
+    view.key(w, '2', false);
+    check({"R_{c}·W", "2R_{c}", "|", "R_{sh}", "L_{T}", "|", "µ_{0}"});
+}
+
 void checkPlotFocus() {
     using namespace ui;
     Fixture data;
@@ -69,16 +166,13 @@ void checkPlotFocus() {
     scene.build(w);
     CHECK(scene.plots.size() == 1 && scene.plots.front().frame.w > 2 * first.w && view.handle("VT", false).w);
     const auto stage = view.layout.stage;
-    auto clickKpi = [&](int column) {
-        click(view, w, stage.x + (column + .5f) * stage.w / 6, stage.y + 24);
+    for (int i = 0; i < 6; ++i) {
+        const float x = stage.x + (i + .5f) * stage.w / 6;
+        CHECK(view.cursorAt(x, stage.y + 17) == Cursor::arrow);
+        CHECK(click(view, w, x, stage.y + 17) == StudioAction::none);
         scene.build(w);
-    };
-    clickKpi(3); // SS
-    CHECK(scene.highlight == FitRegion::subthreshold && scene.plots.front().kind == Plot::log);
-    clickKpi(4); // On/off ratio shares the same region.
-    CHECK(scene.highlight == FitRegion::none && scene.plots.front().kind == Plot::log);
-    clickKpi(1); // Mobility
-    CHECK(scene.highlight == FitRegion::main && view.handle("VT", false).w);
+        CHECK(scene.plots.size() == 1 && view.handle("VT", false).w);
+    }
     view.key(w, 27, false);
     scene.build(w);
     CHECK(scene.plots.size() == 2 && scene.plots.front().frame.w == first.w);
@@ -437,6 +531,7 @@ void checkPlotCases() {
     checkStudioActions();
     using namespace ui;
     checkTraceColors();
+    checkInstrumentStrip();
     checkPlotFocus();
     checkPlotGeometry();
     for (bool snap : {false, true}) {

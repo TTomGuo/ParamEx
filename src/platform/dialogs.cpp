@@ -46,12 +46,23 @@ Text pathOf(IShellItem* item, Text& error) {
     return narrowPath(p.value, error);
 }
 } // namespace
+const PickerSettings& pickerSettings(Picker kind) {
+    // Explorer keys its persisted folder and dialog geometry by this stable identity.
+    static constexpr PickerSettings settings[]{
+        {{0x18b9297a, 0xfb12, 0x4369, {0x98, 0xb6, 0x5c, 0xf3, 0x66, 0x47, 0xd2, 0x08}}, L"Open Measurement Files"},
+        {{0xada35970, 0xfeaf, 0x4370, {0x94, 0x00, 0x37, 0xed, 0x0f, 0x85, 0x95, 0xa6}}, L"Open Measurement Folder"},
+        {{0x20b97a2b, 0x3e53, 0x4878, {0xad, 0x73, 0x24, 0xa1, 0xda, 0x78, 0xfd, 0x81}}, L"Save ParamEx Session"},
+        {{0x218b0149, 0x3b07, 0x4295, {0x8d, 0x67, 0x60, 0x90, 0xd9, 0x7e, 0x07, 0x98}}, L"Export Excel Workbook"}};
+    return settings[static_cast<size_t>(kind)];
+}
 Vector<Text> pickPaths(HWND owner, Picker kind, Text& error) {
     if (!error.empty()) return {};
     ComPtr<IFileDialog> dialog;
     const bool reading = kind == Picker::files || kind == Picker::folder;
     const auto& type = reading ? CLSID_FileOpenDialog : CLSID_FileSaveDialog;
     if (!check(CoCreateInstance(type, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog)), error)) return {};
+    const auto& settings = pickerSettings(kind);
+    if (!check(dialog->SetClientGuid(settings.client), error) || !check(dialog->SetTitle(settings.title), error)) return {};
     DWORD options = 0;
     if (!check(dialog->GetOptions(&options), error)) return {};
     options |= FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR;

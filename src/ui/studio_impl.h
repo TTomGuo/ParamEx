@@ -49,14 +49,10 @@ enum Ink : uint8_t {
 };
 inline constexpr Ink seriesInk[]{seriesOne, cyan, green, rose, violet, warnInk};
 enum class Plot { threshold, log, length, contact, output, input, linear };
-enum class FitRegion { main, subthreshold, none };
-constexpr FitRegion fitRegion(Str metric) {
-    return metric == "SS" || metric == "Ion/Ioff" ? FitRegion::subthreshold : FitRegion::main;
-}
 enum class Act {
     none,
     toggleRail, toggleInspector, toggleTable, search, clearSearch, filter, compare, check, legend,
-    kpi, resetAll,
+    resetAll,
     theme,
     zoom,
     open,
@@ -230,7 +226,6 @@ struct Studio::Impl {
     size_t gate = 0, branchIndex = 0;
     bool railClosed = false, inspectorClosed = false, tableClosed = false, searching = false, comparing = false;
     size_t filter = 0;
-    ui::FitRegion highlight = ui::FitRegion::none;
     Text query;
     Vector<size_t> compared;
     Vector<const Result*> overlay;
@@ -273,7 +268,7 @@ struct Studio::Impl {
     float feedback(R, ui::Act, size_t index = 0, bool active = false);
     ui::Color hoverFill(float amount) const;
     void themeButton(R, ui::Ink background);
-    void hoverBox(R, ui::Act, size_t index = 0, bool active = false, bool lift = false);
+    void hoverBox(R, ui::Act, size_t index = 0);
     Vector<Tween> handleHeat;
     std::optional<size_t> keyboardFocus;
     ui::Target focusTarget{};
@@ -380,6 +375,7 @@ struct Studio::Impl {
     const ui::PlotArea* samplePlotAt(float x, float y) const;
     void readout(const Result&);
     void stage(Workspace&);
+    void instrumentStrip(const Result&, ui::R);
     void inspect(const Result&, R);
     void chart(const Result&, R, ui::Plot kind, Str branch, float widestChip = 0);
     void dropdown();

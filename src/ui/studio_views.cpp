@@ -370,13 +370,6 @@ StudioAction Studio::Impl::activate(Workspace& w, const Target& t) {
             }
         }
         break;
-    case Act::kpi: {
-        const auto region = static_cast<FitRegion>(t.index);
-        highlight = highlight == region ? FitRegion::none : region;
-        if (zoom >= 0 && highlight != FitRegion::none)
-            zoom = highlight == FitRegion::subthreshold ? 1 : 0;
-        break;
-    }
     case Act::resetAll:
         if (!s.readOnly) for (const auto& b : bands) w.reset(s.selected, b.metric, b.branch);
         break;

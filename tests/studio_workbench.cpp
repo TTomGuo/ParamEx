@@ -264,7 +264,7 @@ void checkActionButtons(Workspace w) {
     view.invalidate();
     StudioTestAccess::layout(view, w);
     const auto stage = view.layout.stage;
-    const R plotHeader{stage.x, stage.y + 76, stage.w / 2, 74};
+    const R plotHeader{stage.x, stage.y + 34 + 8, stage.w / 2, 74};
     const auto reset = button(Act::reset, "Reset", plotHeader, 24);
     const auto upperBound = target(view, w, Act::bound, 1);
     CHECK(upperBound.y == reset.y + 2 && upperBound.x + upperBound.w < reset.x);

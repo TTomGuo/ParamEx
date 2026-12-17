@@ -7,6 +7,7 @@
 #include "ui/workspace.h"
 #include "platform/updater.h"
 #include "platform/win32.h"
+#include "platform/window_placement.h"
 #include <windows.h>
 #include <dwmapi.h>
 #include <ole2.h>
@@ -28,6 +29,15 @@ constexpr UINT updateFinished = WM_APP + 2;
 constexpr UINT_PTR updateTimer = 1, copyTimer = 2, caretTimer = 3, animTimer = 4;
 using Action = StudioAction;
 enum class EditEnd { cancel, commit, blur };
+UINT monitorDpi(const RECT& work) {
+    // A hidden top-level window inherits the target monitor's PerMonitorV2 DPI.
+    const HWND probe = CreateWindowExW(0, L"STATIC", nullptr, WS_POPUP, work.left, work.top, 1, 1,
+                                       nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+    if (!probe) return 0;
+    const UINT dpi = GetDpiForWindow(probe);
+    DestroyWindow(probe);
+    return dpi;
+}
 bool animationPreference() {
     if (!GetSystemMetrics(SM_REMOTESESSION)) {
         BOOL enabled = FALSE;
@@ -99,7 +109,7 @@ struct Desktop {
     HWND hwnd = nullptr, editor = nullptr;
     HFONT font = nullptr;
     int editorHeight = 0;
-    unsigned dpi = GetDpiForSystem();
+    unsigned dpi = 96;
     CaptionButton captionPress = CaptionButton::none;
     UINT wheelLines = 3;
     bool frameDark = false, animRunning = false;
@@ -113,7 +123,7 @@ struct Desktop {
     Action pendingAction = Action::none;
     Workspace pendingNext;
     std::unique_ptr<Job> job;
-    Text exePath, recentFile, themeFile;
+    Text exePath, recentFile, themeFile, placementFile;
     UniqueHandle updateThread, cancelUpdate;
     Text installedVersion;
     UpdateResult updateResult = UpdateResult::Failed;
@@ -135,6 +145,17 @@ struct Desktop {
     POINT windowSize(float width, float height) const {
         const int inset = frameInset();
         return {px(width) + 2 * inset, px(height) + inset};
+    }
+    void rememberWindow() const {
+        if (placementFile.empty() || IsIconic(hwnd)) return;
+        WINDOWPLACEMENT state{sizeof(state)};
+        MONITORINFO monitor{sizeof(monitor)};
+        if (!GetWindowPlacement(hwnd, &state) ||
+            !GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &monitor)) return;
+        // WINDOWPLACEMENT uses workspace coordinates for a non-tool window.
+        OffsetRect(&state.rcNormalPosition, monitor.rcWork.left - monitor.rcMonitor.left,
+                   monitor.rcWork.top - monitor.rcMonitor.top);
+        savePlacement(placementFile, {state.rcNormalPosition, dpi, state.showCmd == SW_SHOWMAXIMIZED});
     }
     int hitTest(LPARAM lp) const {
         POINT pt{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
@@ -947,7 +968,9 @@ struct Desktop {
             return 1;
         case WM_GETMINMAXINFO: {
             auto* bounds = reinterpret_cast<MINMAXINFO*>(lp);
-            bounds->ptMinTrackSize = windowSize(1024, 680);
+            MONITORINFO monitor{sizeof(monitor)};
+            if (GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &monitor))
+                bounds->ptMinTrackSize = minimumTrack(monitor.rcWork, windowSize(1024, 680));
             return 0;
         }
         case WM_DPICHANGED:
@@ -1063,6 +1086,7 @@ struct Desktop {
             request(Action::close);
             return 0;
         case WM_DESTROY:
+            rememberWindow();
             animationTimer(false);
             RevokeDragDrop(hwnd);
             PostQuitMessage(0);
@@ -1111,7 +1135,6 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) noexcept {
 }
 } // namespace
 int runStudio(Vector<Text> initial, bool portable, Text& error) {
-    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     if (FAILED(OleInitialize(nullptr))) {
         error = "Could not initialize the Windows desktop";
         return 1;
@@ -1132,6 +1155,7 @@ int runStudio(Vector<Text> initial, bool portable, Text& error) {
             d.studio.dark = loadDarkTheme(d.themeFile);
             d.recentFile = local + "/ParamEx/recent.json";
             d.studio.recentSessions = loadRecentSessions(d.recentFile);
+            if (environmentPath(L"PARAMEX_TEST_MODE") != "1") d.placementFile = local + "/ParamEx/window.json";
         }
     }
     auto module = GetModuleHandleW(nullptr);
@@ -1146,19 +1170,27 @@ int runStudio(Vector<Text> initial, bool portable, Text& error) {
         error = "Could not register window";
         return 1;
     }
-    const auto size = d.windowSize(1280, 820);
-    RECT area{};
-    SystemParametersInfoW(SPI_GETWORKAREA, 0, &area, 0);
+    const auto saved = loadPlacement(d.placementFile);
+    POINT cursor{};
+    if (!saved) GetCursorPos(&cursor);
+    const auto target = saved ? MonitorFromRect(&saved->normal, MONITOR_DEFAULTTONEAREST)
+                              : MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO monitor{sizeof(monitor)};
+    if (!GetMonitorInfoW(target, &monitor) || !(d.dpi = monitorDpi(monitor.rcWork))) {
+        error = "Could not determine the monitor work area and DPI";
+        return 1;
+    }
+    const auto placement = placeWindow(monitor.rcWork, d.dpi, d.windowSize(1024, 680), saved);
+    const auto& r = placement.normal;
     // Native EDIT children need a redirected GDI surface above the composition visual.
     HWND w = CreateWindowExW(0, wc.lpszClassName, L"ParamEx",
-                             WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT,
-                             std::min(size.x, area.right - area.left),
-                             std::min(size.y, area.bottom - area.top), nullptr, nullptr, module, &d);
+                             WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, r.left, r.top,
+                             r.right - r.left, r.bottom - r.top, nullptr, nullptr, module, &d);
     if (!w) {
         error = "Could not open ParamEx";
         return 1;
     }
-    ShowWindow(w, SW_SHOWNORMAL);
+    ShowWindow(w, placement.maximized ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL);
     UpdateWindow(w);
     SetTimer(w, updateTimer, 2500, nullptr);
     if (!initial.empty()) d.load(std::move(initial));

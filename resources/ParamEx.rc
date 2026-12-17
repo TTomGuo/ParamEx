@@ -2,6 +2,7 @@
 #include "../src/core/version.h"
 #define PX_FILE_VERSION(major,minor,patch) major,minor,patch,0
 
+1 RT_MANIFEST "ParamEx.manifest"
 101 ICON "ParamEx.ico"
 
 1 VERSIONINFO
