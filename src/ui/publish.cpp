@@ -140,11 +140,7 @@ bool Workspace::matchesSavedSession(const Text& path) const {
     Text error;
     auto current = sessionAt(parentPath(path), error);
     auto saved = readBytes(path, error);
-    if (!error.empty()) return false;
-    if (current == saved) return true;
-    // Earlier sessions can spell the same numeric values differently.
-    auto json = parseJson(saved, error);
-    return error.empty() && current == writeJson(json, error);
+    return error.empty() && current == saved;
 }
 bool Workspace::exportTable(const Text& path, Text& error) const {
     error.clear();

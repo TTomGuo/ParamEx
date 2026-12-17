@@ -19,7 +19,7 @@ namespace fs = std::filesystem;
 const std::string webLatest = "https://github.com/TTomGuo/ParamEx/releases/latest";
 const std::string apiLatest = "https://api.github.com/repos/TTomGuo/ParamEx/releases/latest";
 const std::string base = "https://github.com/TTomGuo/ParamEx/releases/download/v2.1.0/";
-const std::string primary = "ParamEx-v2.1.0-windows-x64.exe", fallback = "ParamEx-windows-x64.exe";
+const std::string primary = "ParamEx-v2.1.0-windows-x64.exe";
 const std::string manifest = "SHA256SUMS.txt";
 
 struct MockRelease {
@@ -253,7 +253,7 @@ void test_updater() {
 
     const std::string webRelease = R"({"tag_name":"v2.1.0"})";
     const auto primarySum = hex + "  " + primary + "\n";
-    const auto genericSum = hex + " *" + fallback + "\r\n";
+    const auto otherSum = hex + " *other.exe\r\n";
 
     // Current decisions on the web feed must not touch the installation.
     const auto lockPath = dir / "ParamEx.exe.update-lock";
@@ -282,22 +282,20 @@ void test_updater() {
 
     // No API response (as with a rate limit): use only web metadata, sums and executable.
     const auto atLimit = primarySum + std::string(65536 - primarySum.size(), '\n');
-    for (const auto& sums : {primarySum, genericSum + primarySum, primarySum + genericSum, genericSum, atLimit}) {
-        const auto& name = sums == genericSum ? fallback : primary;
-        mock.responses = {{webLatest, webRelease}, {base + manifest, sums}, {base + name, image}};
+    for (const auto& sums : {primarySum, otherSum + primarySum, primarySum + otherSum, atLimit}) {
+        mock.responses = {{webLatest, webRelease}, {base + manifest, sums}, {base + primary, image}};
         check(UpdateResult::Installed);
-        CHECK((mock.requests == std::vector<std::string>{webLatest, base + manifest, base + name}));
+        CHECK((mock.requests == std::vector<std::string>{webLatest, base + manifest, base + primary}));
     }
 
     // Broken HTTP 200 manifests must not downgrade to the API, even when the API works.
     for (const auto& sums :
-         {std::string{}, hex + "  other.exe", primarySum + primarySum, genericSum + primarySum + primarySum,
-          genericSum + genericSum, genericSum + hex.substr(1) + "  " + primary,
-          genericSum + std::string(64, 'g') + "  " + primary, genericSum + hex + "\t" + primary,
+         {std::string{}, hex + "  other.exe", primarySum + primarySum, otherSum + primarySum + primarySum,
+          otherSum + otherSum, otherSum + hex.substr(1) + "  " + primary,
+          otherSum + std::string(64, 'g') + "  " + primary, otherSum + hex + "\t" + primary,
           primarySum + std::string(65536, '\n')}) {
         mock.responses = {{webLatest, webRelease},
                           {base + manifest, sums},
-                          {base + fallback, image},
                           {base + primary, image},
                           {apiLatest, metadata(exeAsset)}};
         check(UpdateResult::Failed);
@@ -321,19 +319,10 @@ void test_updater() {
         CHECK(!fs::exists(staged));
     }
 
-    // Older releases may lack a manifest. The API must describe precisely the same stable tag.
+    // A release without a checksum manifest must fail closed on the web path.
     mock.responses = {{webLatest, webRelease}, {apiLatest, metadata(exeAsset)}, {base + primary, image}};
-    check(UpdateResult::Installed);
-    CHECK((mock.requests == std::vector<std::string>{webLatest, base + manifest, apiLatest, base + primary}));
-    for (const auto& release : {metadata(exeAsset, "v2.1.1"), metadata(exeAsset, "V2.1.0"),
-                                metadata(exeAsset, "v2.1.0", true), metadata(exeAsset, "v2.1.0", false, true),
-                                webRelease, metadata(asset(primary, base + fallback, native(hex))),
-                                metadata(asset(primary, base + primary, native(hex.substr(1))))}) {
-        mock.responses[apiLatest] = release;
-        check(UpdateResult::Failed);
-        CHECK((mock.requests == std::vector<std::string>{webLatest, base + manifest, apiLatest}));
-        CHECK(!fs::exists(staged));
-    }
+    check(UpdateResult::Failed);
+    CHECK((mock.requests == std::vector<std::string>{webLatest, base + manifest}) && !fs::exists(staged));
 
     const HANDLE webCancel = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     CHECK(webCancel);
@@ -369,20 +358,19 @@ void test_updater() {
     CHECK((mock.requests == std::vector<std::string>{webLatest, apiLatest}));
     CHECK(read(staged) == "interrupted download");
 
-    // A stale stage is reusable. Prefer the tagged executable even when the generic one appears first.
-    mock.responses = {{apiLatest, metadata(asset(fallback, base + fallback, native(hex)) + "," + exeAsset)},
-                      {base + primary, image}};
+    // A stale stage is reusable after validating the selected asset.
+    mock.responses = {{apiLatest, metadata(exeAsset)}, {base + primary, image}};
     check(UpdateResult::Installed);
     CHECK((mock.requests == std::vector<std::string>{webLatest, apiLatest, base + primary}));
 
-    mock.responses = {{apiLatest, metadata(asset(fallback, base + fallback) + "," + sumsAsset)},
-                      {base + manifest, std::string(64, '0') + "  other.exe\r\n" + hex + " *" + fallback + "\r\n"},
-                      {base + fallback, image}};
+    mock.responses = {{apiLatest, metadata(asset(primary, base + primary) + "," + sumsAsset)},
+                      {base + manifest, std::string(64, '0') + "  other.exe\r\n" + hex + " *" + primary + "\r\n"},
+                      {base + primary, image}};
     check(UpdateResult::Installed);
-    CHECK((mock.requests == std::vector<std::string>{webLatest, apiLatest, base + manifest, base + fallback}));
+    CHECK((mock.requests == std::vector<std::string>{webLatest, apiLatest, base + manifest, base + primary}));
 
-    for (const auto& sums : {hex + "  other.exe", hex.substr(1) + "  " + fallback,
-                             hex + "  " + fallback + "\n" + hex + "  " + fallback}) {
+    for (const auto& sums : {hex + "  other.exe", hex.substr(1) + "  " + primary,
+                             hex + "  " + primary + "\n" + hex + "  " + primary}) {
         mock.responses[base + manifest] = sums;
         check(UpdateResult::Failed);
         CHECK((mock.requests == std::vector<std::string>{webLatest, apiLatest, base + manifest}) &&
@@ -406,7 +394,7 @@ void test_updater() {
                             "https://github.com/TTomGuo/Other/releases/download/v2.1.0/" + primary,
                             "http://github.com/TTomGuo/ParamEx/releases/download/v2.1.0/" + primary,
                             "https://github.com/TTomGuo/ParamEx/releases/download/v2.0.9/" + primary,
-                            base + fallback, base + primary + "?other"}) {
+                            base + "other.exe", base + primary + "?other"}) {
         mock.responses = {{apiLatest, metadata(asset(primary, url, native(hex)))}, {url, image}};
         check(UpdateResult::Failed);
         CHECK((mock.requests == std::vector<std::string>{webLatest, apiLatest}) && !fs::exists(staged));

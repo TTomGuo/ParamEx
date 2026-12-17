@@ -65,6 +65,6 @@ The build runs native tests, checks the Explorer icon and audits PE imports. The
 
 A normal launch installs for the current user and registers `.paramex`. Studio verifies the SHA-256 digest before applying a stable update in a writable directory. The batch CLI skips installation and update checks.
 
-Moving from 2.1.5 requires a one-time manual download from [TTomGuo/ParamEx releases](https://github.com/TTomGuo/ParamEx/releases). The older updater checks a different repository. Save and close Studio first. Keep the old executable and back up the session with its inputs and relative paths intact. Verify the new binary’s digest before opening a working copy. ParamEx reads version 2 and 3 sessions and saves version 2.
+ParamEx reads and writes version 2 sessions. Keep each session with its source files and preserve their relative paths.
 
 [MIT License](LICENSE) · [Computer Modern font notices and SIL OFL 1.1](THIRD_PARTY_NOTICES.md)

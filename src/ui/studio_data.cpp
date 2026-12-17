@@ -887,7 +887,6 @@ bool Studio::Impl::commitData(Workspace& w, Str value, Text& error) {
             }
         } else {
             g.*parameter(field).member = v;
-            if (field == Field::width || field == Field::length) w.clearGlobalWL(d);
             if (field == Field::ci) g.ciSource = "Manual";
         }
     };

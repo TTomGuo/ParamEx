@@ -1294,7 +1294,7 @@ bool Studio::move(Workspace& w, float x, float y) {
             b.left = std::min(std::nextafter(b.right, b.lo), v);
     }
     if (previousLeft == b.left && previousRight == b.right) return false;
-    u.draft = {b.metric, b.branch, b.left, b.right, {}};
+    u.draft = {b.metric, b.branch, b.left, b.right};
     u.preview = u.previewDerived = {};
     for (auto& m : w.previewFit(selected, u.draft).metrics) {
         if (m.branch != b.branch) continue;
@@ -1355,7 +1355,7 @@ StudioAction Studio::up(Workspace& w, float x, float y) {
     const bool changed =
         u.wholeRange ? b.left != u.dragStartLeft || b.right != u.dragStartRight
                      : x != u.dragStartX && (u.upper ? b.right != u.dragStartRight : b.left != u.dragStartLeft);
-    if (!readOnly && changed) w.review(selected, {b.metric, b.branch, b.left, b.right, {}}, message);
+    if (!readOnly && changed) w.review(selected, {b.metric, b.branch, b.left, b.right}, message);
     u.dirty = true;
     return StudioAction::none;
 }

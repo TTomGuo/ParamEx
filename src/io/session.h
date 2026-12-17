@@ -8,7 +8,6 @@ struct Settings : Geometry {
 };
 struct Review : Override {
     Text source, sweep;
-    Text extra;
 };
 struct Source {
     Text path, sha256, family;
@@ -21,7 +20,6 @@ struct Device {
     Vector<Source> files;
     Vector<Review> overrides;
     Text extra;
-    bool reviewed = false;
     bool excluded = false;
 };
 struct Substrate {

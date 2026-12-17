@@ -21,10 +21,11 @@ void test_io() {
     px::Text error;
     {
         auto load = [&](const Text& geometry) {
-            return readSession(R"({"cohorts":[{"name":"Lot","substrates":[],"geometry":{)" + geometry + "}}]}",
+            return readSession(R"({"version":2,"cohorts":[{"name":"Lot","substrates":[],"geometry":{)" + geometry +
+                                   "}}]}",
                                error);
         };
-        auto session = load(R"("epsilonR":3.9,"thicknessNm":100)");
+        auto session = load(R"("layers":[{"epsilonR":3.9,"thicknessNm":100}])");
         CHECK(error.empty() && session.cohorts.size() == 1);
         auto& g = session.cohorts.front().geometry;
         CHECK(g.layers.size() == 1 && g.layers[0].epsilonR == 3.9 && g.layers[0].thicknessNm == 100);
@@ -38,18 +39,18 @@ void test_io() {
         const auto& layers = back.cohorts[0].geometry.layers;
         CHECK(layers.size() == 3 && layers[0].epsilonR == 3.9 && layers[1].thicknessNm == 20);
         CHECK(layers[2].epsilonR == 4 && std::isnan(layers[2].thicknessNm));
-        auto mixed = load(R"("epsilonR":2,"thicknessNm":50,"layers":[{"epsilonR":7}])");
+        auto mixed = load(R"("layers":[{"epsilonR":7}])");
         const auto selected = inheritGeometry(g, mixed.cohorts[0].geometry);
         CHECK(selected.layers.size() == 1 && selected.layers[0].epsilonR == 7 &&
               std::isnan(selected.layers[0].thicknessNm));
         CHECK(writeSession(mixed, error).find("thicknessNm") == Text::npos);
-        for (auto bad :
-             {R"("epsilonR":0)", R"("layers":[{"thicknessNm":-1}])", R"("layers":[3])", R"("layers":{})"})
+        for (auto bad : {R"("layers":[{"epsilonR":0}])", R"("layers":[{"thicknessNm":-1}])", R"("layers":[3])",
+                         R"("layers":{})"})
             CHECK(load(bad).cohorts.empty() && !error.empty());
     }
     {
         auto session = readSession(
-            R"({"cohorts":[{"name":"C","substrates":[{"name":"S","devices":[{"name":"D","files":[]}]}]}]})",
+            R"({"version":2,"cohorts":[{"name":"C","substrates":[{"name":"S","devices":[{"name":"D","files":[]}]}]}]})",
             error);
         auto& c = session.cohorts.at(0);
         auto& d = c.substrates.at(0).devices.at(0);

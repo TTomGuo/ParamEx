@@ -12,7 +12,7 @@
 
 ![Reviewing a measured transfer point in Studio](images/transfer.png)
 
-The session stores references to the original inputs, SHA-256 fingerprints, geometry, exclusions and review bounds. Preserve the measurement files and their relative paths when archiving or moving a session. Studio reads session versions 2 and 3 and writes version 2. The file-format version is independent of the application version.
+The session stores references to the original inputs, SHA-256 fingerprints, geometry, exclusions and review bounds. Preserve the measurement files and their relative paths when archiving or moving a session. Studio reads and writes session format 2. The file-format version is independent of the application version.
 
 ### Try a drain sweep
 
@@ -82,7 +82,7 @@ The navigator shows a quick result below each device or group. Read the signed c
 
 Press **T** or click the moon or sun to switch between light and dark themes. Installed Studio remembers the choice. Below 1160 DIP, **]** opens the inspector over the plots and **Esc** closes it. Press **F** over either plot to focus it, or use its corner icon. Press **F** again or **Esc** to restore both plots. Drag the grip above the results to give either region more space. Double-click the grip to restore the default split. Click **Lot Summary** to collapse or reopen the table. These settings leave the session unchanged.
 
-- **Transfer** uses the **Forward** or **Backward** sweep. **Dual** overlays its partner. Use **Pair** to step through additional cycles. Older sessions retain the reviewed bounds for each return sweep. The status header identifies the active branch when both are visible.
+- **Transfer** uses the **Forward** or **Backward** sweep. **Dual** overlays its partner. Use **Pair** to step through additional cycles. Each sweep retains its own reviewed bounds. The status header identifies the active branch when both are visible.
 - **Output** groups samples by gate voltage. Select the gate button, a legend entry or a result row. Positive and negative drain branches are separate when both occur.
 - **TLM** shows one length fit. Use the corner icon to switch to the gate-bias sweep. Drag the gate slider or edit its value. **Gate** limits rows to that gate and **Sweep** lists all gates. Expand a group to inspect individual source sweeps.
 

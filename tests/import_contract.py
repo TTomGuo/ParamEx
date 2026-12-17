@@ -86,7 +86,7 @@ def check(route, case):
         tlm['files'][0]['family'] = 'TLM'
         devices.append(tlm)
     session = folder / 'input.paramex'
-    session.write_text(json.dumps({'version': 2, 'fallbackVds': -20, 'cohorts': [{'name': 'Lot', 'geometry': {
+    session.write_text(json.dumps({'version': 2, 'tlmFallbackVds': -20, 'cohorts': [{'name': 'Lot', 'geometry': {
         'widthUm': 100, 'lengthUm': 10, 'ci': 40}, 'substrates': [{'name': 'S', 'devices': devices}]}]}))
     first = None
     for phase in ('import', 'reopen', 'reopen2'):

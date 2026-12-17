@@ -55,10 +55,9 @@ inline void addDerived(Analysis& a, const Metric& fit, const char* key, double v
     }
     a.metrics.push_back(std::move(m));
 }
-inline const Override* window(std::span<const Override> windows, std::string_view group,
-                              std::initializer_list<std::string_view> keys) {
+inline const Override* window(std::span<const Override> windows, std::string_view group, std::string_view key) {
     for (const auto& w : windows)
-        if (w.branch == group && std::find(keys.begin(), keys.end(), w.metric) != keys.end()) return &w;
+        if (w.branch == group && w.metric == key) return &w;
     return nullptr;
 }
 inline bool validWindow(const Override& w) {
@@ -72,7 +71,7 @@ inline void windowBounds(Metric& m, const Override& w) {
 inline void manualFit(Metric& m, const Override& w) {
     windowBounds(m, w);
     m.status = "Manual";
-    m.reason = w.hasReason() ? w.reason : Text{};
+    m.reason.clear();
 }
 inline void warnFit(Metric& m, std::string_view warning) {
     m.status = "Warn";
@@ -96,7 +95,6 @@ inline void failedReview(Metric& m, const Override* w) {
     if (!w) return;
     windowBounds(m, *w);
     if (!validWindow(*w)) m.reason = "Manual window requires finite ordered bounds.";
-    if (w->hasReason()) m.reason += " (review: " + w->reason + ")";
 }
 inline void invalidRows(Analysis& a, size_t count, const char* kind) {
     if (count) a.diagnostics.push_back(std::to_string(count) + " invalid " + kind + " row(s).");

@@ -123,8 +123,8 @@ Analysis output(const Sweep& s, std::span<const Override> windows) {
                     if ((side ? p.x >= 0 : p.x <= 0) || !std::isfinite(p.x)) trace.push_back(p);
             } else
                 trace = std::move(points);
-            auto low = outputFit(trace, branch, false, window(windows, branch, {"g_ohmic", "Ron"}));
-            auto high = outputFit(trace, branch, true, window(windows, branch, {"gds", "ro", "VA", "lambda"}));
+            auto low = outputFit(trace, branch, false, window(windows, branch, "g_ohmic"));
+            auto high = outputFit(trace, branch, true, window(windows, branch, "gds"));
             a.metrics.push_back(low);
             addDerived(a, low, "Ron", positive(low.value) ? 1 / low.value : noMetric, "Unresolved ohmic slope.");
             a.metrics.push_back(high);

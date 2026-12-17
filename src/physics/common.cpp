@@ -15,8 +15,7 @@ double stackCi(std::span<const DielectricLayer> layers) {
 }
 
 double resolvedCi(const Geometry& g) {
-    if (g.ciSource == "stack" || g.ciSource == "Stack" || (!positive(g.ci) && g.ciSource.empty()))
-        return stackCi(g.layers);
+    if (g.ciSource == "Stack" || (!positive(g.ci) && g.ciSource.empty())) return stackCi(g.layers);
     return positive(g.ci) ? g.ci : noMetric;
 }
 

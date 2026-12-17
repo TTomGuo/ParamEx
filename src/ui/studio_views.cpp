@@ -527,7 +527,7 @@ bool Studio::commit(Workspace& w, Str value, Text& error) {
             error = "Enter ordered bounds within the measured range.";
             return false;
         }
-        const Override window{b.metric, b.branch, high ? b.left : v, high ? v : b.right, {}};
+        const Override window{b.metric, b.branch, high ? b.left : v, high ? v : b.right};
         if (!w.review(selected, window, error)) return false;
     } else if (!u.commitData(w, value, error))
         return false;

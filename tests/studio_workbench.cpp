@@ -257,7 +257,7 @@ void checkActionButtons(Workspace w) {
     press(view, w, Act::toggleInspector);
     const size_t row = view.selected;
     const auto* fit = findMetric(w.results[row], "VT", "Forward");
-    CHECK(fit && w.review(row, {"VT", "Forward", fit->xMin, fit->xMax, {}}, error));
+    CHECK(fit && w.review(row, {"VT", "Forward", fit->xMin, fit->xMax}, error));
     auto& curves = w.results[row].analysis.curves;
     const auto firstPair = curves;
     for (auto c : firstPair) {
@@ -910,7 +910,7 @@ void checkBranchSwitches() {
     Fixture data(true);
     auto& w = data.work;
     Text error;
-    CHECK(w.review(0, {"VT", "Backward", -9.95, -.0004231, "Wide fit"}, error));
+    CHECK(w.review(0, {"VT", "Backward", -9.95, -.0004231}, error));
     auto& peer = w.results[2].analysis;
     std::erase_if(peer.curves, [](const auto& c) { return c.branch == "Backward"; });
     std::erase_if(peer.metrics, [](const auto& m) { return m.branch == "Backward"; });
@@ -2079,7 +2079,7 @@ static void checkThresholdDrag() {
             CHECK(intercept().x == saved.x && intercept().y == saved.y && w.dirty() == dirty);
         }
     }
-    const Override draft{"VT", "Forward", -5, -3, {}};
+    const Override draft{"VT", "Forward", -5, -3};
     CHECK(!w.previewFit(0, draft).metrics.empty());
     auto& files = w.device(0)->files;
     files.front().path = "replaced.csv";

@@ -64,9 +64,9 @@ void transferTests() {
         else
             CHECK(preview.value == fit.value && preview.r2 == fit.r2 && preview.intercept == fit.intercept);
     };
-    checkPreview(s, {"VT", "Backward", -9, -4, {}});
-    checkPreview(s, {"SS", "Forward", 0, 2.5, {}});
-    checkPreview(s, {"VT", "Forward", 0, .01, {}});
+    checkPreview(s, {"VT", "Backward", -9, -4});
+    checkPreview(s, {"SS", "Forward", 0, 2.5});
+    checkPreview(s, {"VT", "Forward", 0, .01});
     const auto& vt = result(a, "VT", "Forward");
     CHECK(std::abs(vt.value) < 1e-9 && near(vt.r2, 1));
     CHECK(near(result(a, "K", "Forward").value, 1e-7));
@@ -98,28 +98,24 @@ void transferTests() {
     CHECK(!has(transfer(s, geom(), {}, 1e15), "SS"));
     s.columns.pop_back();
     CHECK(has(transfer(s, geom()), "SS"));
-    const Override review{"SS", "Forward", 0, 2.5, "Observed stable log slope"};
+    const Override review{"SS", "Forward", 0, 2.5};
     a = transfer(s, geom(), {&review, 1});
     auto reviewed = result(a, "SS", "Forward");
-    CHECK(reviewed.manual && reviewed.status == "Manual" && reviewed.reason == review.reason && reviewed.n == 6);
-    auto noNote = review;
-    noNote.reason.clear();
-    const auto ssNoNote = result(transfer(s, geom(), {&noNote, 1}), "SS", "Forward");
-    CHECK(ssNoNote.manual && ssNoNote.value == reviewed.value && ssNoNote.reason.empty());
+    CHECK(reviewed.manual && reviewed.status == "Manual" && reviewed.reason.empty() && reviewed.n == 6);
     // Automatic selection avoids the kink; a reviewed interval uses all its samples.
     auto kink = saturation(false);
     for (size_t i = 0; i < kink.columns[0].values.size(); ++i) {
         double t = -kink.columns[0].values[i];
         if (t > 7) kink.columns[1].values[i] = -1e-7 * std::pow(7 + 2 * (t - 7), 2);
     }
-    const Override kinkWindow{"VT", "Forward", -10, -4, "Inspect slope break"};
+    const Override kinkWindow{"VT", "Forward", -10, -4};
     checkPreview(kink, kinkWindow);
     auto automatic = result(transfer(kink, geom()), "VT");
     CHECK(automatic.status == "Auto" && (automatic.xMin >= -7 || automatic.xMax <= -7));
     auto kinkFit = transfer(kink, geom(), {&kinkWindow, 1});
     auto vtKink = result(kinkFit, "VT");
     CHECK(vtKink.manual && vtKink.status == "Warn" && vtKink.n == 13);
-    CHECK(vtKink.reason.starts_with(kinkWindow.reason) && vtKink.reason.find("kink") != Text::npos);
+    CHECK(vtKink.reason.find("kink") != Text::npos);
     CHECK(near(vtKink.value, -7 + (7 + 10.5 / 13) / 1.5, 2e-9));
     CHECK(near(result(kinkFit, "mu_sat").value, 2 * 1.5 * 1.5, 2e-9));
     CHECK(result(kinkFit, "mu_sat").reason == vtKink.reason);
@@ -133,13 +129,13 @@ void transferTests() {
         smallBias.columns[1].values.push_back(v > 0 ? 1e-7 * v * v : 1e-12);
     }
     CHECK(has(transfer(smallBias, geom()), "mu_sat"));
-    checkPreview(smallBias, {"VT", "Forward", .25, .75, {}});
-    for (auto key : {"VT", "mu_sat"}) {
-        const Override smallWindow{key, "Forward", .25, .75, "Review saturation at small drain bias"};
+    checkPreview(smallBias, {"VT", "Forward", .25, .75});
+    {
+        const Override smallWindow{"VT", "Forward", .25, .75};
         auto reviewedSmall = transfer(smallBias, geom(), {&smallWindow, 1});
         auto& mobility = result(reviewedSmall, "mu_sat");
         CHECK(near(mobility.value, 2) && mobility.manual && mobility.status == "Manual" &&
-              mobility.reason == smallWindow.reason);
+              mobility.reason.empty());
         CHECK(!has(reviewedSmall, "mu_lin"));
     }
     Sweep lin;
@@ -297,23 +293,22 @@ void transferPolarityTests() {
 void transferCounterexamples() {
     const double inf = std::numeric_limits<double>::infinity();
     const auto source = saturation(false);
-    for (auto metric : {"VT", "vt"})
-        for (double shift : {0., .000000000001, .125, .499999}) {
-            const Override bounds{metric, "Forward", -8 - shift, -4 + shift, {}};
-            const auto a = transfer(source, geom(), {&bounds, 1});
-            for (auto key : {"VT", "mu_sat"}) {
-                const auto& fit = result(a, key);
-                CHECK(fit.manual && fit.status == "Manual" && fit.reason.empty() && fit.n == 9);
-                CHECK(fit.xMin == bounds.xMin && fit.xMax == bounds.xMax);
-            }
+    for (double shift : {0., .000000000001, .125, .499999}) {
+        const Override bounds{"VT", "Forward", -8 - shift, -4 + shift};
+        const auto a = transfer(source, geom(), {&bounds, 1});
+        for (auto key : {"VT", "mu_sat"}) {
+            const auto& fit = result(a, key);
+            CHECK(fit.manual && fit.status == "Manual" && fit.reason.empty() && fit.n == 9);
+            CHECK(fit.xMin == bounds.xMin && fit.xMax == bounds.xMax);
         }
+    }
     for (auto [lo, hi] : {std::pair{-8., -7.9}, {-8., -8.}, {-7., -8.}, {-inf, -4.}}) {
-        const Override bounds{"VT", "Forward", lo, hi, {}};
+        const Override bounds{"VT", "Forward", lo, hi};
         const auto fit = result(transfer(source, geom(), {&bounds, 1}), "VT");
         CHECK(fit.manual && fit.status == "Err" && !fit.reason.empty() && !std::isfinite(fit.value));
         CHECK(fit.xMin == lo && fit.xMax == hi);
     }
-    const Override logWindow{"SS", "Forward", 0, 2.5, "Inspect measured log slope"};
+    const Override logWindow{"SS", "Forward", 0, 2.5};
     for (bool all : {false, true}) {
         auto s = source;
         for (size_t i = 0; i < s.columns[0].values.size(); ++i)
@@ -321,8 +316,7 @@ void transferCounterexamples() {
         const auto automatic = result(transfer(s, geom()), "SS");
         CHECK(automatic.status == "Err" && automatic.reason.find("leakage") != Text::npos);
         const auto reviewed = result(transfer(s, geom(), {&logWindow, 1}), "SS");
-        CHECK(reviewed.manual && reviewed.status == "Warn" &&
-              reviewed.reason == logWindow.reason + " [leakage-limited]");
+        CHECK(reviewed.manual && reviewed.status == "Warn" && reviewed.reason == "[leakage-limited]");
         CHECK(reviewed.n == 6 && near(reviewed.value, 1000, 1e-12));
     }
     for (double bad : {missing, inf, -inf, 0.}) {
@@ -386,8 +380,8 @@ void transferCounterexamples() {
                     s.columns[0].values.push_back(vg);
                     s.columns[1].values.push_back(vg == 2. ? 1e-7 : 3e-7);
                 }
-            const Override vtWindow{"VT", "Forward", 1.5, 3.5, "Check duplicate samples"};
-            const Override ssWindow{"SS", "Forward", 1.5, 3.5, "Check duplicate samples"};
+            const Override vtWindow{"VT", "Forward", 1.5, 3.5};
+            const Override ssWindow{"SS", "Forward", 1.5, 3.5};
             const auto a = transfer(s, geom());
             const auto reviewed = transfer(s, geom(), {&vtWindow, 1});
             CHECK(!has(a, "VT") && !has(a, "mu_lin") && !has(a, "mu_sat") && !has(a, "SS"));
@@ -422,7 +416,7 @@ void transferCounterexamples() {
 
 void calculatorTests() {
     auto g = geom();
-    g.ciSource = "stack";
+    g.ciSource = "Stack";
     CHECK(std::isnan(resolvedCi(g)));
     g.layers = {{3.9, 100}};
     CHECK(near(resolvedCi(g), 34.53133246992));
@@ -452,11 +446,11 @@ void outputTests() {
             s.columns[1].values.push_back(-d);
             s.columns[2].values.push_back(-gate * (d <= .25 ? d * 1e-3 : 2e-4 + 2e-5 * d));
         }
-    Override rev{"gds", "VGS=-1 V", -1, -.75, "Tail beyond the knee"};
+    Override rev{"gds", "VGS=-1 V", -1, -.75};
     const auto a = output(s, {&rev, 1});
     CHECK(a.curves.size() == 2 && a.curves[0].points.size() == 21);
     const auto& high = result(a, "gds", "VGS=-1 V");
-    CHECK(high.manual && high.status == "Manual" && high.reason == rev.reason && high.xMin == -1);
+    CHECK(high.manual && high.status == "Manual" && high.reason.empty() && high.xMin == -1);
     CHECK(near(high.value, 2e-5) && near(result(a, "ro", "VGS=-1 V").value, 5e4));
     CHECK(near(result(a, "Ron", "VGS=-2 V").value, 500));
     CHECK(near(result(a, "VA", "VGS=-1 V").value, 10));
@@ -474,7 +468,7 @@ void outputTests() {
                     levels.columns[1].values.push_back(-d);
                     levels.columns[2].values.push_back(-d * (second ? 2e-4 : 1e-4));
                 }
-            Override review{"g_ohmic", "VGS=" + number(delta) + " V", -.03, 0, "Review second level"};
+            Override review{"g_ohmic", "VGS=" + number(delta) + " V", -.03, 0};
             auto fit = output(levels, {&review, 1});
             CHECK(fit.curves.size() == 2 && fit.curves[0].points.size() == 42);
             const auto& zero = result(fit, "g_ohmic", "VGS=0 V");
@@ -482,11 +476,11 @@ void outputTests() {
             CHECK(zero.status == "Auto" && near(zero.value, 1e-4));
             CHECK(other.manual && other.status == "Manual" && near(other.value, 2e-4));
         }
-    auto legacy = s;
-    legacy.columns.erase(legacy.columns.begin());
-    legacy.meta["VGS"] = "0.0001";
+    auto declaredGate = s;
+    declaredGate.columns.erase(declaredGate.columns.begin());
+    declaredGate.meta["VGS"] = "0.0001";
     rev.branch = "VGS=0.0001 V";
-    const auto mixed = result(output(legacy, {&rev, 1}), "gds", rev.branch);
+    const auto mixed = result(output(declaredGate, {&rev, 1}), "gds", rev.branch);
     CHECK(mixed.manual && mixed.status == "Warn" && mixed.reason.find("Weak high-bias") != Text::npos);
     for (size_t i = 0; i < s.columns[1].values.size(); ++i)
         if (s.columns[1].values[i] < -.5) s.columns[2].values[i] = -2e-4;
@@ -659,7 +653,7 @@ void tlmTests() {
         auto extra = series.front();
         extra.columns.back().values[0] = -.15;
         scans.push_back({&extra, g, "L80.csv"});
-        const Override window{"TLM", "VGS=1 V", 10, 40, "Known length range"};
+        const Override window{"TLM", "VGS=1 V", 10, 40};
         const auto mixed = tlm(scans, {&window, 1});
         CHECK(mixed.tlmGates[0].condition == "Mixed VDS" && mixed.tlmGates[1].condition == "Read VDS=-0.1 V");
         auto rejected = result(mixed, "Rsh", "VGS=1 V");
@@ -752,10 +746,10 @@ void tlmTests() {
     CHECK(near(result(negative, "Rsh").value, 1e5));
     for (auto key : {"RcW", "2Rc", "Rc", "LT"})
         CHECK(!has(negative, key) && result(negative, key).reason == "Negative contact intercept.");
-    const Override review{"Rsh", "Ohmic", 10, 40, "Review length series"};
+    const Override review{"TLM", "Ohmic", 10, 40};
     const auto reviewed = tlm(items, {&review, 1});
     CHECK(result(reviewed, "Rsh").manual && result(reviewed, "Rsh").status == "Manual" &&
-          result(reviewed, "Rsh").reason == review.reason);
+          result(reviewed, "Rsh").reason.empty());
     CHECK(result(reviewed, "2Rc").status == "Err" &&
           result(reviewed, "2Rc").reason == "Negative contact intercept.");
     for (auto [lo, hi] : {std::pair{40., 10.}, {20., 20.}, {50., 60.}, {9., 11.}}) {
@@ -771,8 +765,7 @@ void tlmTests() {
         sweeps[i].columns[1].values[0] = .1 / resistance;
     }
     const auto downhill = result(tlm(items, {&review, 1}), "Rsh");
-    CHECK(downhill.status == "Err" && downhill.reason.find("TLM slope") != Text::npos &&
-          downhill.reason.find(review.reason) != Text::npos);
+    CHECK(downhill.status == "Err" && downhill.reason.find("TLM slope") != Text::npos);
     sweeps[0].columns[0].values[0] = missing;
     CHECK(!has(tlm(items), "Rsh"));
 }

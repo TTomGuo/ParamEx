@@ -34,9 +34,7 @@ void test_tlm_group() {
                         add(sub, "D", "packed.xlsx", "TLM", 500);
                         continue;
                     }
-                    auto& first = add(sub, "D", rejectedOnly ? "absent.csv" : "packed.xlsx", "TLM", 200);
-                    auto& legacy = first.overrides.emplace_back();
-                    static_cast<Override&>(legacy) = {"Rsh", "VGS=1 V", 5, 80, "legacy note"};
+                    add(sub, "D", rejectedOnly ? "absent.csv" : "packed.xlsx", "TLM", 200);
                     if (!rejectedOnly) add(sub, "L20", "L20.csv", "TLM", 200);
                     add(sub, "Lost", "missing.csv", "TLM", 200);
                     add(sub, "Bad TFT", "A04-transfer.xlsx", "Transfer", 500);
@@ -59,11 +57,11 @@ void test_tlm_group() {
             view.resize(1600, 1800);
             view.key(w, '2', false);
             press(view, w, Act::group, row);
-            CHECK(view.selected == row && w.hasReview(row, "TLM", "VGS=1 V"));
+            CHECK(view.selected == row && !w.hasReview(row, "TLM", "VGS=1 V"));
             CHECK(press(view, w, Act::edit, size_t(Field::width)) == StudioAction::edit);
             CHECK(view.editValue == "200" && view.commit(w, "240", error));
-            CHECK(w.review(row, {"TLM", "VGS=1 V", 10, 60, {}}, error));
-            CHECK(w.review(row, {"TLM", "VGS=2 V", 10, 60, {}}, error));
+            CHECK(w.review(row, {"TLM", "VGS=1 V", 10, 60}, error));
+            CHECK(w.review(row, {"TLM", "VGS=2 V", 10, 60}, error));
             for (size_t i = 0; i < w.results.size(); ++i) {
                 const auto& r = w.results[i];
                 if (r.source.empty()) continue;
@@ -72,13 +70,9 @@ void test_tlm_group() {
                 const bool edited =
                     here && (r.device == "D" || (!rejectedOnly && (r.device == "L20" || r.device == "Lost")));
                 CHECK(w.device(i)->geometry.widthUm == (edited ? 240 : here && r.device == "Lost" ? 200 : 500));
-                CHECK(w.hasReview(i, "Rsh", "VGS=2 V") == edited);
+                CHECK(w.hasReview(i, "TLM", "VGS=2 V") == edited);
             }
-            const auto& overrides = w.session.cohorts[shift].substrates[shift].devices.front().overrides;
-            CHECK(std::ranges::any_of(overrides, [&](const Review& note) {
-                return note.metric == "TLM" && note.branch == "VGS=1 V" && note.reason == "legacy note";
-            }));
-            w.reset(row, "Rsh", "VGS=1 V");
+            w.reset(row, "TLM", "VGS=1 V");
             CHECK(!w.hasReview(row, "TLM", "VGS=1 V") && w.hasReview(row, "TLM", "VGS=2 V"));
             auto survivors = w.session;
             auto& devices = survivors.cohorts[shift].substrates[shift].devices;

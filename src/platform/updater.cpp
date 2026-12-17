@@ -13,7 +13,7 @@ namespace {
 constexpr Str webLatest = "https://github.com/TTomGuo/ParamEx/releases/latest";
 constexpr Str apiLatest = "https://api.github.com/repos/TTomGuo/ParamEx/releases/latest";
 constexpr Str downloads = "https://github.com/TTomGuo/ParamEx/releases/download/";
-constexpr Str sumsName = "SHA256SUMS.txt", fallback = "ParamEx-windows-x64.exe";
+constexpr Str sumsName = "SHA256SUMS.txt";
 constexpr size_t metadataCap = 256 * 1024, checksumCap = 65536, binaryCap = 16 * 1024 * 1024;
 
 struct InternetHandle {
@@ -129,16 +129,6 @@ bool findAsset(const Json& assets, Str name, const Text& prefix, const Json*& fo
         found = &asset;
     }
     return true;
-}
-
-const Json* selectApiAsset(const Json* assets, const Text& prefix, Str& name) {
-    const Json* asset = nullptr;
-    if (!assets || assets->kind != Json::Array || !findAsset(*assets, name, prefix, asset)) return nullptr;
-    if (!asset) {
-        name = fallback;
-        if (!findAsset(*assets, name, prefix, asset)) return nullptr;
-    }
-    return asset;
 }
 
 bool validDigest(Str digest) {
@@ -366,13 +356,14 @@ UpdateResult checkUpdate(const Text& target, HANDLE cancel, Text& version, Str c
     if (compareSemVer(remote, current) <= 0) return Current;
 
     const auto prefix = Text(downloads).append(tag) + "/";
-    const auto primary = Text("ParamEx-").append(tag) + "-windows-x64.exe";
-    Str name = primary, expected;
+    const auto name = Text("ParamEx-").append(tag) + "-windows-x64.exe";
+    Str expected;
     const Json* assets = nullptr;
     const Json* asset = nullptr;
     if (web != Ok) {
         assets = release.find("assets");
-        if (!(asset = selectApiAsset(assets, prefix, name))) return Failed;
+        if (!assets || assets->kind != Json::Array || !findAsset(*assets, name, prefix, asset) || !asset)
+            return Failed;
     }
     InstallLock lock(target);
     if (!lock.h) return NotWritable;
@@ -380,40 +371,16 @@ UpdateResult checkUpdate(const Text& target, HANDLE cancel, Text& version, Str c
     if (!stage.h) return NotWritable;
     const auto manifestUrl = Text(prefix).append(sumsName);
     Text manifest;
-    Json legacy;
-    if (web == Ok) {
-        auto sums = get(manifestUrl, checksumCap, manifest);
-        if (sums == Ok) {
-            Str generic;
-            if (!checksum(manifest, primary, expected) || !checksum(manifest, fallback, generic)) return Failed;
-            if (expected.empty()) {
-                name = fallback;
-                expected = generic;
-            }
-        } else if (sums == Unavailable) {
-            // The web feed and REST may disagree during publication of a release.
-            if (get(apiLatest, metadataCap, bytes) != Ok) return Failed;
-            legacy = parseJson(bytes, error);
-            if (!error.empty() || !releaseFlags(legacy, true, stable) || !stable ||
-                field(legacy, "tag_name") != tag)
-                return Failed;
-            assets = legacy.find("assets");
-            if (!(asset = selectApiAsset(assets, prefix, name))) return Failed;
-        } else
-            return Failed; // Never downgrade a broken HTTP 200 manifest to REST.
-    }
-
-    if (asset) {
-        if (asset->find("digest")) {
-            expected = field(*asset, "digest");
-            if (!expected.starts_with("sha256:")) return Failed;
-            expected.remove_prefix(7);
-        } else {
+    if (asset && asset->find("digest")) {
+        expected = field(*asset, "digest");
+        if (!expected.starts_with("sha256:")) return Failed;
+        expected.remove_prefix(7);
+    } else {
+        if (assets) {
             const Json* sums = nullptr;
-            if (!findAsset(*assets, sumsName, prefix, sums) || !sums ||
-                get(manifestUrl, checksumCap, manifest) != Ok || !checksum(manifest, name, expected))
-                return Failed;
+            if (!findAsset(*assets, sumsName, prefix, sums) || !sums) return Failed;
         }
+        if (get(manifestUrl, checksumCap, manifest) != Ok || !checksum(manifest, name, expected)) return Failed;
     }
     if (!validDigest(expected)) return Failed;
     if (get(Text(prefix).append(name), binaryCap, bytes) != Ok || bytes.size() < 65536 || !bytes.starts_with("MZ"))

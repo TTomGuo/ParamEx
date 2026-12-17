@@ -753,7 +753,7 @@ void checkSweepIdentity(const fs::path& directory) {
     CHECK(context && pairedCells == 3); // two records and one device-weighted footer
     for (size_t i = 0; i < 2; ++i) {
         auto* vt = ui::findMetric(w.results[i], "VT", "Forward");
-        CHECK(vt && w.review(i, {"vt", "Forward", vt->xMin, i ? vt->xMax : vt->xMin + .01, i ? "B" : "A"}, error));
+        CHECK(vt && w.review(i, {"VT", "Forward", vt->xMin, i ? vt->xMax : vt->xMin + .01}, error));
     }
     view.invalidate();
     press(view, w, ui::Act::branch, 0); // Next pair cycles back to the first.
@@ -778,16 +778,15 @@ void checkSweepIdentity(const fs::path& directory) {
     CHECK(std::any_of(state.items.begin(), state.items.end(), [&](const auto& m) {
         return view.layout.drawer.contains(m.r.x, m.r.y) && m.text == "Backward status";
     }));
-    CHECK(w.hasReview(0, "mu_sat", "Forward") && w.hasReview(1, "gm_max", "Forward"));
+    CHECK(w.hasReview(0, "VT", "Forward") && w.hasReview(1, "VT", "Forward"));
     w.reset(0, "VT", "Forward");
-    CHECK(!w.hasReview(0, "vt", "Forward") && w.hasReview(1, "VT", "Forward"));
-    w.reset(1, "K", "Forward");
+    CHECK(!w.hasReview(0, "VT", "Forward") && w.hasReview(1, "VT", "Forward"));
+    w.reset(1, "VT", "Forward");
     CHECK(w.device(0)->overrides.empty());
 
-    // Reopen reviews saved under the old return-leg names on a two-cycle sweep.
-    CHECK(w.review(0, {"VT", "Reverse", -8, -4, "First cycle"}, error));
-    CHECK(w.review(0, {"VT", "Reverse 2", -7, -4, "Second cycle"}, error));
-    const auto session = pathText(directory / "legacy.paramex");
+    CHECK(w.review(0, {"VT", "Backward", -8, -4}, error));
+    CHECK(w.review(0, {"VT", "Backward 2", -7, -4}, error));
+    const auto session = pathText(directory / "cycles.paramex");
     CHECK(w.save(session, error));
     Workspace restored;
     CHECK(restored.load({&session, 1}, error) && !restored.dirty());

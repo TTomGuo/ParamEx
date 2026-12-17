@@ -162,7 +162,7 @@ def fixture(root):
         "files": [{"path": path.name}, {"path": "missing.csv"}],
         "overrides": [
             {"metric": "VT", "branch": "Forward", "xMin": -10, "xMax": -4,
-             "reason": "Check contact-induced kink", "source": path.name, "sweep": "Kink"},
+             "source": path.name, "sweep": "Kink"},
             {"metric": "VT", "branch": "Forward", "xMin": -6.12345678912345, "xMax": -3.87654321098765,
              "source": path.name, "sweep": "Manual"},
             {"metric": "VT", "branch": "Forward", "xMin": -6.12345678912345, "xMax": -6.01234567891234,
@@ -298,7 +298,6 @@ def audit_physics(results, summary, diagnostics, saturation, vg, current, output
     assert auto["Status"] == "Auto" and not auto["Fit mode"] and (auto["xMin"] >= -7 or auto["xMax"] <= -7), auto
     kink = row("Rejected", "Forward", "VT", sweep="Kink")
     assert (kink["Status"], kink["Fit mode"]) == ("Warn", "Manual") and "[kink:" in kink["Reason"], kink
-    assert kink["Reason"].startswith("Check contact-induced kink")
     for sweep, quality, hi in (("Manual", "Manual", -3.87654321098765),
                                ("Manual Too Narrow", "Err", -6.01234567891234)):
         for key in ("VT", "mu_sat", "r_sat"):
@@ -360,10 +359,10 @@ def main():
                          capture_output=True, timeout=90)
     assert run.returncode == 0 and not run.stderr and b"Published 1 " in run.stdout, run
     audit_physics(*audit_tables(out), *data)
-    # CLI fallback through the session alias; audit the raw two-column file
+    # CLI fallback through the session setting; audit the raw two-column file
     # again on exactly the window exported by the linear-regime selector.
     fallback = root / "fallback.paramex"
-    fallback.write_text(json.dumps({"version": 2, "fallbackVds": .1, "cohorts": [{
+    fallback.write_text(json.dumps({"version": 2, "tlmFallbackVds": .1, "cohorts": [{
         "name": "Fallback", "geometry": {"widthUm": 100, "lengthUm": 10, "ci": 40},
         "substrates": [{"name": "S", "devices": [{"name": "Plain", "files": [{"path": "Plain.csv"}]}]}],
     }]}), encoding="utf-8")

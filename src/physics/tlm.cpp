@@ -314,7 +314,7 @@ Analysis tlm(std::span<const TlmInput> inputs, std::span<const Override> windows
     Vector<Sheet> sheets;
     for (auto& [gate, devices] : groups) {
         Text label = gate.first ? gateLabel(gate.second) : "Ohmic";
-        const auto* w = window(windows, label, {"TLM", "RcW", "Rsh", "LT", "2Rc", "Rc"});
+        const auto* w = window(windows, label, "TLM");
         const auto index = a.tlmGates.size();
         auto& scope = a.tlmGates.emplace_back(TlmGate{label, {}, "Unknown VDS"});
         auto& drain = scope.drain;

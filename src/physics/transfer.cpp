@@ -328,20 +328,12 @@ TurnOn branchMetrics(Analysis& a, Vector<Point> amps, Vector<Point> leakage, Tex
     // The 1 V split chooses which model to try first. Automatic selection can
     // switch when only the other model passes the overdrive tests.
     bool linear = automatic ? bias <= 1 : g.regime == Regime::lin;
-    auto regimeWindow = [&](bool lin) {
-        return window(windows, label,
-                      lin ? std::initializer_list<std::string_view>{"VT", "vt", "lin", "mu_lin", "gm_max"}
-                          : std::initializer_list<std::string_view>{"VT", "vt", "mu_sat", "K"});
-    };
     auto fitRegime = [&](bool lin, const Override* w, const char* outsideWarning = nullptr) {
         return threshold(amps, label, lin, bias, polarity, maxI, w, outsideWarning, drainRecorded);
     };
-    const auto* primary = regimeWindow(linear);
-    const auto* alternate = automatic ? regimeWindow(!linear) : nullptr;
-    if (!primary && alternate) linear = !linear;
-    const auto* review = primary ? primary : alternate;
+    const auto* review = window(windows, label, "VT");
     Metric vt;
-    if (review && primary != alternate) {
+    if (!automatic && review) {
         vt = fitRegime(linear, review);
     } else {
         vt = fitRegime(linear, nullptr);
@@ -382,8 +374,8 @@ TurnOn branchMetrics(Analysis& a, Vector<Point> amps, Vector<Point> leakage, Tex
     else
         addDerived(a, vt, "K", vt.slope * vt.slope, "Invalid saturation fit.");
     addMobility(a, vt, linear, gain, bias);
-    const auto& ss = a.metrics.emplace_back(subthreshold(amps, leakage, off, maxI, vt.value, polarity, factor,
-                                                         label, window(windows, label, {"SS", "ss"})));
+    const auto& ss = a.metrics.emplace_back(
+        subthreshold(amps, leakage, off, maxI, vt.value, polarity, factor, label, window(windows, label, "SS")));
     double von = noMetric;
     turn.logId.reserve(amps.size());
     for (size_t i = off;; on > off ? ++i : --i) {

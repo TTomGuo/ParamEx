@@ -189,7 +189,7 @@ void test_extraction() {
     }
     CHECK(writeBytes(base + "/transfer.csv", transferCsv, error));
     auto session = readSession(
-        R"({"cohorts":[{"name":"Film","geometry":{"widthUm":100,"lengthUm":10,"areaCm2":0.01,"ciSource":"C-f","ci":40,"ciPath":"cap.csv","ciSweep":"Cap","ciOwner":{"device":"D","substrate":"S"}},"substrates":[{"name":"S","devices":[{"name":"TFT","files":[{"path":"cap.csv","family":"C-V"},{"path":"transfer.csv","expectsCv":false}]}]}]}]})",
+        R"({"version":2,"cohorts":[{"name":"Film","geometry":{"widthUm":100,"lengthUm":10,"ciSource":"Manual","ci":40},"substrates":[{"name":"S","devices":[{"name":"TFT","files":[{"path":"transfer.csv"}]}]}]}]})",
         error);
     CHECK(error.empty());
     auto& tft = session.cohorts.front().substrates.front().devices.back();
@@ -200,19 +200,15 @@ void test_extraction() {
     review.branch = "Forward";
     review.xMin = -10;
     review.xMax = -6;
-    review.reason = "High-bias interval";
     auto project = writeSession(session, error);
-    for (auto key : {"areaCm2", "ciPath", "ciSweep", "ciOwner", "expectsCv", "cap.csv"})
-        CHECK(project.find(key) == Text::npos);
     CHECK(error.empty() && writeBytes(base + "/project.paramex", project, error));
     px::Vector<px::Text> inputs = {base + "/project.paramex"};
     Workspace w;
     CHECK(w.load(inputs, error));
     CHECK(w.results.size() == 1 && w.results[0].family == "Transfer");
     for (const double upper : {1., 2., missing, std::numeric_limits<double>::infinity()})
-        CHECK(!w.review(0, {"VT", "Forward", 2, upper, {}}, error) && !error.empty());
+        CHECK(!w.review(0, {"VT", "Forward", 2, upper}, error) && !error.empty());
     CHECK(!w.exportTable(base + "/bad.extension", error) && !error.empty());
-    w.device(0)->reviewed = true;
     CHECK(w.save(base + "/reviewed.paramex", error));
     Workspace restored;
     px::Vector<px::Text> savedInput = {base + "/reviewed.paramex"};
@@ -223,9 +219,9 @@ void test_extraction() {
     auto at = alternate.find(width);
     CHECK(at != Text::npos);
     alternate.replace(at, width.size(), "\"widthUm\":1.00e2");
-    CHECK(writeBytes(savedInput.front(), alternate, error) && restored.matchesSavedSession(savedInput.front()));
-    CHECK(restored.device(0)->reviewed && restored.device(0)->overrides.front().reason == "High-bias interval");
-    CHECK(restored.review(0, {"VT", "Forward", -9, -5, "Review"}, error));
+    CHECK(writeBytes(savedInput.front(), alternate, error) && !restored.matchesSavedSession(savedInput.front()));
+    CHECK(restored.hasReview(0, "VT", "Forward"));
+    CHECK(restored.review(0, {"VT", "Forward", -9, -5}, error));
     CHECK(restored.dirty() && !restored.matchesSavedSession(savedInput.front()));
     CHECK(!restored.save(savedInput.front(), error) && error.find("changed on disk") != Text::npos);
     error.clear();
@@ -264,7 +260,7 @@ void test_extraction() {
     CHECK(read(base + "/out/Summary.csv") == summaryBefore);
     inputs = {base + "/out/session.paramex"};
     CHECK(extract(inputs, base + "/nested/verified", error) == 0);
-    CHECK(read(base + "/nested/verified/Results.csv").find("Manual,High-bias interval,-10,-6") != px::Text::npos);
+    CHECK(read(base + "/nested/verified/Results.csv").find("Manual,,-10,-6") != px::Text::npos);
     CHECK(writeBytes(base + "/transfer.csv", "changed source bytes", error));
     inputs = {base + "/out/session.paramex"};
     CHECK(extract(inputs, base + "/replay", error) == 2);

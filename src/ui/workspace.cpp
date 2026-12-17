@@ -83,17 +83,8 @@ void rebaseSession(Session& session, const Text& from, const Text& out, Text& er
     for (auto& c : session.cohorts) {
         for (auto& sub : c.substrates)
             for (auto& d : sub.devices) {
-                for (auto& f : d.files) {
-                    // Older delimited sessions used the original source path as the sweep selector.
-                    for (auto& r : d.overrides)
-                        if (r.sweep == f.path && (r.source.empty() || r.source == f.path)) {
-                            r.source = f.path;
-                            r.sweep = fileName(joinPath(from, f.path, error));
-                        }
-                    f.path = rebase(f.path);
-                }
-                for (auto& r : d.overrides)
-                    if (!r.source.empty()) r.source = rebase(r.source);
+                for (auto& f : d.files) f.path = rebase(f.path);
+                for (auto& r : d.overrides) r.source = rebase(r.source);
             }
     }
 }
@@ -178,19 +169,14 @@ Geometry geometryFor(const Sweep& s, const Cohort& cohort, const Device& device,
     return g;
 }
 bool covers(const Review& w, const Result& r) {
-    return (w.source.empty() || w.source == r.source) && (w.sweep.empty() || w.sweep == r.sweep);
+    return w.source == r.source && w.sweep == r.sweep;
 }
 void appendReviews(Vector<Override>& reviews, const Device& d, const Result& r) {
     for (const auto& w : d.overrides)
         if (covers(w, r)) reviews.push_back(w);
 }
 Analysis fitMeasurement(const Sweep& sweep, const Result& r, const Device& d, const Override* draft = nullptr) {
-    // A legacy regime-specific override can change which model an automatic
-    // VT review selects. In that case resolve the model again on the full sweep.
-    if (draft && r.family == "Transfer" && (draft->metric == "VT" || draft->metric == "SS") &&
-        std::ranges::none_of(d.overrides, [&](const Review& w) {
-            return covers(w, r) && w.branch == draft->branch && w.metric != "VT" && w.metric != "SS";
-        })) {
+    if (draft && r.family == "Transfer") {
         if (!r.fitGeometry) return {};
         return previewTransfer(sweep, *r.fitGeometry, r.analysis, *draft);
     }
@@ -211,17 +197,9 @@ bool containsSession(std::span<const Text> paths) {
         return path.size() >= 8 && asciiLower(path.substr(path.size() - 8)) == ".paramex";
     });
 }
-bool matchesReview(const Review& review, const Result& r, std::string_view metric, std::string_view branch) {
-    auto fit = [](std::string_view key) -> std::string_view {
-        if (key == "vt" || key == "lin" || key == "mu_lin" || key == "gm_max" || key == "mu_sat" || key == "K")
-            return "VT";
-        if (key == "ss") return "SS";
-        if (key == "ro" || key == "VA" || key == "lambda") return "gds";
-        if (key == "Ron") return "g_ohmic";
-        if (key == "RcW" || key == "Rsh" || key == "LT" || key == "2Rc" || key == "Rc") return "TLM";
-        return key;
-    };
-    return covers(review, r) && review.branch == branch && (metric.empty() || fit(review.metric) == fit(metric));
+static bool matchesReview(const Review& review, const Result& r, std::string_view metric,
+                          std::string_view branch) {
+    return covers(review, r) && review.branch == branch && review.metric == metric;
 }
 void Workspace::markSaved(const Text& path, Text fingerprint) {
     loadedSession = path;
@@ -297,14 +275,6 @@ bool Workspace::load(std::span<const Text> paths, Text& error, const Text& exclu
         double fallback = missing;
         if (!next.extra.empty()) {
             auto object = extras(next.extra, error);
-            // Normalize the alias on import so older releases can read the next save.
-            if (error.empty() && object.find("fallbackVds")) {
-                object.take("tlmFallbackVds", error);
-                for (auto& member : object.children)
-                    if (member.name == "fallbackVds") member.name = "tlmFallbackVds";
-                const auto json = writeJson(object, error);
-                if (error.empty()) next.extra = json.substr(1, json.size() - 2);
-            }
             const auto* v = object.find("tlmFallbackVds");
             if (v) {
                 if (v->kind == Json::Number && v->scalar != 0)
@@ -560,11 +530,6 @@ bool setExtraNumber(Text& members, const char* name, double v, Text& error) {
     return true;
 }
 } // namespace
-void Workspace::clearGlobalWL(Device& d) {
-    if (d.geometry.extra.empty()) return;
-    Text error;
-    setExtraNumber(d.geometry.extra, "globalWL", missing, error);
-}
 bool Workspace::setLotWL(size_t row, const Geometry& g, Text& error) {
     auto* lot = cohort(row);
     if (!lot || !std::isfinite(g.widthUm) || !std::isfinite(g.lengthUm) || g.widthUm <= 0 || g.lengthUm <= 0) {
@@ -583,7 +548,6 @@ bool Workspace::setLotWL(size_t row, const Geometry& g, Text& error) {
         for (auto& d : sub.devices) {
             d.geometry.widthUm = missing;
             if (!tlmDevices.contains({sub.name, d.name})) d.geometry.lengthUm = missing;
-            clearGlobalWL(d);
         }
     recompute();
     return true;
@@ -687,8 +651,7 @@ bool Workspace::setLotCi(size_t row, const Geometry& g, Text& error) {
     }
     error.clear();
     auto& dest = lot->geometry;
-    const bool stack = g.ciSource == "Stack" || g.ciSource == "stack" ||
-                       (g.ciSource.empty() && !(g.ci > 0 && std::isfinite(g.ci)));
+    const bool stack = g.ciSource == "Stack" || (g.ciSource.empty() && !(g.ci > 0 && std::isfinite(g.ci)));
     dest.ciSource = stack ? "Stack" : "Manual";
     dest.ci = stack ? missing : ci;
     dest.layers = stack ? g.layers : Vector<DielectricLayer>{};
@@ -706,7 +669,7 @@ bool Workspace::setLotCi(size_t row, const Geometry& g, Text& error) {
 }
 bool Workspace::review(size_t row, const Override& w, Text& error) {
     error.clear();
-    if (row >= results.size() || !std::isfinite(w.xMin) || !std::isfinite(w.xMax) || w.xMin >= w.xMax) {
+    if (row >= results.size() || !w.valid()) {
         error = "Enter ordered finite bounds for the selected fit.";
         return false;
     }
@@ -743,34 +706,12 @@ void Workspace::setReview(size_t row, const Override& w, bool remove) {
         auto* d = device(i);
         if (!d) return false;
         auto matches = [&](const Review& prior) { return matchesReview(prior, r, w.metric, w.branch); };
-        if (remove && std::none_of(d->overrides.begin(), d->overrides.end(), matches)) return false;
-        Vector<Review> updated;
-        if (!remove) {
-            auto& entry = updated.emplace_back();
-            auto prior = std::ranges::find_if(d->overrides, matches);
-            if (prior != d->overrides.end()) entry = *prior;
-            Text note = std::move(entry.reason);
-            static_cast<Override&>(entry) = w;
-            if (!w.hasReason()) entry.reason = std::move(note);
-            entry.source = r.source;
-            entry.sweep = r.sweep;
-        }
-        for (auto& previous : d->overrides) {
-            if (!matches(previous)) {
-                updated.push_back(std::move(previous));
-                continue;
-            }
-            // Keep a legacy device-wide override on other matching sweeps.
-            if (previous.source.empty() || previous.sweep.empty())
-                for (const auto& other : results)
-                    if (&other != &r && other.cohort == r.cohort && other.substrate == r.substrate &&
-                        other.device == r.device && !other.source.empty() && covers(previous, other)) {
-                        auto& copy = updated.emplace_back(previous);
-                        copy.source = other.source;
-                        copy.sweep = other.sweep;
-                    }
-        }
-        d->overrides = std::move(updated);
+        if (remove) return std::erase_if(d->overrides, matches) != 0;
+        auto prior = std::ranges::find_if(d->overrides, matches);
+        auto& entry = prior == d->overrides.end() ? d->overrides.emplace_back() : *prior;
+        static_cast<Override&>(entry) = w;
+        entry.source = r.source;
+        entry.sweep = r.sweep;
         return true;
     };
     bool changed = false;

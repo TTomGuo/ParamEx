@@ -21,7 +21,7 @@ def extract(root, name, conditions, repeats=(), readback=None):
         devices.append({'name': f'D{length}', 'geometry': {'lengthUm': length},
                         'files': [{'path': path.name, 'family': 'TLM'}]})
     session = root / f'{name}.paramex'
-    session.write_text(json.dumps({'version': 2, 'fallbackVds': .051, 'cohorts': [{'name': 'Audit', 'geometry': {'widthUm': 100, 'ci': 20},
+    session.write_text(json.dumps({'version': 2, 'tlmFallbackVds': .051, 'cohorts': [{'name': 'Audit', 'geometry': {'widthUm': 100, 'ci': 20},
         'substrates': [{'name': 'S', 'devices': devices}]}]}))
     out = root / name
     run = subprocess.run([exe, '--extract', session, '--out', out], timeout=25, capture_output=True)

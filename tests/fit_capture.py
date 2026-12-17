@@ -28,7 +28,7 @@ def exercise(root, binary, protected_pid):
         rows.append(f'{-t},{-1e-7 * (10**(t-1) if t < 1 else t*t)},1e-12')
     (root / 'transfer.csv').write_text('\n'.join(rows))
     session = root / 'fit.paramex'
-    session.write_text('{"version":2,"cohorts":[{"name":"C","geometry":{"ciSource":"Stack","epsilonR":3.9,"thicknessNm":100},"substrates":[{"name":"S","devices":[{"name":"D","files":[{"path":"transfer.csv"}]}]}]}]}')
+    session.write_text('{"version":2,"cohorts":[{"name":"C","geometry":{"ciSource":"Stack","layers":[{"epsilonR":3.9,"thicknessNm":100}]},"substrates":[{"name":"S","devices":[{"name":"D","files":[{"path":"transfer.csv"}]}]}]}]}')
 
     def replay(pid, exited, invalid_close=False):
         h = wait(lambda: window(pid, 'ParamEx.Studio'), 'owned Studio on private desktop')
@@ -145,7 +145,7 @@ def exercise(root, binary, protected_pid):
         for i, y in enumerate((448, 720)):  # Below the plot, then outside the client.
             drag(i)
             pointer(0x202, target, y, False)
-            assert not editor(), 'VT release opened a reason editor'
+            assert not editor(), 'VT release opened an editor'
             assert gui().capture is None, 'VT release retained capture'
             wait(lambda: title(h).startswith('• '), 'VT release did not mark session dirty')
             limits = wait(fit, 'committed VT limits')
@@ -175,9 +175,10 @@ def exercise(root, binary, protected_pid):
         wait(lambda: title(h).startswith('• ') and same_fit(panned), 'outside release did not commit the panned VT range')
         print(f'PASS: outside release applied both VT limits {base} -> {panned}')
         override = save_override()
-        assert 'reason' not in override and override['xMin'] < override['xMax'], override
+        assert set(override) == {'source', 'sweep', 'metric', 'branch', 'xMin', 'xMax'}
+        assert override['xMin'] < override['xMax'], override
         assert all(override[k] == trimmed[k] + 2 for k in ('xMin', 'xMax')), (trimmed, override)
-        print(f'PASS: saved exact VT bounds {override["xMin"]} .. {override["xMax"]} in place, no reason')
+        print(f'PASS: saved exact VT bounds {override["xMin"]} .. {override["xMax"]} in place')
         original = session.read_bytes()
         copy = root / 'fit copy.paramex'
         click(h, 195, 23)  # Save menu

@@ -8,25 +8,15 @@
 namespace px {
 namespace {
 using View = std::string_view;
-bool legacySweep(View name) {
-    if (name.empty() || asciiLower(name.front()) != 'c') return false;
-    name.remove_prefix(1);
-    if (name.starts_with('-'))
-        name.remove_prefix(1);
-    else if (name.starts_with("–"))
-        name.remove_prefix(View("–").size());
-    return asciiEqual(name, "f") || asciiEqual(name, "v");
-}
 struct Dimension {
     const char* name;
     double Geometry::* field;
 };
 constexpr Dimension fields[] = {
     {"widthUm", &Geometry::widthUm}, {"lengthUm", &Geometry::lengthUm}, {"ci", &Geometry::ci}};
-bool validate(const Override& r, Text& error) {
-    if (r.metric.empty() || r.branch.empty() || !std::isfinite(r.xMin) || !std::isfinite(r.xMax) ||
-        r.xMin >= r.xMax) {
-        error = "fit override requires metric, branch and ordered finite bounds";
+bool validate(const Review& r, Text& error) {
+    if (r.source.empty() || !r.valid()) {
+        error = "fit override requires source, fit metric, branch and ordered finite bounds";
         return false;
     }
     return true;
@@ -118,29 +108,23 @@ struct Reader {
                 return;
             }
         }
-        const bool legacy = legacySweep(g.ciSource);
+        if (!g.ciSource.empty() && g.ciSource != "Manual" && g.ciSource != "Stack") {
+            error = "Expected Manual or Stack for geometry ciSource";
+            return;
+        }
         for (auto f : fields) {
             g.*f.field = numericField(*obj, f.name);
-            if (legacy && f.field == &Geometry::ci && !(g.ci > 0)) g.ci = missing;
             if (std::isfinite(g.*f.field) && g.*f.field <= 0) {
                 error = Text("nonpositive geometry ") + f.name;
                 return;
             }
         }
-        auto readLayer = [&](Json& row, Text label) {
+        for (auto& row : listField(*obj, "layers", false)) {
             DielectricLayer layer{numericField(row, "epsilonR"), numericField(row, "thicknessNm"),
-                                  std::move(label)};
+                                  textField(row, "label")};
             if (layer.epsilonR <= 0 || layer.thicknessNm <= 0) error = "nonpositive dielectric layer";
             if (!layer.blank()) g.layers.push_back(std::move(layer));
-        };
-        if (obj->find("layers")) {
-            for (auto& row : listField(*obj, "layers")) readLayer(row, textField(row, "label"));
-            obj->take("epsilonR", error);
-            obj->take("thicknessNm", error);
-        } else
-            readLayer(*obj, {});
-        for (auto key : {"areaCm2", "ciPath", "ciSweep", "ciOwner"}) obj->take(key, error);
-        if (legacy) g.ciSource = g.ci > 0 ? "Manual" : "";
+        }
         g.extra = remaining(*obj);
     }
     void readSource(Json& obj, Source& s) {
@@ -155,28 +139,20 @@ struct Reader {
         for (char& c : s.sha256) c = asciiLower(c);
         s.lengthUm = numericField(obj, "lengthUm");
         if (s.lengthUm <= 0) error = "Nonpositive source lengthUm";
-        obj.take("expectsCv", error);
         s.extra = remaining(obj);
     }
     void readReview(Json& obj, Review& r) {
         r.metric = textField(obj, "metric", true);
         r.branch = textField(obj, "branch", true);
-        // Normalize only the old return-leg labels, including numbered cycles.
-        constexpr View legacy = "Reverse";
-        const bool numbered = r.branch.starts_with("Reverse ") && r.branch.size() > legacy.size() + 1 &&
-                              r.branch.find_first_not_of("0123456789", legacy.size() + 1) == Text::npos;
-        if (r.branch == legacy || numbered) r.branch.replace(0, legacy.size(), "Backward");
-        r.source = textField(obj, "source");
+        r.source = textField(obj, "source", true);
         r.sweep = textField(obj, "sweep");
         r.xMin = numericField(obj, "xMin");
         r.xMax = numericField(obj, "xMax");
-        r.reason = textField(obj, "reason");
-        r.extra = remaining(obj);
         if (error.empty()) validate(r, error);
     }
     Session session(Json& root) {
         const double version = numericField(root, "version");
-        if (std::isfinite(version) && version != 2 && version != 3) {
+        if (version != 2) {
             error = "unsupported session version";
             return {};
         }
@@ -195,15 +171,12 @@ struct Reader {
                     auto& d = sub.devices.emplace_back();
                     d.name = textField(dev, "name", true);
                     readGeometry(dev, d.geometry);
-                    d.reviewed = boolField(dev, "reviewed");
                     d.excluded = boolField(dev, "excluded");
                     for (auto& f : listField(dev, "files")) {
-                        if (auto* family = f.find("family"); family && legacySweep(family->text)) continue;
                         readSource(f, d.files.emplace_back());
                         if (!error.empty()) return {};
                     }
                     for (auto& r : listField(dev, "overrides", false)) {
-                        if (auto* branch = r.find("branch"); branch && legacySweep(branch->text)) continue;
                         readReview(r, d.overrides.emplace_back());
                         if (!error.empty()) return {};
                     }
@@ -213,7 +186,6 @@ struct Reader {
             }
             c.extra = remaining(co);
         }
-        root.take("referenceHz", error);
         s.extra = remaining(root);
         if (!error.empty() || !checkHierarchy(s, error)) return {};
         return s;
@@ -285,13 +257,12 @@ public:
     }
     void review(const Review& r) {
         if (!error.empty() || !validate(r, error)) return;
-        object(r.extra);
+        object({});
         text("metric", r.metric);
         text("branch", r.branch);
         real("xMin", r.xMin);
         real("xMax", r.xMax);
-        if (r.hasReason()) text("reason", r.reason);
-        if (!r.source.empty()) path("source", r.source);
+        path("source", r.source);
         if (!r.sweep.empty()) text("sweep", r.sweep);
         out += '}';
     }
@@ -322,10 +293,6 @@ Text writeSession(const Session& s, Text& error, MapPath mapPath, const void* co
                 w.object(d.extra);
                 w.text("name", d.name);
                 w.geometry(d.geometry);
-                if (d.reviewed) {
-                    w.key("reviewed");
-                    w.out += "true";
-                }
                 if (d.excluded) {
                     w.key("excluded");
                     w.out += "true";
@@ -352,7 +319,7 @@ Geometry inheritGeometry(const Geometry& cohort, const Geometry& device) {
     if (device.regime != Regime::auto_) result.regime = device.regime;
     if (!device.layers.empty()) result.layers = device.layers;
     if (!device.ciSource.empty()) result.ciSource = device.ciSource;
-    if (device.ciSource == "Stack" || device.ciSource == "stack") result.ci = missing;
+    if (device.ciSource == "Stack") result.ci = missing;
     if (!std::isfinite(device.ci) && device.ciSource != cohort.ciSource && !device.ciSource.empty())
         result.ci = missing;
     return result;

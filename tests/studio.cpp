@@ -214,7 +214,7 @@ void test_studio() {
         view.message.clear();
         doc.results[0].analysis.curves = std::move(curves);
         Text error;
-        CHECK(doc.review(0, {"VT", "Forward", vt.xMin, vt.xMax, {}}, error));
+        CHECK(doc.review(0, {"VT", "Forward", vt.xMin, vt.xMax}, error));
         view.invalidate();
         const auto& plot = StudioTestAccess::layout(view, doc).plots.front();
         CHECK(plot.resetAct == Act::reset && plot.resetIndex == 0);
@@ -504,7 +504,6 @@ void test_studio() {
             CHECK(!r.analysis.metrics.empty() && r.analysis.diagnostics.empty());
             CHECK(std::all_of(r.analysis.metrics.begin(), r.analysis.metrics.end(),
                               [](const Metric& m) { return m.status == "Auto" && std::isfinite(m.value); }));
-            CHECK(w.device(size_t(&r - w.results.data()))->reviewed == (r.device == "TFT A02"));
         } else if (r.device == "TFT A03") {
             CHECK(std::any_of(r.analysis.metrics.begin(), r.analysis.metrics.end(), [](const Metric& m) {
                 return m.key == "SS" && m.status == "Err" && !std::isfinite(m.value) &&
@@ -824,9 +823,6 @@ void test_studio() {
     view.key(w, 'K', false);
     CHECK(view.selected == 0);
     auto* d = w.device(view.selected);
-    bool reviewed = d->reviewed;
-    view.key(w, 'R', false);
-    CHECK(d->reviewed == reviewed);
     view.key(w, 'B', false);
     view.key(w, 0, false);
     auto h = view.handle("VT", true);
@@ -847,7 +843,6 @@ void test_studio() {
     CHECK(view.up(w, x - 12, y) == StudioAction::none);
     px::Text error;
     CHECK(w.dirty() && d->overrides.size() == 1 && d->overrides.front().branch == "Backward");
-    CHECK(d->overrides.front().reason.empty());
     CHECK(!ui::findMetric(w.results.front(), "VT", "Forward")->manual);
     const auto* moved = ui::findMetric(w.results.front(), "VT", "Backward");
     CHECK(moved && moved->manual && std::isfinite(moved->value));
@@ -859,7 +854,6 @@ void test_studio() {
     CHECK(w.save(reviewedPath, error));
     Workspace reopened;
     CHECK(reopened.load({&reviewedPath, 1}, error));
-    CHECK(reopened.device(0)->overrides.front().reason == d->overrides.front().reason);
     CHECK(reopened.device(0)->overrides.front().xMax == d->overrides.front().xMax);
     auto backwardVt = [](const Workspace& state) -> const Metric& {
         const auto& values = state.results.front().analysis.metrics;
@@ -886,12 +880,9 @@ void test_studio() {
     CHECK(upper != rendered.targets.end() && upper->r.y < view.handle("VT", true).y);
     CHECK(click(view, w, upper->r.x + 5, upper->r.y + 8) == StudioAction::edit);
     CHECK(!view.commit(w, "99", error));
-    const Override legacy{"vt", "Forward", -10, -4.5, "Exclude the shoulder"};
-    CHECK(w.review(view.selected, legacy, error));
     CHECK(view.commit(w, "−4.25123456789", error));
     const auto* typed = ui::findMetric(w.results.front(), "VT", "Forward");
     CHECK(typed && typed->manual && typed->xMax == -4.25123456789);
-    CHECK(d->overrides.front().reason == legacy.reason);
     const auto& ss = rendered.bands.back();
     CHECK(ss.metric == "SS");
     const float ssY = ss.frame.y + ss.frame.h / 2;
@@ -946,7 +937,7 @@ void test_studio() {
     const auto& overrides = w.device(view.selected)->overrides;
     auto window = std::find_if(overrides.begin(), overrides.end(), [](auto& o) { return o.metric == "gds"; });
     CHECK(window != overrides.end() && window->branch == "VGS=-8 V" && window->xMin > -18 && window->xMin < -16);
-    CHECK(window->reason.empty() && ui::findMetric(w.results[view.selected], "gds", window->branch)->manual);
+    CHECK(ui::findMetric(w.results[view.selected], "gds", window->branch)->manual);
     view.key(w, '2', false);
     CHECK(view.tlm);
     CHECK(view.selected < w.results.size() && w.results[view.selected].source.empty() &&
@@ -1005,7 +996,7 @@ void test_studio() {
     auto& specific = lot.substrates.front().devices[2];
     inherited.geometry.widthUm = 250;
     inherited.geometry.lengthUm = 25;
-    inherited.geometry.extra = R"("globalWL":1,"note":7)"; // Older sessions copied defaults into devices.
+    inherited.geometry.extra = R"("note":7)";
     specific.geometry.widthUm = 123;
     specific.geometry.lengthUm = 17;
     specific.files.front().lengthUm = 13;

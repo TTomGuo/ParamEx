@@ -41,8 +41,12 @@ struct Geometry {
 struct Override {
     Text metric, branch;
     double xMin = missing, xMax = missing;
-    Text reason;
-    bool hasReason() const { return reason.find_first_not_of(" \t\r\n") != Text::npos; }
+    bool valid() const {
+        const bool fit =
+            metric == "VT" || metric == "SS" || metric == "gds" || metric == "g_ohmic" || metric == "TLM";
+        return fit && branch.find_first_not_of(" \t\r\n") != Text::npos && std::isfinite(xMin) &&
+               std::isfinite(xMax) && xMin < xMax;
+    }
 };
 struct Point {
     double x, y;

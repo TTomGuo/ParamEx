@@ -29,7 +29,6 @@ Fixture::Fixture(bool preview) {
     for (int i = 1; i <= 7; ++i) {
         auto& d = wafer.devices.emplace_back();
         d.name = "TFT A0" + std::to_string(i);
-        d.reviewed = i == 2 || i == 5;
         if (i == 4) {
             source(d, "A04-transfer.xlsx", "Transfer", "Synthetic truncated workbook");
             continue;
@@ -88,7 +87,7 @@ Fixture::Fixture(bool preview) {
             const auto& r = work.results[i];
             if (r.family != "Transfer" || (r.device != "TFT A02" && r.device != "TFT A05")) continue;
             const auto* fit = ui::findMetric(r, "VT", "Forward");
-            CHECK(fit && work.review(i, {"VT", "Forward", fit->xMin, fit->xMax, "Stable slope"}, error));
+            CHECK(fit && work.review(i, {"VT", "Forward", fit->xMin, fit->xMax}, error));
         }
     }
 }

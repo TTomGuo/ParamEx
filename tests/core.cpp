@@ -106,7 +106,7 @@ void test_core() {
 void test_session() {
     px::Text error;
     auto s = readSession(
-        R"({"version":2,"future":true,"cohorts":[{"name":"C","geometry":{"widthUm":100,"ci":8.0625,"ciSource":"Manual"},"substrates":[{"name":"S","devices":[{"name":"D","geometry":{"lengthUm":10},"files":[{"path":"a.csv","futureFile":3}],"overrides":[{"metric":"VT","branch":"Forward","xMin":-10,"xMax":-2,"reason":"Exclude contact kink"}]}]}]}]})",
+        R"({"version":2,"future":true,"cohorts":[{"name":"C","geometry":{"widthUm":100,"ci":8.0625,"ciSource":"Manual"},"substrates":[{"name":"S","devices":[{"name":"D","geometry":{"lengthUm":10},"files":[{"path":"a.csv","futureFile":3}],"overrides":[{"metric":"VT","branch":"Forward","xMin":-10,"xMax":-2,"source":"a.csv","sweep":"a.csv"}]}]}]}]})",
         error);
     auto encoded = writeSession(s, error);
     auto copy = readSession(encoded, error);
@@ -118,40 +118,39 @@ void test_session() {
           parseJson(encoded, error).find("future")->kind == Json::True);
     auto geometry = inheritGeometry(cohort.geometry, dev.geometry);
     CHECK(geometry.lengthUm == 10 && geometry.ci == 8.0625 && geometry.widthUm == 100);
-    CHECK(dev.overrides[0].reason == "Exclude contact kink");
+    CHECK(dev.overrides[0].source == "a.csv" && dev.overrides[0].sweep == "a.csv");
     auto rejectPath = [](const px::Text&, const void*, px::Text& why) -> px::Text {
         why = "Path conversion failed";
         return {};
     };
     CHECK(writeSession(s, error, rejectPath).empty() && error == "Path conversion failed");
-    CHECK(readSession(R"({"cohorts":false})", error).cohorts.empty() &&
+    CHECK(readSession(R"({"version":2,"cohorts":false})", error).cohorts.empty() &&
           error == "Unexpected JSON value type for field cohorts");
     auto& window = s.cohorts[0].substrates[0].devices[0].overrides[0];
-    window.reason = "  ";
-    for (auto key : {"VT", "vt", "SS", "Ci", "gds", "TLM"}) {
+    for (auto key : {"VT", "SS", "g_ohmic", "gds", "TLM"}) {
         window.metric = key;
         window.xMin = -3.141592653589793;
         window.xMax = std::nextafter(window.xMin, 0.);
         auto bytes = writeSession(s, error);
-        CHECK(error.empty() && bytes.find("\"reason\"") == Text::npos);
+        CHECK(error.empty());
         auto reopened = readSession(bytes, error);
         CHECK(error.empty());
         const auto& saved = reopened.cohorts.at(0).substrates.at(0).devices.at(0).overrides.at(0);
-        CHECK(saved.xMin == window.xMin && saved.xMax == window.xMax && saved.reason.empty());
+        CHECK(saved.xMin == window.xMin && saved.xMax == window.xMax && saved.metric == key);
         window.xMax = window.xMin;
         CHECK(writeSession(s, error).empty() && error.find("bounds") != Text::npos);
     }
     auto nested = readSession(
-        R"({"cohorts":[{"name":"A","substrates":[{"name":"S","devices":[{"name":"D","files":[],"geometry":{"future":{"":[null,"☃"]}}},{"name":"E","files":[]}]}]},{"name":"B","substrates":[{"name":"S","devices":[{"name":"D","files":[]}]}]}]})",
+        R"({"version":2,"cohorts":[{"name":"A","substrates":[{"name":"S","devices":[{"name":"D","files":[],"geometry":{"future":{"":[null,"☃"]}}},{"name":"E","files":[]}]}]},{"name":"B","substrates":[{"name":"S","devices":[{"name":"D","files":[]}]}]}]})",
         error);
     auto fromNested = readSession(writeSession(nested, error), error);
     CHECK(fromNested.cohorts.size() == 2 && fromNested.cohorts[0].substrates[0].devices.size() == 2);
     CHECK(fromNested.cohorts[0].substrates[0].devices[0].geometry.extra == "\"future\":{\"\":[null,\"☃\"]}");
     for (
         auto duplicate :
-        {R"({"cohorts":[{"name":"A","substrates":[]},{"name":"A","substrates":[]}]})",
-         R"({"cohorts":[{"name":"C","substrates":[{"name":"A","devices":[]},{"name":"A","devices":[]}]}]})",
-         R"({"cohorts":[{"name":"C","substrates":[{"name":"S","devices":[{"name":"A","files":[]},{"name":"A","files":[]}]}]}]})"}) {
+        {R"({"version":2,"cohorts":[{"name":"A","substrates":[]},{"name":"A","substrates":[]}]})",
+         R"({"version":2,"cohorts":[{"name":"C","substrates":[{"name":"A","devices":[]},{"name":"A","devices":[]}]}]})",
+         R"({"version":2,"cohorts":[{"name":"C","substrates":[{"name":"S","devices":[{"name":"A","files":[]},{"name":"A","files":[]}]}]}]})"}) {
         CHECK(readSession(duplicate, error).cohorts.empty() && error.starts_with("Duplicate session name"));
     }
 }
