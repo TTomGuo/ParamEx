@@ -43,7 +43,7 @@ jobs:
       - name: Check documentation, gallery pixels and CLI example
         env:
           PYTHONUTF8: "1"
-        run: uv run --no-project --python 3.12 --with pillow==11.3.0 python build/check-docs.py obj/previews
+        run: uv run --no-project --python 3.12 --with pillow==11.3.0 python build/check-docs.py obj/previews --allow-font-drift
       - name: Package and verify PE product version
         id: package
         env:

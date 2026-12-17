@@ -1,14 +1,16 @@
 """Verify the checkout, tagged history and gallery against a clean Studio preview build."""
+from functools import reduce
+from itertools import zip_longest
 from pathlib import Path
+import argparse
 import csv
 import math
 import posixpath
 import re
 import subprocess
-import sys
 import tempfile
 
-from PIL import Image
+from PIL import Image, ImageChops, ImageStat
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -27,15 +29,19 @@ def releases(docs):
     header = (ROOT / "src/core/version.h").read_text()
     version = ".".join(re.search(r"format\((\d+), (\d+), (\d+)\)", header).groups())
     for path in ("README.md", "ARCHITECTURE.md", "UI_DESIGN.md", "docs/manual.md"):
-        require(docs[path].startswith("# ParamEx " + version), f"Wrong version in {path}")
+        require(re.match(rf"# ParamEx {re.escape(version)}(?:\s|$)", docs[path]), f"Wrong version in {path}")
     tags = git("for-each-ref", "--sort=-version:refname", "refs/tags/v*",
                "--format=%(refname:short) %(creatordate:short)")
     notes = re.findall(r"^## \[([\d.]+)\] - (\d{4}-\d\d-\d\d)$", docs["CHANGELOG.md"], re.M)
     require(notes and notes[0][0] == version, "Missing release entry")
+    require(tags, "No release tags found. Fetch the published tags.")
     expected = [f"v{v} {day}" for v, day in notes]
     if expected[0] not in tags:
+        require(not tags[0].startswith(f"v{version} "), f"Git tag {tags[0]} disagrees with changelog {expected[0]}")
         expected = expected[1:]  # The version on the branch may still be awaiting its tag.
-    require(tags and tags == expected, "Changelog disagrees with Git tags or dates. Fetch full history.")
+    # Published tags form a contiguous prefix. Older local tags may be absent.
+    for tag, entry in zip_longest(tags, expected[:len(tags)], fillvalue="<no entry>"):
+        require(tag == entry, f"Git tag {tag} disagrees with changelog {entry}")
     print(f"PASS ParamEx {version}, {len(tags)} tagged releases, {len(notes)} entries")
 
 
@@ -127,7 +133,7 @@ def palette(text, all_docs):
     print(f"PASS {len(tokens)} distinct RGB tokens")
 
 
-def gallery(previews, links, text):
+def gallery(previews, links, text, allow_font_drift=False):
     shots = {"transfer": "light-transfer", "dark": "dark-transfer", "output": "light-output",
              "tlm": "light-tlm", "welcome": "light-welcome"}
     expected = {f"docs/images/{key}.png" for key in shots}
@@ -139,14 +145,23 @@ def gallery(previews, links, text):
             dpi = img.info.get("dpi")
             require(img.format == "PNG" and img.size == (2560, 1600), f"Wrong format or size in {path}")
             require(dpi and all(abs(d - 192) < .02 for d in dpi), f"Wrong PNG density in {path}: {dpi}")
-            return img.convert("RGBA").tobytes()
+            return img.convert("RGBA")
 
     for key, stem in shots.items():
         name = f"preview-qa-{stem}-192.png"
         image = f"docs/images/{key}.png"
         require(f"]({image}) | `{name}`" in text, f"Wrong gallery mapping for {key}")
-        require(pixels(ROOT / image) == pixels(previews / name), f"Preview pixels differ for {image}")
-        print(f"PASS {image} = {name}, 2560 x 1600, 192 DPI, all pixels match")
+        diff = ImageChops.difference(pixels(ROOT / image), pixels(previews / name))
+        total = math.prod(diff.size)
+        bands = diff.split()
+        # Count a pixel once even when several channels differ. Alpha must match exactly.
+        changed = total - reduce(ImageChops.lighter, bands).histogram()[0]
+        mae = sum(ImageStat.Stat(diff).sum[:3]) / (3 * total)
+        stats = f"{changed}/{total} differing pixels, RGB MAE {mae}"
+        require(not bands[3].getbbox(), f"Preview alpha differs for {image}, {stats}")
+        require(changed == 0 or (allow_font_drift and changed * 100 <= total and mae <= 0.5),
+                f"Preview pixels differ for {image}, {stats}")
+        print(f"PASS {image} vs {name}, 2560 x 1600, 192 DPI, {stats}")
 
 
 def example(manual, readme):
@@ -172,16 +187,21 @@ def example(manual, readme):
         print("PASS manual example: five bundle files, 20 µS, 1 µS, 50 kΩ, 1 MΩ and 7 V")
 
 
-def main(previews):
+def main(previews, allow_font_drift=False):
     files = set(git("ls-files"))
     docs = {p: (ROOT / p).read_text(encoding="utf-8") for p in files if p.endswith(".md")}
     releases(docs)
     links = references(docs, files, previews)
     layer_graph(docs["ARCHITECTURE.md"])
     palette(docs["UI_DESIGN.md"], "\n".join(docs.values()))
-    gallery(previews, links, docs["UI_DESIGN.md"])
+    gallery(previews, links, docs["UI_DESIGN.md"], allow_font_drift)
     example(docs["docs/manual.md"], docs["README.md"])
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]).resolve())
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("previews", type=Path)
+    parser.add_argument("--allow-font-drift", action="store_true",
+                        help="Allow Windows font rasterization differences up to 1%% of pixels and 0.5 RGB MAE.")
+    args = parser.parse_args()
+    main(args.previews.resolve(), args.allow_font_drift)
