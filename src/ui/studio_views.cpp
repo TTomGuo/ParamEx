@@ -408,7 +408,7 @@ StudioAction Studio::Impl::activate(Workspace& w, const Target& t) {
         [[fallthrough]];
     case Act::search:
         if (width < Tokens::minSearchWidth) break;
-        menu = Act::none;
+        s.dismissMenu();
         railClosed = false;
         searching = true;
         s.resetCaret();

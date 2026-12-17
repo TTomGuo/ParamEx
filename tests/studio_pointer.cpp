@@ -152,6 +152,14 @@ void selection(Workspace w) {
     auto& u = StudioTestAccess::layout(view, w);
     CHECK(std::ranges::any_of(
         u.items, [&](const Item& i) { return i.text == "V_{GS} = −10 V" && u.picker.contains(i.r.x, i.r.y); }));
+    press(view, w, Act::gate);
+    view.key(w, 'F', true);
+    CHECK(u.menu == Act::none && u.searching);
+    view.key(w, 27, false);
+    press(view, w, Act::gate);
+    view.key(w, 0x70, false);
+    CHECK(u.menu == Act::none && view.guideOpen);
+    view.cancel();
     press(view, w, Act::gateStep, 1);
     CHECK(u.gate == 1);
     view.resize(1280, 800);

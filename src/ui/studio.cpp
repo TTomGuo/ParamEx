@@ -1458,7 +1458,8 @@ StudioAction Studio::key(Workspace& w, unsigned vk, bool ctrl, bool shift) {
         cancelPress();
         if (vk == 27 && wasDragging) return StudioAction::none;
     }
-    if (u.menu == Act::gate && !savePrompt) {
+    // Keep F1 and the workspace shortcuts available as in the other popovers.
+    if (u.menu == Act::gate && !savePrompt && !ctrl && vk != 0x70) {
         u.build(w);
         if (u.menu == Act::gate) {
             u.gateKey(vk);
@@ -1516,7 +1517,7 @@ StudioAction Studio::key(Workspace& w, unsigned vk, bool ctrl, bool shift) {
         if (guideOpen)
             cancel();
         else {
-            u.menu = Act::none;
+            dismissMenu();
             openGuide();
             if (w.results.empty()) u.selectGuidePage(3);
         }
@@ -1555,7 +1556,7 @@ StudioAction Studio::key(Workspace& w, unsigned vk, bool ctrl, bool shift) {
         return StudioAction::none;
     }
     if (ctrl && vk == 'O') {
-        u.menu = Act::none;
+        dismissMenu();
         u.dirty = true;
         if (w.results.empty()) return shift ? StudioAction::loadFiles : StudioAction::loadFolder;
         return shift ? StudioAction::loadFolder : StudioAction::loadFiles;

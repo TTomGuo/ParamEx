@@ -111,7 +111,8 @@ def exercise(root, binary):
             for x, y, shape in ((edges[0], 254, size_we), (sum(edges)/2, 254, move), (620, 512, size_ns)):
                 message(0x201, 1, point(x, y))
                 for key in (16, 17, 18):
-                    message(0x100, key, 1)
+                    message(0x104 if key == 18 else 0x100, key, 1)
+                    message(0x105 if key == 18 else 0x101, key, 0xC0000001)
                     assert capture() == h
                     cursor(1140, 100, shape)
                 message(0x100, 27, 1)
