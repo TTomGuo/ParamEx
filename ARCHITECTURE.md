@@ -50,6 +50,8 @@ flowchart TD
 
 Measurements stay in acquisition order. Missing samples remain gaps. The importer carries source and sweep identity into each fit, so repeated titles, repeated gate voltages and multiple cycles can stay distinct. A reviewed range is scoped to the source, sweep, metric and branch. Its bounds use the horizontal axis units of the fit.
 
+If a saved review names a missing sweep in a readable source, `Workspace::recompute` records a `SourceWarning` for that input. Studio shows the source filename in the navigator notice. `resultTables` writes the warning to Diagnostics with the source identity and blank family, sweep and condition. The measurements, fit status and statistics stay unchanged.
+
 ## Ingestion contracts
 
 **Delimited records.** `.csv` selects comma and `.tsv` selects tab. `.txt` and `.dat` try both grammars. Each decoder records the source spans of quoted fields containing competing separators or line breaks. A punctuation count cannot identify the intended measurement. The first 200 records bound the search for a flat header.
@@ -112,11 +114,15 @@ The UI thread owns the active workspace and the pending `Job`. It makes the sour
 
 `Workspace::save` and `Workspace::bundle` use [same-volume staging](src/ui/publish.cpp). Under a publication lock, ParamEx flushes staged files, checks protected paths and backs up displaced destinations. If a promotion fails, it reverses earlier promotions. Failed rollback retains the staging path in the diagnostic for recovery. This protects against reported I/O failures. A multi-file rename sequence offers no single power-loss transaction.
 
-The CLI writes `results.xlsx`, `Results.csv`, `Summary.csv`, `Diagnostics.csv` and `session.paramex`. Exit 2 indicates a published bundle with missing or failed results, analysis diagnostics or an empty session. Exit 1 indicates a command, load or publication failure. An individual warning alone can accompany exit 0.
+The CLI writes `results.xlsx`, `Results.csv`, `Summary.csv`, `Diagnostics.csv` and `session.paramex`. Exit 2 indicates a published bundle with missing or failed results, source warnings, analysis diagnostics or an empty session. Exit 1 indicates a command, load or publication failure. A warning on an individual metric can accompany exit 0.
 
 ## Window and rendering ownership
 
-Win32 delivers client pixels. The host converts pointer and client dimensions to device-independent pixels (DIP) using the monitor DPI. `Studio::Impl::build` constructs marks, hit targets, traces and review bands in one coordinate space. `Studio::Impl::instrumentStrip` reserves 34 DIP before laying out eligible plots. Native text editors occupy only the numeric part of an inspector cell. The suffix and label remain in the scene.
+Win32 delivers client pixels. The host converts pointer and client dimensions to device-independent pixels (DIP) using the monitor DPI. `Studio::Impl::build` constructs marks, hit targets, traces and review bands in one coordinate space. The caption hit test, cursor lookup, input dispatch and painting refresh that same layout when dirty. The header keeps a separate list of control footprints so disabled and static controls remain client space. `Studio::Impl::instrumentStrip` reserves 34 DIP before laying out eligible plots.
+
+The [branch picker](src/ui/studio_picker.cpp) uses the ordered branch index so Output sweeps with the same gate voltage and opposite drain signs stay distinct. `Studio::Impl::selectGate` handles direct choices, steps, keyboard and wheel input, plot legend and table clicks, and the nearest measured gate from a TLM edit. Only the list highlight changes before keyboard confirmation. Transfer comparisons use distinct included devices with finite drain-current samples. A different sweep from a checked device reuses that device’s slot. Leaving Transfer clears the overlay and its checks.
+
+The [Win32 host](src/app/desktop.cpp) samples an owned pointer position before layout and reuses it for the cursor after editor placement. A client drag keeps its own coordinates and capture, separate from caption buttons and Windows move or size loops. Ordinary held clicks update hover but retain their original command identity. `Studio::Impl::accepts` filters covered hits during panel transitions. The inspector clips targets before applying feedback. Each layout validates the native editor against a visible field. A missing or clipped target cancels the draft and destroys the child window.
 
 `Studio::Impl::chart` keeps a projected plot frame and the index of the source curve. Snapping compares screen distances and reads the corresponding finite sample. A drag owns capture and a draft interval. Release commits through `Workspace::review`. Escape cancels. A manual reset applies to the selected fit and branch. A change to the workspace or layout invalidates the scene. Hover can refresh retained control marks without rebuilding the plots.
 
@@ -158,7 +164,7 @@ From the checkout root with the C++ toolchain and uv installed, run
 uv run --no-project --python 3.12 --with pillow==11.3.0 python build/check-docs.py obj/previews
 ```
 
-[The resilience group](tests/resilience.cpp) mutates text, workbook, session and placement inputs from seed `0x250`. It tests path-conversion faults, locks each output in turn and checks the saved bytes after rollback. Layout checks exercise the branch selectors, plot frames and readout bounds from 96 to 192 DPI. Private-desktop suites exercise capture, document replacement, recent sessions, source menus and Explorer pickers. The optional [scientific oracle](tests/scientific_oracle.py) uses NumPy, openpyxl and the device-processing package.
+[The resilience group](tests/resilience.cpp) mutates text, workbook, session and placement inputs from seed `0x250`. It tests path-conversion faults, locks each output in turn and checks the saved bytes after rollback. [Pointer tests](tests/studio_pointer.cpp) exercise 0, 1, 3 and 101 branches at 96, 120, 144 and 192 DPI, along with comparison, fit bounds and panel transitions. Private-desktop suites exercise capture, document replacement, recent sessions, source menus and Explorer pickers. The [cursor replay](tests/pointer_desktop.py) checks actual cursor handles, `WM_NCHITTEST`, capture ownership and editor dismissal on a private input queue. The optional [scientific oracle](tests/scientific_oracle.py) uses NumPy, openpyxl and the device-processing package.
 
 The [benchmark harness](tests/bench.cpp) accepts `obj\cpp-release\ParamExTests.exe --bench` from the repository root after the build. It warms each batch once, measures 20 passes and replays drag and hover events in a hidden window. Rows marked “incl. Surface” include the presentation call. These timings do not measure physical display latency. Pass a fixed 100-file input directory after `--bench` to reuse the same bytes.
 

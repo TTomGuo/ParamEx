@@ -50,7 +50,7 @@ The gallery below shows a different device. Its high-field fit is valid, but the
 | Flat `.csv` or `.tsv` | Use comma or tab respectively. Put a single unambiguous header within the first 200 records. Keep metadata before the samples. |
 | `.txt` or `.dat` | Both comma and tab grammars are evaluated. If both plausibly describe measurements, verify the separator and save with the corresponding explicit extension. |
 | `.xlsx` | Use one flat table per measurement sheet. Matched `Setup(*)` and `List(*)` sheets share metadata. Keep separate acquisitions on separate sheets. Use measured values or stored numeric results. |
-| `.paramex` | Reopen with the original inputs available. A missing or changed source is diagnosed before it can contribute a new fit. Each fit review needs an explicit sweep. If its name has no match in the source, the diagnostics identify the unapplied review. |
+| `.paramex` | Reopen with the original inputs available. A missing or changed source is diagnosed before it can contribute a new fit. Each fit review needs an explicit sweep. If its name has no match, the source warning in Diagnostics identifies the unapplied review. Family, sweep and condition stay blank on that warning. |
 
 ### What the importer trusts
 
@@ -84,17 +84,19 @@ For example, 100 nm of a material with relative permittivity 3.9 gives about 34.
 
 ## Inspect and review a fit
 
-The 44 DIP command bar also serves as the Windows title bar. On Windows 11 the frame follows the selected theme. Drag an empty area to move the window or double-click it to maximize or restore. Press **F1** or **?** for the Technical Guide. Its Side Peek panel leaves the exposed plots undimmed so you can check a fit alongside its equation. Transitions follow the Windows animation preference and stop when the view settles.
+The 44 DIP command bar also serves as the Windows title bar. On Windows 11 the frame follows the selected theme. Drag an empty area to move the window or double-click it to maximize or restore. Press **F1** or **?** for the Technical Guide. Its Side Peek panel leaves the exposed plots undimmed so you can check a fit alongside its equation. Click a header control once to dismiss the guide. Click again to use the control. The guide and inspector block input to covered content until they finish closing. Transitions follow the Windows animation preference and stop when the view settles.
 
 The navigator shows a result below each device or group. Check the signed bias in the header. The 34 DIP strip above the plots shows values and units for the active branch or gate. It is read-only. A dash marks an unavailable value. Amber and red dots flag warnings and errors. Use the plot or inspector to change a fit. On Transfer plots, the dot labels threshold voltage and the ring labels turn-on voltage when available.
 
 Press **T** or click the moon or sun to switch between light and dark themes. Installed Studio remembers the choice. Below 1160 DIP, **]** opens the inspector over the plots and **Esc** closes it. In a short window, scroll the inspector with the wheel or **Page Up** and **Page Down** to reach the fit bounds. **Exclude Device** stays pinned at the bottom. Press **F** over either plot to focus it, or use its corner icon. Press **F** again or **Esc** to restore both plots. Drag the grip above the results to give either region more space. Double-click the grip to restore the default split. Click **Lot Summary** to collapse or reopen the table. These settings leave the session unchanged.
 
 - **Transfer** uses the **Forward** or **Backward** sweep. **Dual** overlays its partner. Use **Pair** to step through additional cycles. Each sweep retains its own reviewed bounds. The strip continues to report the active branch in Dual.
-- **Output** groups samples by gate voltage. Select the gate button, a legend entry or a result row. Positive and negative drain branches are separate when both occur.
-- **TLM** shows one length fit. Use the corner icon to switch to the gate-bias sweep. Drag the gate slider or edit its value. **Gate** limits rows to that gate and **Sweep** lists all gates. Expand a group to inspect individual source sweeps.
+- **Output** groups samples by gate voltage. The picker, plot legend and Lot Summary rows select the same branch. If a gate has both drain polarities, **−V<sub>D</sub>** and **+V<sub>D</sub>** identify separate fits.
+- **TLM** shows one length fit. Use the corner icon to switch to the gate-bias plot. **Gate** limits the table to the selected gate and **Sweep** lists all gates. Select a row or use the gate picker. Entering a voltage in **Gate V<sub>GS</sub>** selects the closest measured gate, with the first in the list winning a tie. An **Ohmic** branch has no gate voltage to edit. Expand the group to inspect individual source sweeps.
 
-Use **Compare** or press **C** to overlay up to six measurements. Change the checked devices in the navigator. Hover over a legend entry to dim the other traces.
+**Choose a branch.** In Output and TLM groups, click **‹** or **›** to step through the list. The arrows stop at the ends. Click the value for the full list with a check next to the current branch. Scroll long lists with the wheel or **Page Up** and **Page Down**. Use **Enter** to select or **Esc** to cancel. Clicking outside also closes the list. A single branch shows a fixed value. With no branches, the picker disappears.
+
+**Compare Transfer devices.** Click **Compare** or press **C** to overlay up to six devices, including the current one. This requires a measured Transfer trace on the selected device and at least one other device. Excluded devices do not count. Change the checks in the navigator. Choosing another sweep from an included device replaces that trace. Hover over a legend entry to dim the others. Switching to Output or TLM ends the comparison and clears its checks.
 
 Switching workspaces clears search and status filters and restores the last selection in each workspace, including the Transfer or Output view.
 
@@ -106,7 +108,7 @@ Hover inside a plot. The marker snaps to the nearest finite sample on the active
 
 ![TLM length fit with gate selection and lot summary](images/tlm.png)
 
-Drag a blue boundary to resize a voltage interval or drag the shaded interior to pan it. Bounds snap to the sample grid. The fit preview updates as you drag. Release to commit. **Esc** cancels a drag. Click a numeric bound to enter an exact voltage, then press **Enter**. A manual fit can still fail its physical checks. Double-click inside a reviewed window or choose **Reset** to return only that plot and branch to automatic fitting. In the inspector, **Reset to Auto** clears all displayed fit windows. For saved TLM length reviews, the plot reset affects the selected gate.
+Drag a blue boundary to set either limit. When the shaded interval has room to move within the measured range, drag its interior to pan both limits. Bounds snap to the sample grid. The fit preview updates as you drag. Release to commit. **Esc** cancels a drag. An editable number lifts under the pointer and shows an I-beam. Click it to enter an exact voltage, then press **Enter**. R² stays read-only. A manual fit can still fail its physical checks. Double-click inside a reviewed window or choose **Reset** to return only that plot and branch to automatic fitting. In the inspector, **Reset to Auto** clears all displayed fit windows. For saved TLM length reviews, the plot reset affects the selected gate.
 
 ## Extraction equations
 
@@ -217,9 +219,9 @@ Pass one or more measurement paths or a saved session in place of the input dire
 
 | Code | Meaning |
 | --- | --- |
-| 0 | Bundle written without failed metrics or analysis diagnostics. Review individual warning flags as needed. |
+| 0 | Bundle written without failed metrics, source warnings or analysis diagnostics. Review individual warning flags as needed. |
 | 1 | Usage, loading or publication failed. Read standard error and check paths and permissions. |
-| 2 | Bundle written with analysis diagnostics, absent or failed metrics, or an empty session. Inspect the exported records before accepting the run. |
+| 2 | Bundle written with source warnings, analysis diagnostics, absent or failed metrics, or an empty session. Inspect the exported records before accepting the run. |
 
 `results.xlsx` contains Results, Summary and Diagnostics. Their CSV counterparts are `Results.csv`, `Summary.csv` and `Diagnostics.csv`. Summary has two header rows. `session.paramex` records the replay configuration. The CLI performs no interactive installation or update checks.
 
@@ -233,14 +235,15 @@ Pass one or more measurement paths or a saved session in place of the input dire
 | Switch themes | T or the sun or moon button |
 | Move focus and activate a command | Tab or Shift+Tab, then Enter or Space |
 | Focus Filter FETs… or Filter TLM… | Ctrl+F or Ctrl+K |
-| Toggle Compare | C |
+| Compare Transfer devices | C when at least two included devices have measured traces |
 | Toggle navigator / inspector | [ / ] |
 | Focus / restore plots | F, Z or the corner icon, Esc to restore |
 | Resize / reset plots and results | Drag / double-click the divider |
 | FET or TLM workspace (when both are present) | 1 / 2 or Ctrl+1 / Ctrl+2 |
 | Next / previous device or group | J / K or Down / Up |
 | Forward or Backward sweep | A / B, or click Dual for comparison |
-| Change Output or TLM gate | Click a legend entry or result row, step Output gate, drag TLM slider |
+| Step through Output or TLM branches | Tab to the picker, then Left / Right or Home / End. The wheel steps while hovered or focused. |
+| Choose from the branch list | Click the voltage or press Enter, Space or Down on the picker. Use arrows, Home / End or Page Up / Page Down. Enter or Space selects, Esc cancels. |
 | Inspect / resize / pan | Hover sample / drag boundary / drag shaded band |
 | Set exact bound / restore Auto | Click bound / double-click a manual window or use Reset |
 | Include or exclude / copy table | X / Ctrl+C |

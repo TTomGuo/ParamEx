@@ -56,9 +56,13 @@ DirectWrite uses Segoe UI with tabular figures. Titles are 13 DIP, body text 12 
 
 Structural rules are 1 DIP. Rows and fields use a 4 DIP radius, buttons and segment thumbs 6 DIP, floating cards 10–12 DIP. One Direct2D rounded-rectangle falloff provides three shadow levels without bitmap allocation. Thumbs, primary actions, active handles and interactive pills use level 1. Popovers, floating sample readouts and panel edges use level 2. Save and Export use level 3 above a theme-aware scrim. Rail and table rows stay flat.
 
-Cubic ease-out runs on demand for 120–180 ms. Pointer feedback, selected tabs, focus rings, panels and dialogs settle before the frame timer stops. Dragging and sample readouts respond immediately. Studio honors Windows and Remote Desktop animation preferences. WIC previews and tests snap unless a test opts into motion.
+Cubic ease-out runs on demand for 100–180 ms. Pointer feedback, selected tabs, focus rings, panels and dialogs settle before the frame timer stops. Dragging and sample readouts respond immediately. Studio honors Windows and Remote Desktop animation preferences. WIC previews and tests snap unless a test opts into motion.
 
-The arrow is the default for controls, rows and plot chips. Only inline text links use the hand. Editable fields use the I-beam and live plot samples use the crosshair. The 8 DIP fit-edge zones take priority and use `IDC_SIZEWE`, as does the TLM scrubber. The shaded interior uses `IDC_SIZEALL` to pan the whole window. The Lot Summary divider uses `IDC_SIZENS`. Each drag keeps its cursor until release or cancellation.
+Use `IDC_ARROW` over buttons, rows, gate picker segments, R² and read-only chips. Only inline text links use the hand. Editable fields and plot bounds use `IDC_IBEAM`. Only the editable number under the pointer lifts from the chip. Live plot samples use the crosshair.
+
+The 8 DIP fit-edge zones take priority and use `IDC_SIZEWE`. Show `IDC_SIZEALL` only inside an ordered, shaded interval that can translate within the measured range. A full-span fit still has working edges. Elsewhere in the frame, show the crosshair when the plot has a finite sample and the arrow otherwise. The Lot Summary divider uses `IDC_SIZENS`.
+
+A drag keeps its cursor until release or cancellation. Shift, Ctrl and Alt leave the drag intact. Escape, capture loss and resizing cancel it. A held ordinary click still tracks hover and sample motion. Only the original control can appear pressed. Covered or clipped controls have no hover feedback.
 
 **Tab** and **Shift+Tab** move a 2 DIP focus ring. **Enter** or **Space** activates the focused command. Use **Enter** to start typing in the rail filter. Open menus and dialogs limit navigation to their own choices.
 
@@ -76,25 +80,31 @@ Dropping measurements appends them. Dropping a session requests replacement. A f
 
 ## Command header
 
-The 44 DIP command header integrates the Windows title bar. On Windows 11 the frame follows the theme and requests rounded corners. Drag an empty area to move the window, double-click to maximize or restore, or right-click for the system menu. The same gestures work across the top of Welcome. Three 46 DIP caption buttons sit at the right edge in both views.
+The 44 DIP command header integrates the Windows title bar. On Windows 11 the frame follows the theme and requests rounded corners. Drag an empty area to move the window, double-click to maximize or restore, or right-click for the system menu. The same gestures work across the top of Welcome. Three 46 DIP caption buttons sit at the right edge in both views. Painted controls reserve their full footprints from caption drag, including disabled segments, labels, padding and static values.
 
 The header holds the navigator toggle, brand, session and selected device or group. Names shorten in the middle as space narrows. The session area opens Save and Save As. A bullet marks unsaved changes in the session name and window title.
 
-At the normal minimum and above, reserve the full Transfer selector and optional pair slot. Transfer/Output and Gate/Sweep share a left anchor. Breadcrumbs stay inside their own slot. Workspace utilities anchor to the caption divider. Welcome packs theme and guide next to the divider because it has no inspector or export commands.
+At the normal minimum and above, reserve the full Transfer selector and optional pair slot. The 136 DIP Transfer/Output and Gate/Sweep tracks share a left anchor. If the reduced header cannot fit the track and picker together, use a 74 DIP track with Tr/Out or Gate/All. Breadcrumbs stay inside their own slot. Workspace utilities anchor to the caption divider. Welcome packs theme and guide next to the divider because it has no inspector or export commands.
 
-FET offers Transfer and Output. Transfer uses **Forward**, **Backward** and **Dual**. Output selects a gate bias. When space is tight, the sweep selector uses **Fwd**, **Bwd** and **Dual** to leave room for the breadcrumb and the cycle selector. TLM groups show the active bias beside the gate slider. Compare (**C**), theme, guide, the inspector toggle and Export sit on the right with 8 DIP gaps. Export ends 12 DIP before the caption divider. **Export → Replayable session (.paramex)** writes a replayable snapshot.
+Transfer uses **Forward**, **Backward** and **Dual**, abbreviated to **Fwd**, **Bwd** and **Dual** on a tight track. **Compare** appears only on Transfer. Mute it and remove its hit target and Tab stop unless the selected device and at least one other included device have measured Transfer traces. Leaving Transfer clears the comparison and its checks. Keep the theme, guide, inspector and Export commands in place with 8 DIP gaps. Export ends 12 DIP before the caption divider. **Export → Replayable session (.paramex)** writes a snapshot without changing the active document.
+
+### Gate picker
+
+Output and TLM groups use the same command slot, 8 DIP after the mode track. The rounded surface measures 164 × 28 DIP, or 136 × 28 DIP below 1160 DIP. Use a 6 DIP radius, a 1 DIP edge and two hairline dividers. The 28 DIP end buttons step backward and forward. The center shows the gate in primary ink with a downward chevron. Use the smaller label size to fit signed values on compact tracks. For longer labels, preserve voltage and polarity first. Tint only the segment under the pointer. End buttons stop at the first and last branch and use gray ink when disabled.
+
+A single branch becomes a static value without chevrons, focus or hover. Omit the picker for an empty list. Multiple branches share one Tab stop. **Left** and **Right** step, **Home** and **End** jump to the ends, and the wheel steps when hovered or focused. **Enter**, **Space** or **Down** opens an anchored list with a checkmark on the active branch. Show up to 12 rows of 28 DIP each. List entries retain signed drain polarity and the Ohmic label. Use the wheel, arrows, **Page Up**, **Page Down**, **Home** or **End** to navigate. Click a row or use **Enter** or **Space** to select. **Esc** or an outside click dismisses the list.
 
 ## Device navigator
 
 The 244 DIP navigator collapses to 52 DIP with **[**. Press **Ctrl+F** or **Ctrl+K** to dismiss popovers, reopen the navigator and focus **Filter FETs…** or **Filter TLM…**. Below 756 DIP wide, the forced 52 DIP rail has no filter field. Entering that layout clears the query and focus. Both search shortcuts stay inactive until the field can be shown. The caret stays visible while typing and follows the Windows blink setting when idle. Only mixed lots show **FET · N** and **TLM · M** above search. Each count covers the whole lot. Switching clears search and status filters and restores the selected sweep or array. Single-family lots put search at the top. The **All · Auto · Manual · Flagged** filters sit below search. Their widths follow the labels with equal horizontal padding. **Open Lot** stays at the bottom.
 
-- FET and TLM rows share a 50 DIP pitch and 10 DIP side insets. Filter widths reserve the larger tab count. Status badges and Compare checks leave the Out target fixed. Compare supports up to six compatible traces including the active device.
+- FET and TLM rows share a 50 DIP pitch and 10 DIP side insets. Filter widths reserve the larger tab count. The full row reveals the remove action on hover where available. Status badges and Compare checks leave the Out target fixed. **C** toggles comparison of up to six Transfer devices including the active device. A second sweep from the same peer replaces its trace in place.
 - Expand a group to inspect members. Right-click for source identity, location, inclusion and removal. Removing a record leaves its file intact.
 - Long notices above Open Lot scroll independently of the device list. A rejected source without curves shows a reason in the stage.
 
 ## Inspector A and gate capacitance
 
-The 268 DIP inspector toggles with **]**. **Device Geometry** pairs a 76 DIP label with a 156 × 28 DIP cell across an 8 DIP gap. Rows use a 35 DIP pitch. The **Dielectric** disclosure sits directly below **Gate Cₒₓ** and expands the stack in place, above **Cₒₓ → All** and the section divider. Each editable cell opens a native Windows editor. Enter or Tab commits a valid value, Escape cancels and an invalid explicit commit retains focus. Clicking outside commits valid text or discards an invalid draft.
+The 268 DIP inspector toggles with **]**. **Device Geometry** pairs a 76 DIP label with a 156 × 28 DIP cell across an 8 DIP gap. Rows use a 35 DIP pitch. The **Dielectric** disclosure sits directly below **Gate Cₒₓ** and expands the stack in place, above **Cₒₓ → All** and the section divider. Each editable cell opens a native Windows editor. Enter or Tab commits a valid value, Escape cancels and an invalid explicit commit retains focus. Clicking outside commits valid text or discards an invalid draft. If a layout change hides or clips the target, close the editor and discard its draft.
 
 **Apply W/L → All** applies dimensions across the current cohort. **Cₒₓ → All** applies normalization independently. Individual edits remain local. The **Cₒₓ calculator** supports up to four dielectric layers with optional labels, relative permittivity and thickness in nm. Complete layers combine in series. Blank rows have no effect and partial layers cannot supply capacitance. TLM exposes gate voltage or individual length, width, capacitance and fallback drain bias.
 
@@ -123,8 +133,8 @@ The strip reserves 12 DIP on each side. Muted 10.5 DIP semibold labels, primary 
 | Analysis | Selection | Plots |
 | --- | --- | --- |
 | Transfer | Forward, Backward, Dual and the active pair | Threshold and mobility alongside subthreshold swing and leakage |
-| Output | Gate button, legend or table row | Drain sweeps and the active high-field tangent |
-| TLM | Selected gate or sweep, slider and group members | Length regression, gate-bias sweep or a raw source |
+| Output | Gate picker, legend or Lot Summary row | Drain sweeps and the active high-field tangent |
+| TLM | Gate picker, numeric gate entry, Lot Summary row or group member | Length regression, gate-bias sweep or a raw source |
 
 Plot headers reserve room for Reset so switching devices keeps the fit chip and zoom control anchored. If the full chip will not fit between the 12 DIP plot insets, the chip drops R² and fits both editable limits in the remaining width. Focus the plot to see the full chip. **Copy TSV** stays at the right of the drawer header. The threshold dot and turn-on ring carry voltage tags. **F** or **Z** focuses the Transfer plot under the pointer, defaulting to the first plot. Use the same key or **Esc** to return. In a TLM group, the corner control switches between length and gate-bias plots.
 
@@ -140,7 +150,7 @@ Columns share a 12 DIP gap across headers, values and statistics. Overall places
 
 ## Technical Guide and confirmation
 
-**F1** or **?** opens the Technical Guide to the current analysis in a right-hand Side Peek panel up to 680 DIP wide. It slides in below the command header over 180 ms without dimming the plots. Page changes cross-fade over 140 ms. Wheel scrolling reaches its target in 140 ms. A 56 DIP header holds the title, version and close button. Beneath it, a single segmented control selects Transfer, Output, TLM or Shortcuts. Press **1–4** to jump to a page or **←** and **→** to cycle. **Esc**, **F1**, the close button or a click outside dismisses the guide.
+**F1** or **?** opens the Technical Guide to the current analysis in a right-hand Side Peek panel up to 680 DIP wide. It slides in below the command header over 180 ms without dimming the plots. Page changes cross-fade over 140 ms. Wheel scrolling reaches its target in 140 ms. A 56 DIP header holds the title, version and close button. Beneath it, a single segmented control selects Transfer, Output, TLM or Shortcuts. Press **1–4** to jump to a page or **←** and **→** to cycle. **Esc**, **F1**, the close button or a click outside dismisses the guide. Clicking a header command dismisses the guide without firing the command. The guide and inspector block input to covered content throughout their exit animations.
 
 The reading column has 28 DIP side margins. Measurement pages start with a two-column table of inputs and rules. Each formula group has a short explanation and a full-width equation band. Shortcuts groups keycaps by task, followed by summary statistics and supported files. A fixed 48 DIP footer keeps update actions available while scrolling.
 
