@@ -318,7 +318,7 @@ void Studio::resetWorkspace(Workspace& w) {
     impl->folded.clear();
     impl->stackOpen = false;
     impl->stackReveal = impl->guideSlide = {};
-    impl->workspacePill = {};
+    impl->workspacePill = impl->branchPill = {};
     impl->lastFetRow = impl->lastTlmRow = Str::npos;
     impl->enterTab(false, Str::npos);
     impl->lists(w); // Resolve the initial selection before reporting the load outcome.
@@ -1290,7 +1290,8 @@ bool Studio::move(Workspace& w, float x, float y) {
         if (item.mark != Mark::boundText || item.flags / 2 != u.dragging) continue;
         const bool high = (item.flags & 1) != 0;
         if ((high ? previousRight != b.right : previousLeft != b.left) &&
-            u.measure.advance(boundValue(high ? b.right : b.left) + item.text, item.size, item.inspectorBound) > item.r.w)
+            ((item.inspectorBound && item.size < Tokens::body) ||
+             u.measure.advance(boundValue(high ? b.right : b.left) + item.text, item.size, item.inspectorBound) > item.r.w))
             u.touch();
     }
     return true;

@@ -418,11 +418,17 @@ StudioAction Studio::Impl::activate(Workspace& w, const Target& t) {
     case Act::sweep:
         sweep = t.index != 0;
         break;
-    case Act::branch:
-        if (t.index != (both ? branches.size() : branchIndex)) stageReveal = {};
+    case Act::branch: {
+        // A sweep selection also finishes any in-flight device reveal.
+        if (stageReveal.value < 1) stageReveal = {-1};
+        // The same three slots are reused for every sweep pair.
+        const int previous = both ? 2 : int(branchIndex % 2);
         both = t.index == branches.size();
         if (!both) branchIndex = t.index;
+        const int next = both ? 2 : int(branchIndex % 2);
+        if (std::abs(next - previous) > 1) branchPill = {};
         break;
+    }
     case Act::gate:
         if (!branches.empty()) gate = (gate + 1) % branches.size();
         break;

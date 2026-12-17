@@ -244,8 +244,15 @@ void Studio::Impl::lists(Workspace& w) {
         for (const auto& c : curvesFor(r, key)) branches.push_back(c.branch);
     }
     if (gate >= branches.size()) gate = 0;
-    if (branchIndex >= branches.size()) branchIndex = 0;
-    if (branches.size() < 2) both = false;
+    if (branchIndex >= branches.size()) {
+        branchIndex = 0;
+        branchPill = {};
+    }
+    // The last pair may have only a Forward sweep.
+    if (branchIndex / 2 * 2 + 1 >= branches.size()) {
+        both = false;
+        branchPill = {};
+    }
 }
 void Studio::Impl::rail(Workspace& w) {
     auto r = s.layout.rail;
@@ -641,8 +648,11 @@ void Studio::Impl::inspectorFits(Workspace& w, float y, bool transfer) {
             const R bound{valueX + side * (boxW + gutter), y, boxW, Tokens::controlH};
             const auto index = i * 2 + side;
             const R numberBox = inspectorInput({bound, Act::bound, index, 0, 8}, {}, true);
-            add(Mark::boundText, centeredLine(numberBox, measure.layout("0", 12, true)),
-                colors[primary], 12, int(index)).inspectorBound = true;
+            const auto value = boundValue(side ? b.right : b.left);
+            const float advance = measure.advance(value, Tokens::body, true);
+            const float size = advance > numberBox.w ? Tokens::body * (numberBox.w - 1) / advance : Tokens::body;
+            add(Mark::boundText, centeredLine(numberBox, measure.layout(value, size, true)),
+                colors[primary], size, int(index)).inspectorBound = true;
         }
         y += rowStep;
     }

@@ -381,7 +381,7 @@ struct Studio::Impl {
     void readout(const Result&);
     void stage(Workspace&);
     void inspect(const Result&, R);
-    void chart(const Result&, R, ui::Plot kind, Str branch);
+    void chart(const Result&, R, ui::Plot kind, Str branch, float widestChip = 0);
     void dropdown();
     Text svg(Text& error) const;
     size_t fitPath(int index, Point (&path)[3]) const;

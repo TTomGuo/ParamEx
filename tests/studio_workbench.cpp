@@ -869,6 +869,81 @@ void checkCursors(Workspace w) {
     u.build(w);
     CHECK(u.plots.back().frame.contains(cx, hy) && view.cursorAt(cx, hy) == Cursor::arrow);
 }
+void checkBranchSwitches() {
+    using namespace ui;
+    Fixture data(true);
+    auto& w = data.work;
+    Text error;
+    CHECK(w.review(0, {"VT", "Backward", -9.95, -.0004231, "Wide fit"}, error));
+    auto& peer = w.results[2].analysis;
+    std::erase_if(peer.curves, [](const auto& c) { return c.branch == "Backward"; });
+    std::erase_if(peer.metrics, [](const auto& m) { return m.branch == "Backward"; });
+
+    Studio view;
+    view.resize(1558, 800);
+    auto& u = StudioTestAccess::layout(view, w);
+    view.animationsEnabled = true;
+    auto snapped = [&](size_t index) {
+        const auto slot = target(view, w, Act::branch, index);
+        CHECK(std::ranges::any_of(u.items, [&](const Item& i) {
+            return i.mark == Mark::fill && i.color == u.colors[selection] && i.r.x == slot.x &&
+                   i.r.y == slot.y && i.r.w == slot.w;
+        }));
+    };
+    const auto frame = u.bands.front().frame;
+    const auto chipY = u.bands.front().chip.y;
+    for (size_t index : {2u, 0u, 1u, 2u, 1u, 0u}) {
+        const auto previous = u.both ? u.branches.size() : u.branchIndex;
+        press(view, w, Act::branch, index);
+        u.build(w);
+        CHECK(u.stageReveal.value == 1);
+        if ((previous == 0 && index == 2) || (previous == 2 && index == 0)) snapped(index);
+        CHECK(u.bands.size() == 2);
+        for (const auto& b : u.bands) {
+            CHECK(b.frame.y == frame.y && b.frame.h == frame.h);
+            CHECK(b.chip.y == chipY);
+        }
+        for (const auto& i : u.items) {
+            if (!i.inspectorBound) continue;
+            const auto& b = u.bands[i.flags / 2];
+            const auto value = boundValue(i.flags & 1 ? b.right : b.left);
+            CHECK(u.measure.advance(value, i.size, true) <= i.r.w);
+            if (value.find("×") == Text::npos) CHECK(i.size == 12);
+        }
+        view.advanceAnimations(u.frameMs + 200);
+        u.build(w);
+    }
+    press(view, w, Act::compare);
+    u.build(w);
+    CHECK(u.compared.size() == 2 && u.compared.front() == 2);
+    press(view, w, Act::check, u.compared.back());
+    press(view, w, Act::branch, 2);
+    u.build(w);
+    CHECK(u.overlay.size() == 2 && target(view, w, Act::legend, 1).w);
+    const auto compared = u.bands.front().frame;
+    CHECK(compared.y == frame.y + 24);
+    press(view, w, Act::branch, 1);
+    u.build(w);
+    CHECK(std::ranges::none_of(u.targets, [](const Target& t) { return t.act == Act::legend; }));
+    for (const auto& b : u.bands) CHECK(b.frame.y == compared.y && b.frame.h == compared.h);
+    view.advanceAnimations(u.frameMs + 200);
+    u.build(w);
+    view.resetWorkspace(w);
+    snapped(0);
+    press(view, w, Act::branch, 2);
+    u.build(w);
+    view.advanceAnimations(u.frameMs + 200);
+    u.build(w);
+    press(view, w, Act::device, 2);
+    snapped(0);
+    CHECK(u.branches.size() == 1 && !u.both);
+    press(view, w, Act::device, 0);
+    u.build(w);
+    CHECK(u.stageReveal.value == 0);
+    view.key(w, 'B', false);
+    u.build(w);
+    CHECK(u.stageReveal.value == 1);
+}
 void checkMotionAndInput(const Workspace& fixture) {
     using namespace ui;
     unsigned char mask[]{0x10, 0, 0, 0, 0xef, 0x10};
@@ -969,7 +1044,7 @@ void checkMotionAndInput(const Workspace& fixture) {
     frame(90);
     CHECK(!view.animating() && u.colors == u.themeColors[0]);
 
-    press(view, w, Act::branch, 1);
+    press(view, w, Act::device, u.devices[1].first);
     frame();
     const auto live = view.handle("VT", false);
     CHECK(live.w && view.animating() && u.stageReveal.value == 0);
@@ -978,7 +1053,7 @@ void checkMotionAndInput(const Workspace& fixture) {
     frame(8);
     CHECK(!view.animating() && u.stageReveal.value == 1 && u.dragMoved);
     view.cancel();
-    view.key(w, 'A', false);
+    press(view, w, Act::device, 0);
     frame();
     const auto plot = u.plots.front().frame;
     CHECK(u.stageReveal.value == 0 && view.hover(plot.x + 20, plot.y + 20));
@@ -988,6 +1063,7 @@ void checkMotionAndInput(const Workspace& fixture) {
     CHECK(!view.animating());
     view.key(w, 'B', false);
     frame();
+    CHECK(u.stageReveal.value == 1);
     view.down(w, 400, view.layout.split.y + 3);
     frame(8);
     CHECK(u.splitting && !view.animating() && u.stageReveal.value == 1);
@@ -1008,6 +1084,9 @@ void checkMotionAndInput(const Workspace& fixture) {
     glide(Act::regime, 1, u.regimePill);
     glide(Act::regime, 0, u.regimePill);
     glide(Act::branch, 1, u.branchPill);
+    glide(Act::branch, 2, u.branchPill);
+    glide(Act::branch, 1, u.branchPill);
+    glide(Act::branch, 0, u.branchPill);
     glide(Act::ivView, 1, u.viewPill);
     glide(Act::ivView, 0, u.viewPill);
     glide(Act::filter, 1, u.filterPill);
@@ -1738,6 +1817,7 @@ void checkControls(const Workspace& fixture) {
     view.message = "Previous diagnostic";
     press(view, w, Act::row, group);
     CHECK(view.selected == group && view.message != "Previous diagnostic");
+    checkBranchSwitches();
     checkMotionAndInput(w);
     checkGuide(w);
 }

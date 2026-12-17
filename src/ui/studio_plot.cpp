@@ -18,6 +18,18 @@ double step(Range r, int divisions) {
     double raw = (r.hi - r.lo) / divisions, decade = std::pow(10., std::floor(std::log10(raw))), f = raw / decade;
     return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * decade;
 }
+struct ChipWidths {
+    float lower, upper, arrow, quality;
+    float total() const { return lower + arrow + upper + quality + 8; }
+};
+constexpr auto boundUnit = " V";
+ChipWidths measureChip(DirectWriteMeasurer& measure, double left, double right, double r2) {
+    return {std::max(42.f, measure.layout(boundValue(left), 11, false).advance + 4),
+            std::max(52.f, measure.layout(boundValue(right) + boundUnit, 11, false).advance + 4),
+            measure.layout(" → ", 11, false).advance,
+            std::max(measure.advance("R² >0.9999", Tokens::caption),
+                     measure.advance(quality(r2), Tokens::caption)) + 9};
+}
 } // namespace
 void Studio::Impl::inspect(const Result& res, R r) {
     bool tr = res.family == "Transfer", length = res.family == "TLM" && res.source.empty();
@@ -42,6 +54,21 @@ void Studio::Impl::inspect(const Result& res, R r) {
     const bool dual = tr;
     if (dual && zoom < 0) line(r.x + r.w / 2, r.y, r.x + r.w / 2, r.y + r.h, edge);
     if (dual && zoom < 0) r.w /= 2;
+    // Both charts and both directions of this pair share one wrap threshold.
+    float widestChip = 0;
+    if (tr && zoom < 0) {
+        const size_t first = branchIndex / 2 * 2;
+        for (size_t i = first; i < std::min(first + 2, branches.size()); ++i) {
+            for (Str key : {"VT", "SS"}) {
+                const auto* m = findMetric(res, key, branches[i]);
+                if (!m) continue;
+                const bool editing = dragging >= 0 && dragMoved && draft.metric == key && draft.branch == branches[i];
+                const auto chip = editing ? measureChip(measure, draft.xMin, draft.xMax, preview.r2)
+                                          : measureChip(measure, m->xMin, m->xMax, m->r2);
+                widestChip = std::max(widestChip, chip.total());
+            }
+        }
+    }
     for (int side = 0; side <= int(dual); ++side) {
         if (dual && zoom >= 0 && zoom != side) continue;
 
@@ -55,11 +82,11 @@ void Studio::Impl::inspect(const Result& res, R r) {
         const Plot kind = tr ? (side ? Plot::log : Plot::threshold)
                         : length ? (zoom == 1 ? Plot::contact : Plot::length)
                         : res.family == "Output" ? Plot::output : Plot::input;
-        chart(res, inner, kind, branch);
+        chart(res, inner, kind, branch, widestChip);
         r.x += r.w;
     }
 }
-void Studio::Impl::chart(const Result& res, R r, Plot kind, Str branch) {
+void Studio::Impl::chart(const Result& res, R r, Plot kind, Str branch, float widestChip) {
     if (kind == Plot::threshold && findMetric(res, "gm_max", branch)) kind = Plot::linear;
     const auto& spec = specs[int(kind)];
     const auto& spectrum = seriesInk;
@@ -135,12 +162,8 @@ void Studio::Impl::chart(const Result& res, R r, Plot kind, Str branch) {
         include(xr.hi);
         if (xr.lo < 0 && xr.hi > 0) include(0);
     }
-    constexpr auto unit = " V";
-    const auto boundWidth = [&](double v, bool upperBound) {
-        return measure.layout(boundValue(v) + (upperBound ? unit : ""), 11, false).advance + 4;
-    };
     R chip{};
-    float lowerW = 0, upperW = 0, arrowW = 0, qualityW = 0;
+    ChipWidths widths{};
     const bool transferPlot = log || kind == Plot::threshold || kind == Plot::linear;
     const float legendGap = transferPlot ? 4.f : 10.f;
     const Str currentLabel = kind == Plot::threshold ? "|I_{D}|^{1/2}" : "|I_{D}|";
@@ -155,16 +178,12 @@ void Studio::Impl::chart(const Result& res, R r, Plot kind, Str branch) {
     float headerRight = headerEnd - resetW, legendY = r.y;
     bool secondLine = false;
     if (m && !length) {
-        lowerW = std::max(42.f, boundWidth(left, false));
-        upperW = std::max(52.f, boundWidth(right, true));
-        arrowW = measure.layout(" → ", 11, false).advance;
-        qualityW = std::max(measure.advance("R² >0.9999", Tokens::caption),
-                            measure.advance(quality(editing ? preview.r2 : m->r2), Tokens::caption)) + 9;
-        chip.w = lowerW + arrowW + upperW + qualityW + 8;
+        widths = measureChip(measure, left, right, fit->r2);
+        chip.w = widths.total();
         // In split view, reserve the same rows for both titles and their legends.
         const bool splitView = transferPlot && zoom < 0;
         const float titleSpan = splitView ? std::max(242.f, titleW + legendW) : titleW + legendW;
-        secondLine = transferPlot && titleSpan + chip.w + resetW + 10 > headerEnd - r.x;
+        secondLine = transferPlot && titleSpan + std::max(chip.w, widestChip) + resetW + 10 > headerEnd - r.x;
         if (secondLine) {
             headerRight = r.x + r.w - resetW;
             if (titleSpan + 8 > headerEnd - r.x) legendY += 23;
@@ -195,7 +214,8 @@ void Studio::Impl::chart(const Result& res, R r, Plot kind, Str branch) {
         centerText({legendX + 13, legendY, labelW, 24}, name, {Tokens::caption, muted, active});
         legendX += 13 + labelW + legendGap;
     };
-    if (out && comparisons.empty()) {
+    const bool gateStrip = out && comparisons.empty();
+    if (gateStrip) {
         // Page a full-width strip by gate. A long sweep never wraps into the plot.
         legendX = r.x;
         legendY = r.y + 24;
@@ -218,7 +238,9 @@ void Studio::Impl::chart(const Result& res, R r, Plot kind, Str branch) {
     constexpr float leftMargin = 68;
     const float frameW = r.w - leftMargin - (secondary ? 64 : 10);
     const float frameRight = r.x + leftMargin + frameW;
-    const float frameY = legendY + (secondLine ? 60 : 40) + (comparisons.empty() ? 0 : 24);
+    // Selected peers keep their row even when none has a matching sweep.
+    const bool compareRow = overlay.size() > 1 && !gateStrip;
+    const float frameY = legendY + (secondLine ? 60 : 40) + (compareRow ? 24 : 0);
     R frame{r.x + leftMargin, frameY, frameW, r.y + r.h - 40 - frameY};
     auto x = [&](double v) { return frame.x + float(xr.f(v)) * frame.w; };
     auto y = [&](double v, int axis) { return frame.y + frame.h - float(yr[axis].f(v)) * frame.h; };
@@ -298,10 +320,11 @@ void Studio::Impl::chart(const Result& res, R r, Plot kind, Str branch) {
         add(Mark::window, frame, std::isfinite(m->xMin) ? colors[accentBg] : 0, 0, idx);
         if (!s.readOnly && chip.contains(pointerX, pointerY)) elevate(chip, Tokens::control);
         box(chip, selectedFill, Tokens::control);
+        const auto [lowerW, upperW, arrowW, qualityW] = widths;
         for (int side = 0; side < 2; ++side) {
             R bound{chip.x + 4 + (side ? lowerW + arrowW : 0), chip.y + 2, side ? upperW : lowerW, chip.h - 4};
             add(Mark::boundText, centeredLine(bound, measure.layout("0", Tokens::small, false)),
-                colors[shade], Tokens::small, idx * 2 + side, side ? unit : "");
+                colors[shade], Tokens::small, idx * 2 + side, side ? boundUnit : "");
             if (!s.readOnly) hit(bound, Act::bound, idx * 2 + side);
         }
         centerText({chip.x + 4 + lowerW, chip.y, arrowW, chip.h}, "→", {11, shade, false, 1});
