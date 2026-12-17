@@ -25,8 +25,17 @@ def exercise(root, binary):
         for j in range(21):
             output.append(f'DataValue,{g},{-j/2},{-(1-g)*j*1e-7}')
     (root / 'output.csv').write_text('\n'.join(output))
+    (root / 'single.csv').write_text('\n'.join(output[:23]))
+    many = output[:2]
+    for g in range(101):
+        for j in range(12):
+            many.append(f'DataValue,{g},{j/20},{(1+g)*j*1e-7}')
+    (root / 'many.csv').write_text('\n'.join(many))
+    (root / 'empty.csv').write_text('SetupTitle,Output\nDataName,VG [V],VD [V]\nDataValue,0,1\n')
+    names = ('transfer.csv', 'output.csv', 'single.csv', 'many.csv', 'empty.csv')
     session = root / 'pointer.paramex'
-    device = {'name': 'D', 'files': [{'path': name} for name in ('transfer.csv', 'output.csv')]}
+    device = {'name': 'D', 'files': [{'path': name} for name in names]}
+    device['files'][-1]['family'] = 'Output'
     groups = []
     for length in (10, 20, 40):
         name = f'L{length}.csv'
@@ -149,6 +158,32 @@ def exercise(root, binary):
             hit(740)
             cursor(740, 22, arrow)
             print('PASS Output picker HTCLIENT and arrow at both ends and center')
+            click(86, 238)  # Companion single-gate source under the device.
+            for x in (578, 595, 660, 730, 741):
+                hit(x)
+                cursor(x, 22, arrow)
+                message(0x201, 1, point(x, 22))
+                assert not capture(), ('static badge took capture', x)
+                message(0x202, 0, point(x, 22))
+            print('PASS single-gate readout HTCLIENT and arrow with no capture')
+            click(86, 288)
+            click(660, 22)
+            for _ in range(8):
+                message(0x100, 34, 1)  # 8 pages of 12 steps, then 4 steps to the final branch.
+            for _ in range(4):
+                message(0x100, 40, 1)
+            message(0x100, 13, 1)
+            message(0x201, 1, point(730, 22))
+            assert not capture()
+            message(0x202, 0, point(730, 22))
+            message(0x20A, 120 << 16, point(660, 22, True))
+            message(0x201, 1, point(730, 22))
+            assert capture() == h
+            message(0x202, 0, point(730, 22))
+            click(86, 338)
+            for x in (578, 595, 660, 730, 741):
+                hit(x, expected=2)
+            print('PASS 101 branches with paging and wheel, zero branches leave blank caption space')
             message(0x100, ord('2'), 1)
             for x in (578, 595, 660, 730, 741):
                 hit(x)

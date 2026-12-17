@@ -1062,6 +1062,7 @@ void Studio::cancelPress() {
 bool Studio::dismissMenu() {
     if (impl->menu == Act::none) return false;
     impl->menu = Act::none;
+    impl->gateList = {};
     impl->touch();
     return true;
 }
@@ -1069,6 +1070,7 @@ void Studio::dismissTransient() {
     impl->keyboardFocus.reset();
     impl->searching = false;
     impl->wheelRemainder = 0;
+    impl->gateList = {};
     cancelPress();
     impl->field = Field::none;
     impl->menu = Act::none;
@@ -1240,8 +1242,7 @@ StudioAction Studio::down(Workspace& w, float x, float y, bool doubleClick) {
     if (u.menu != Act::none) {
         if (target) return u.activate(w, *target);
         if (u.menu == Act::exports && u.promptBox.contains(x, y)) return StudioAction::none;
-        u.menu = Act::none;
-        u.dirty = true;
+        dismissMenu();
         return StudioAction::none;
     }
     if (!u.accepts(Act::none, x, y)) return StudioAction::none;

@@ -308,8 +308,8 @@ void Drawer::rows(float top, float bottom) {
         const auto ink = row.excluded ? muted : primary;
         cell(0, y, name, 12, row.state == State::error ? muted : ink, active, showDrain ? 16.f : rect.h);
         if (showDrain)
-            cell(0, y + 16, middle(view.measure, row.condition, cellRect(0, y).w, 10, false), 10, muted, false,
-                 16);
+            cell(0, y + 16, middle(view.measure, branchName(row.condition), cellRect(0, y).w, 10, false), 10,
+                 muted, false, 16);
         if (!tr) {
             Text bias = branchName(row.branch);
             if (bias.starts_with("V_{GS} = ")) bias.erase(0, 9);

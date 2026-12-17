@@ -165,12 +165,13 @@ void Studio::Impl::dropdown() {
     floating(r);
     if (clear) {
         R a{r.x + 3, r.y + r.h - 29, r.w - 6, 26};
+        if (hovered(a, Act::choice)) box(a, errorFill, Tokens::pill);
         centerText(insetRect(a, {7, 0, 4, 0}), "Clear lot", {12, errorInk});
         hit(a, Act::choice, size_t(StudioAction::clear));
     }
     for (size_t i = 0; i < entries.size(); ++i) {
         R a{r.x + 3, r.y + 3 + i * 26, r.w - 6, 26};
-        if (a.contains(pointerX, pointerY)) box(a, raised, Tokens::pill);
+        if (hovered(a, Act::choice)) box(a, raised, Tokens::pill);
         auto baseline = centerText(insetRect(a, {7, 0, 4, 0}), entries[i].title, {Tokens::body, primary});
         if (!entries[i].shortcut.empty())
             baselineText(insetRect(a, {0, 0, 7, 0}), baseline, entries[i].shortcut,

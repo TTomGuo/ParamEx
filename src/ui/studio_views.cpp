@@ -524,7 +524,7 @@ StudioAction Studio::Impl::activate(Workspace& w, const Target& t) {
         break;
     case Act::choice:
         if (menu == Act::gate) {
-            menu = Act::none;
+            s.dismissMenu();
             selectGate(t.index);
             break;
         }

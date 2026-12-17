@@ -37,7 +37,9 @@ constexpr Shortcut navigation[]{{"Ctrl+F", "Ctrl+K", "Filter FETs or TLM arrays"
                                 {"Esc", {}, "Close the guide or cancel an edit"}};
 constexpr Shortcut analysis[]{{"A", "B", "Forward or Backward sweep"},
                               {"F", "Z", "Focus a plot or restore the workspace"},
-                              {"C", {}, "Toggle Compare"},
+                              {"C", {}, "Compare Transfer devices"},
+                              {"←", "→", "Step through branches in the gate picker"},
+                              {"Enter", "↓", "Open the gate list when the picker has focus"},
                               {"X", {}, "Exclude or include the selected device"},
                               {"T", {}, "Switch between light and dark themes"},
                               {"Double-click", {}, "Reset a fit window or the summary split"}};
@@ -253,7 +255,7 @@ void Studio::Impl::savePrompt() {
     float right = r.x + w - pad;
     for (const auto& button : buttons) {
         const R cell{right - button.width, r.y + h - pad - buttonHeight, button.width, buttonHeight};
-        const bool over = cell.contains(pointerX, pointerY);
+        const bool over = hovered(cell, Act::confirm);
         const bool save = button.action == confirmSave, discard = button.action == confirmDiscard;
         if (save) {
             elevate(cell, Tokens::control);

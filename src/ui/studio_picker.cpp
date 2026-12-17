@@ -38,20 +38,22 @@ void Studio::Impl::gatePicker(R r) {
     arrow(next, Act::gateNext, Mark::rightChevron, gate + 1 < branches.size());
     hoverBox(value, Act::gate);
     hit(value, Act::gate);
-    const R labelBox = insetRect(value, {3, 0, 15, 0});
+    const R labelBox = insetRect(value, {2, 0, 14, 0});
+    const float size =
+        r.w < 164 || measure.advance(name, Tokens::body, true) > labelBox.w ? Tokens::small : Tokens::body;
     // Preserve the voltage and polarity ahead of the repeated symbol on a tight track.
     Text compact = name;
-    if (measure.advance(compact, 12, true) > labelBox.w && compact.starts_with("V_{GS} = "))
+    if (measure.advance(compact, size, true) > labelBox.w && compact.starts_with("V_{GS} = "))
         compact.erase(0, Str("V_{GS} = ").size());
-    centerText(labelBox, middle(measure, compact, labelBox.w, 12, true), {12, primary, true, 1});
-    add(Mark::downChevron, {next.x - 16, r.y, 12, r.h}, colors[muted]);
+    centerText(labelBox, middle(measure, compact, labelBox.w, size, true), {size, primary, true, 1});
+    add(Mark::downChevron, {next.x - 14, r.y, 12, r.h}, colors[muted]);
     for (float dividerX : {value.x, next.x}) line(dividerX, r.y + 1, dividerX, r.y + r.h - 1, edge);
     border(r, edge, Tokens::control);
 }
 
 void Studio::Impl::gateMenu() {
     if (!picker.w || branches.size() < 2) {
-        menu = Act::none;
+        s.dismissMenu();
         return;
     }
     constexpr float rowH = Tokens::controlH, pad = 4;
@@ -59,19 +61,24 @@ void Studio::Impl::gateMenu() {
     const size_t capacity = size_t(std::clamp((height - top - 3 * pad) / rowH, 1.f, 12.f));
     const auto count = branches.size();
     auto& list = gateList;
-    if (!list.page) list.first = gate - std::min(gate, capacity / 2);
+    if (!list.page) {
+        list.first = gate - std::min(gate, capacity / 2);
+        // Size once on open so the popup stays put as longer labels scroll into view.
+        for (Str branch : branches)
+            list.span = std::max(list.span, std::ceil(measure.advance(branchName(branch, 15), 12, true)) + 50);
+    }
     list.page = std::min(count, capacity);
     list.highlight = std::min(list.highlight, count - 1);
     list.first = std::min({list.first, count - list.page, list.highlight});
     if (list.highlight >= list.first + list.page) list.first = list.highlight - list.page + 1;
-    const float span = std::min(256.f, width);
+    const float span = std::min(list.span, width);
     const R panel{std::clamp(picker.x + (picker.w - span) / 2, 0.f, width - span), top, span,
                   list.page * rowH + 2 * pad};
     floating(panel, Tokens::control);
     for (size_t j = 0; j < list.page; ++j) {
         const size_t i = list.first + j;
-        R row{panel.x + pad, top + pad + rowH * j, span - 2 * pad, rowH};
-        if (row.contains(pointerX, pointerY)) box(row, selectedFill, Tokens::pill);
+        R row{panel.x + pad, top + pad + rowH * j, span - 2 * pad - (count > list.page ? 5 : 0), rowH};
+        if (hovered(row, Act::choice)) box(row, selectedFill, Tokens::pill);
         if (i == list.highlight && (keyboardFocus || i != gate)) border(row, accent, Tokens::pill);
         if (i == gate) {
             line(row.x + 8, row.y + 14, row.x + 12, row.y + 18, shade, 1.6f);
@@ -101,7 +108,7 @@ void Studio::Impl::gateKey(unsigned vk) {
     }
     if (vk == 27 || vk == 13 || vk == 32 || vk == 9) {
         if (vk == 13 || vk == 32) selectGate(list.highlight);
-        menu = Act::none;
+        s.dismissMenu();
     } else {
         if (vk == 36 || vk == 35)
             list.highlight = vk == 36 ? 0 : last;

@@ -412,6 +412,7 @@ struct Studio::Impl {
     struct {
         size_t first = 0, highlight = 0, page = 0;
         int remainder = 0;
+        float span = 164;
     } gateList;
     void selectGate(size_t index);
     void gatePicker(R);

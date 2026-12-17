@@ -213,6 +213,9 @@ void render_previews(const std::filesystem::path& dir) {
     pair("output");
     matrix("compact-output", 1024, 680);
     matrix("output");
+    press(view, w, gate);
+    matrix("output-picker");
+    view.key(w, 27, false);
     view.dark = true;
     render("dark-output", 1280, 800, 144);
     view.dark = false;
@@ -223,6 +226,9 @@ void render_previews(const std::filesystem::path& dir) {
     pair("tlm");
     matrix("compact-tlm", 1024, 680);
     matrix("tlm");
+    press(view, w, gate);
+    matrix("tlm-picker");
+    view.key(w, 27, false);
     view.dark = true;
     render("dark-tlm", 1280, 800, 144);
     view.dark = false;
@@ -326,4 +332,23 @@ void render_previews(const std::filesystem::path& dir) {
     const auto* fit = ui::findMetric(w.results.front(), "VT", "Forward");
     CHECK(fit && fit->manual && fit->xMax == 8.75 && std::isfinite(fit->value));
     pair("linear-unicode-edit");
+
+    Sweep bipolar;
+    bipolar.columns = {{Role::VG, "VG", {}}, {Role::VD, "VD", {}}, {Role::ID, "ID", {}}};
+    for (int bias = -25; bias <= 25; ++bias)
+        for (int step = -20; step <= (bias == 25 ? 0 : 20); ++step) {
+            bipolar.columns[0].values.push_back(bias);
+            bipolar.columns[1].values.push_back(.05 * step);
+            bipolar.columns[2].values.push_back((bias + 26) * step * 1e-8);
+        }
+    auto& sampleRow = w.results.front();
+    sampleRow.family = "Output";
+    sampleRow.condition.clear();
+    sampleRow.analysis = output(bipolar);
+    view.invalidate();
+    auto& pickerState = StudioTestAccess::layout(view, w);
+    CHECK(pickerState.branches.size() == 101);
+    pickerState.selectGate(48);
+    press(view, w, gate);
+    matrix("many-picker");
 }

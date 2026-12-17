@@ -17,8 +17,12 @@ void caption(Workspace w) {
     CHECK(!view.hasPress());
 }
 void picker(Workspace w) {
+    struct Slot {
+        float width, left, span;
+    };
+    constexpr Slot slots[]{{416, 130, 136}, {720, 264, 136}, {1024, 384, 136}, {1280, 578, 164}};
     for (auto dpi : {96, 120, 144, 192})
-        for (auto width : {720.f, 1280.f})
+        for (auto [width, left, span] : slots)
             for (auto n : {0, 1, 3, 101}) {
                 const float scale = dpi / 96.f;
                 for (bool tlm : {false, true}) {
@@ -29,7 +33,7 @@ void picker(Workspace w) {
                     auto& a = w.results[view.selected].analysis;
                     a = {};
                     for (int i = 0; i < n; ++i) {
-                        Text label = "VGS=" + std::to_string(i - 10) + " V";
+                        Text label = "VGS=" + std::to_string((tlm ? i : i / 2) - 10) + " V";
                         if (tlm)
                             a.tlmGates.push_back({i == n - 1 ? "Ohmic" : label, {}, {}});
                         else
@@ -37,22 +41,37 @@ void picker(Workspace w) {
                                 {"Output", label + (i % 2 ? " (+VD)" : " (-VD)"), {{0, 0}, {1, 1}}});
                     }
                     auto& u = StudioTestAccess::layout(view, w);
-                    const float left = (width < 1024 ? 120 : (width - 412) / 2) + 144,
-                                span = width < 1024 ? 136.f : 164.f;
+                    CHECK(u.picker.w == (n ? span : 0));
                     CHECK(u.branches.size() == size_t(n));
                     CHECK(has(u, Act::gate) == (n > 1));
                     for (int px = int(std::ceil(left * scale)); px < (left + span) * scale; ++px) {
                         const auto x = px / scale;
-                        CHECK(view.isCaptionDrag(w, x, 22) == (n == 0));
-                        CHECK(view.cursorAt(w, x, 22) == Cursor::arrow);
-                        if (n == 1) CHECK(!u.targetAt(x, 22));
+                        for (const float y : {8.f, 22.f, 36 - 1 / scale}) {
+                            CHECK(view.isCaptionDrag(w, x, y) == (n == 0));
+                            CHECK(view.cursorAt(w, x, y) == Cursor::arrow);
+                            if (n == 1) CHECK(!u.targetAt(x, y));
+                        }
                     }
                     view.down(w, left + 8, 22);
                     CHECK(!view.hasPress() && u.menu == Act::none);
-                    if (n <= 1) continue;
+                    if (n <= 1) {
+                        CHECK(std::ranges::none_of(u.items, [&](const Item& i) {
+                            return u.picker.contains(i.r.x, i.r.y) &&
+                                   (i.mark == Mark::leftChevron || i.mark == Mark::downChevron ||
+                                    i.mark == Mark::rightChevron);
+                        }));
+                        continue;
+                    }
                     auto center = target(view, w, Act::gate);
                     CHECK(center.x == left + 28 && center.w == span - 56 && center.y == 8 && center.h == 28);
                     CHECK(!u.targetAt(left + 8, 22));
+                    view.hover(left + span - 8, 22);
+                    u.build(w);
+                    CHECK(std::ranges::any_of(
+                        u.interactions, [](auto& i) { return i.act == Act::gateNext && i.hover.value > 0; }));
+                    CHECK(std::ranges::none_of(u.interactions, [](auto& i) {
+                        return (i.act == Act::gatePrevious || i.act == Act::gate) && i.hover.value > 0;
+                    }));
                     for (int i = 1; i < n; ++i) {
                         click(view, w, left + span - 10, 22);
                         CHECK(u.gate == size_t(i));
@@ -90,6 +109,11 @@ void picker(Workspace w) {
                         CHECK(u.menu == Act::none && u.gate == 0 && u.keyboardFocus);
                     }
                     key(13);
+                    view.wheel(w, left + 40, 84, -60);
+                    key(27);
+                    view.wheel(w, left + 8, 22, -60);
+                    CHECK(u.gate == 0);
+                    key(13);
                     key(35);
                     key(13);
                     CHECK(u.menu == Act::none && u.gate == size_t(n - 1));
@@ -102,6 +126,12 @@ void picker(Workspace w) {
                         return item.r.y >= 44 && item.text == branchName(u.branches.back());
                     }));
                     CHECK(u.gateList.page == std::min<size_t>(n, 12));
+                    if (n > 12) {
+                        key(33);
+                        CHECK(u.gateList.highlight == size_t(n - 13));
+                        key(34);
+                        CHECK(u.gateList.highlight == u.gate);
+                    }
                     view.wheel(w, left + 50, 84, 120 * 101);
                     press(view, w, Act::choice, 1);
                     CHECK(u.menu == Act::none && u.gate == 1);
@@ -117,13 +147,21 @@ void picker(Workspace w) {
 }
 void selection(Workspace w) {
     Studio view;
+    view.resize(1024, 680);
     press(view, w, Act::ivView, 1);
     auto& u = StudioTestAccess::layout(view, w);
+    CHECK(std::ranges::any_of(
+        u.items, [&](const Item& i) { return i.text == "V_{GS} = −10 V" && u.picker.contains(i.r.x, i.r.y); }));
     press(view, w, Act::gateStep, 1);
     CHECK(u.gate == 1);
+    view.resize(1280, 800);
     press(view, w, Act::row, 1, 2);
     CHECK(u.gate == 2);
     view.key(w, '2', false);
+    u.build(w);
+    CHECK(std::ranges::any_of(u.items, [&](const Item& i) {
+        return i.text == "V_{DS} = 0.1 V" && view.layout.drawer.contains(i.r.x, i.r.y);
+    }));
     CHECK(press(view, w, Act::edit, size_t(Field::gateValue)) == StudioAction::edit);
     Text error;
     CHECK(view.commit(w, "4.5", error) && u.gate == 3);
@@ -209,6 +247,11 @@ void occlusion(Workspace w) {
     auto theme = target(view, w, Act::theme);
     click(view, w, theme.x + 3, theme.y + 3);
     CHECK(!view.guideOpen && !view.dark);
+    press(view, w, Act::ivView, 1);
+    view.openGuide();
+    u.build(w);
+    click(view, w, u.picker.x + u.picker.w - 10, 22);
+    CHECK(!view.guideOpen && !u.gate && u.menu == Act::none);
 }
 void immovable(Workspace w) {
     Studio view;
@@ -290,9 +333,12 @@ void closing(Workspace w) {
     view.resize(1024, 360);
     press(view, w, Act::toggleInspector);
     auto& u = StudioTestAccess::layout(view, w);
+    const auto cell = target(view, w, Act::edit, size_t(Field::width));
     view.animationsEnabled = true;
     press(view, w, Act::toggleInspector);
     u.build(w);
+    CHECK(view.cursorAt(w, cell.x + 2, cell.y + 2) == Cursor::arrow);
+    CHECK(click(view, w, cell.x + 2, cell.y + 2) == StudioAction::none && !view.hasPress());
     view.wheel(w, 980, 220, -120);
     CHECK(!u.inspectorScroll);
     for (const auto& t : u.targets)
@@ -386,6 +432,11 @@ void orphan(Workspace w) {
     view.resize(416, 180);
     auto& u = StudioTestAccess::layout(view, w);
     CHECK(u.bands.empty() && u.field == Field::none && !view.editRect.w);
+    view.resize(1280, 800);
+    CHECK(press(view, w, Act::edit, size_t(Field::width)) == StudioAction::edit);
+    view.resize(1280, 90);
+    u.build(w);
+    CHECK(u.field == Field::none && !view.editRect.w);
 }
 void stale(Workspace w) {
     Studio view;
