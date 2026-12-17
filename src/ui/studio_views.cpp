@@ -418,24 +418,32 @@ StudioAction Studio::Impl::activate(Workspace& w, const Target& t) {
         railScroll = 0;
         break;
     case Act::compare:
+    case Act::check: {
         if (!compareEnabled) break;
-        comparing = !comparing;
-        if (comparing && compared.empty() && s.selected < w.results.size()) {
+        auto peer = [&](size_t row) {
+            return std::ranges::find_if(compared,
+                                        [&](size_t i) { return sameDevice(w.results[i], w.results[row]); });
+        };
+        if (t.act == Act::compare) {
+            comparing = !comparing;
+            if (!comparing || !compared.empty()) break;
             const auto& current = w.results[s.selected];
             for (size_t k = 0; k < w.results.size() && compared.size() < 2; ++k)
-                if (canCompare(current, w.results[k])) compared.push_back(k);
-        }
-        break;
-    case Act::check:
-        if (t.index != s.selected) {
-            if (!std::erase(compared, t.index)) {
-                if (compared.size() < 5)
-                    compared.push_back(t.index);
+                if (canCompare(current, w.results[k]) && peer(k) == compared.end()) compared.push_back(k);
+        } else if (t.index != s.selected) {
+            auto it = peer(t.index);
+            if (it != compared.end()) {
+                if (*it == t.index)
+                    compared.erase(it);
                 else
-                    s.message = "Compare up to six devices. Clear a check first.";
-            }
+                    *it = t.index; // A second sweep replaces this device's trace in the same color.
+            } else if (compared.size() < 5)
+                compared.push_back(t.index);
+            else
+                s.message = "Compare up to six devices. Clear a check first.";
         }
         break;
+    }
     case Act::resetAll:
         if (!s.readOnly)
             for (const auto& b : bands) w.reset(s.selected, b.metric, b.branch);

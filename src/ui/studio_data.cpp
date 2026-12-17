@@ -138,11 +138,15 @@ Text ui::middle(DirectWriteMeasurer& measure, Str name, float width, float size,
     return shorten(low);
 }
 bool ui::canCompare(const Result& active, const Result& candidate) {
+    if (active.family != "Transfer" || candidate.family != "Transfer" || active.excluded || candidate.excluded ||
+        sameDevice(active, candidate))
+        return false;
     const auto measured = [](const Result& row) {
-        return row.family == "Transfer" && !row.excluded &&
-               std::ranges::any_of(curvesFor(row, "Id"), [](const Curve& c) { return !c.points.empty(); });
+        return std::ranges::any_of(curvesFor(row, "Id"), [](const Curve& c) {
+            return std::ranges::any_of(c.points, [](Point p) { return std::isfinite(p.x) && std::isfinite(p.y); });
+        });
     };
-    return measured(active) && measured(candidate) && !sameDevice(active, candidate);
+    return measured(active) && measured(candidate);
 }
 void Studio::Impl::lists(Workspace& w) {
     fets.clear();
