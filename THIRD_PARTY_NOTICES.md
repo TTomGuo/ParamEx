@@ -4,11 +4,11 @@ ParamEx source code is licensed under the MIT License (see `LICENSE`).
 
 ## AMS Computer Modern Type 1 Font Outlines (`src/ui/guide_latex.h`)
 
-The embedded display-equation glyph outlines in `src/ui/guide_latex.h` (and compiled into the ParamEx executable for the Technical Guide modal) are derived from the Computer Modern Type 1 font family distributed by the American Mathematical Society (`amsfonts`), licensed under the SIL Open Font License, Version 1.1.
-
-Copyright (c) 1997, 2009 American Mathematical Society (<http://www.ams.org>), with Reserved Font Names Computer Modern, CMR, CMMI, CMSY, and CMEX.
+The embedded display-equation glyph outlines in `src/ui/guide_latex.h` (and compiled into the ParamEx executable for the Technical Guide panel) are derived from the Computer Modern Type 1 font family distributed by the American Mathematical Society ([amsfonts on CTAN](https://ctan.org/pkg/amsfonts)), licensed under the SIL Open Font License, Version 1.1.
 
 ```text
+Copyright (c) 1997, 2009 American Mathematical Society (<http://www.ams.org>), with Reserved Font Names Computer Modern, CMR, CMMI, CMSY, and CMEX.
+
 SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
 
 PREAMBLE

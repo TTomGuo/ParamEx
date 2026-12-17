@@ -268,7 +268,7 @@ void render_previews(const std::filesystem::path& dir) {
     }
     view.updateState = UpdateView::failed;
     pair("update-failed");
-    view.updateVersion = "2.1.4";
+    view.updateVersion = "3.0.0";
     pair("update-ready");
     view.cancel();
     view.updateVersion.clear();

@@ -390,7 +390,7 @@ void test_updater() {
     CHECK((mock.requests == std::vector<std::string>{webLatest, apiLatest}) && !fs::exists(staged));
 
     for (const auto& url : {"https://example.com/" + primary,
-                            "https://github.com/TomGuo15/ParamEx/releases/download/v2.1.0/" + primary,
+                            "https://github.com/AnotherOwner/ParamEx/releases/download/v2.1.0/" + primary,
                             "https://github.com/TTomGuo/Other/releases/download/v2.1.0/" + primary,
                             "http://github.com/TTomGuo/ParamEx/releases/download/v2.1.0/" + primary,
                             "https://github.com/TTomGuo/ParamEx/releases/download/v2.0.9/" + primary,

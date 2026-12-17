@@ -293,8 +293,8 @@ void checkActionButtons(Workspace w) {
                                 {UpdateView::current, "Up to date"},
                                 {UpdateView::failed, "Check failed · Retry"},
                                 {UpdateView::notWritable, "App folder read-only · Retry"},
-                                {UpdateView::idle, "Restart to v2.2.0"}}) {
-        if (Str(title).starts_with("Restart")) view.updateVersion = "2.2.0";
+                                {UpdateView::idle, "Restart to v3.0.0"}}) {
+        if (Str(title).starts_with("Restart")) view.updateVersion = "3.0.0";
         view.updateState = state;
         view.invalidate();
         StudioTestAccess::layout(view, w);
@@ -623,7 +623,7 @@ void checkSavePrompt(Workspace w) {
                 CHECK(view.contextAt(w, row.x + 4, row.y + 4));
                 CHECK(view.contextAt(w, -1, -1));
                 view.guideOpen = guide;
-                view.updateVersion = "2.1.4";
+                view.updateVersion = "3.0.0";
                 view.invalidate();
                 auto& state = StudioTestAccess::layout(view, w);
                 const R guideClose = state.guideClose();
@@ -2421,12 +2421,12 @@ void checkTextLayout(const Workspace& fixture) {
     audit(true);
     CHECK(hasText("Up to date") && press(view, w, Act::checkUpdate) == StudioAction::checkUpdate);
     view.cancel();
-    view.updateVersion = "2.2.0";
+    view.updateVersion = "3.0.0";
     view.invalidate();
     audit(false);
     press(view, w, Act::guide);
     audit(true);
-    CHECK(hasText("Restart to v2.2.0") && separate(target(view, w, Act::restartUpdate), state.guideClose()));
+    CHECK(hasText("Restart to v3.0.0") && separate(target(view, w, Act::restartUpdate), state.guideClose()));
     CHECK(press(view, w, Act::restartUpdate) == StudioAction::restartUpdate);
     CHECK(passed);
 }

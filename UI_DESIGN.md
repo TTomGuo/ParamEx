@@ -1,22 +1,26 @@
-# ParamEx 2.4.2 Studio design · Orca workbench
+# ParamEx 2.5.0 Studio design
 
 This specification governs `src/ui/`, `src/platform/`, and `resources/`. The portable engine (`src/core`, `src/io`, `src/physics`) also serves the headless CLI (`--extract`). Studio ships as a single executable and uses Windows inbox graphics libraries.
 
-## Studio Layout
+## Studio layout
 
 The nominal minimum client size is 1024 × 680 device-independent pixels (DIP). Windows caps the framed minimum at the current monitor’s work area. A populated window has four zones. A command header spans the navigator, analytical stage and inspector. The stage includes Lot Summary below the plots. Plot focus and split ratio belong to the current window. Below 1160 DIP the inspector collapses first. At 1024 × 680 the 244 DIP navigator leaves 780 DIP for the plots and Lot Summary. **]** or the pane button slides the inspector over the stage without moving the plots. **Esc** closes it. Returning to a wider window restores the previous dock setting.
 
+When the monitor work area cannot fit the nominal minimum, Studio reduces the header below 1024 DIP and uses the 52 DIP rail below 756 DIP. The drawer needs a stage at least 512 DIP wide and a client height of at least 500 DIP. Otherwise it stays folded without a draggable splitter. Returning to a larger window restores the pane preferences. A plot with no room for a positive frame has no interactive frame.
+
 ### Windows and Explorer
 
-On first launch, Studio centers the window on the pointer’s monitor at 80% of its usable width and height, up to 1600 × 980 DIP. Below 1120 DIP wide or 720 DIP high it opens maximized. The normal bounds always fit the work area.
+On first launch, Studio centers the window on the pointer’s monitor at 80% of its usable width and height, up to 1600 × 980 DIP. Below 1120 DIP wide or 720 DIP high it opens maximized. The normal bounds always fit the work area. The target is an outer rectangle in physical pixels. The minimum includes non-client chrome at the monitor DPI. `WM_GETMINMAXINFO` caps it at the work area and `WM_DPICHANGED` uses the suggested rectangle and refreshes the metrics. One DIP is one physical pixel at 96 DPI and two at 192 DPI.
 
-Closing saves the normal screen bounds, DPI and maximized state in `%LOCALAPPDATA%\ParamEx\window.json`. A minimized close leaves the file alone. Restore scales the size to the nearest connected monitor and keeps the whole frame inside its work area. Portable mode and `PARAMEX_TEST_MODE=1` skip placement persistence.
+Closing saves the normal screen bounds, DPI and maximized state in `%LOCALAPPDATA%\ParamEx\window.json`. A minimized close leaves the file alone. Working-area offsets convert `WINDOWPLACEMENT` coordinates to screen pixels. Negative monitor origins are valid. Invalid rectangles, a DPI outside 48–960, bad JSON or a file over 1024 bytes cause a fresh placement. Restore scales the size to the nearest connected monitor and keeps the whole frame inside its work area. Portable mode and `PARAMEX_TEST_MODE=1` skip placement persistence.
 
-The embedded manifest selects PerMonitorV2 and Common Controls v6 for Windows 10 and 11. Studio passes its HWND to `IFileDialog::Show`. Open Measurement Files, Open Measurement Folder, Save ParamEx Session and Export Excel Workbook each call `SetClientGuid` with a distinct stable ID before setting the title or options. Explorer chooses the initial bounds and can remember folders and geometry separately. A fresh profile or cleared history can change the first size. Studio does not hook or resize these dialogs.
+The [embedded manifest](resources/ParamEx.manifest) selects PerMonitorV2 and Common Controls v6 for Windows 10 and 11. Studio passes its HWND to `IFileDialog::Show`. Open Measurement Files, Open Measurement Folder, Save ParamEx Session and Export Excel Workbook each call `SetClientGuid` with a distinct stable ID before setting the title or options. Explorer chooses the initial bounds and can remember folders and geometry separately. A fresh profile or cleared history can change the first size. Studio does not hook or resize these dialogs.
+
+A private-desktop check at 192 DPI used fresh test GUIDs for the files and folder pickers. Windows opened both at 1920 × 1080 physical pixels. After resizing and visiting different folders, each reopened at its own folder and dimensions (1780 × 996 and 1650 × 910). Those sizes describe that desktop only.
 
 Context and system menus keep native keyboard navigation. On Windows 10 1903 and later, Studio requests the matching menu theme at startup and on theme changes. High contrast retains the system choice. Missing UxTheme exports leave the Windows default intact.
 
-### Adapted Studio Stellar
+### Studio palette and contrast
 
 **T** or the moon/sun switches themes. Installed Studio remembers the choice in `%LOCALAPPDATA%\ParamEx\theme.txt`. A missing or invalid setting defaults to Light. Portable mode keeps preferences in memory. The same palette supplies DWM caption, border and text colors.
 
@@ -34,7 +38,17 @@ Context and system menus keep native keyboard navigation. On Windows 10 1903 and
 | Error | #A23B52 / #F7E8EC | #DB8295 / #472D38 |
 | Information | #2C6F9B / #E7F0F7 | #74B2D6 / #263947 |
 
-The approved Hololive adaptations follow the saved Studio Stellar (Suisei) roles. TFT, TLM and Compare use Suisei Blue (#315CCB / #8AA4FF), Suisei Cyan, Raden Green, Miko Rose (#A23B52 / #E08BA0), Towa Lavender (#716BAE / #B4A9ED, from `towa-lavender-main` #A7A2EA) and Kanade Gold, in order. Small error labels use Rose on the error fill for contrast. Status labels, dashed fits, a turn-on ring and struck excluded names supplement color. Dual shows the paired Transfer branch at 36% opacity.
+The six series use blue (#315CCB / #8AA4FF), cyan, green, rose (#A23B52 / #E08BA0), violet (#716BAE / #B4A9ED) and amber, in order. Small error labels use rose on the error fill. Status text, dashed fits, a turn-on ring and struck excluded names supplement color. Dual shows the paired Transfer branch at reduced opacity.
+
+The table gives minimum WCAG relative-luminance ratios across the indicated token pairs in [the Studio palette](src/ui/studio.cpp), rounded to two decimals. The text threshold is 4.5∶1 and the chart threshold is 3∶1. These checks cover settled, enabled text and opaque series strokes. A faded comparison trace and disabled text are outside those measurements.
+
+| Measured pair set | Light | Dark |
+| --- | ---: | ---: |
+| Primary, muted and link text on canvas, navigator, surface, input and selected fill | 5.08 | 4.96 |
+| Success, warning, rose error and information text on matching status fills | 4.64 | 4.92 |
+| Primary action text on normal and hover fills | 5.96 | 6.26 |
+| Primary, muted, warning and error readout text on the stage | 5.36 | 5.61 |
+| Six full-opacity series on the stage | 4.75 | 6.15 |
 
 DirectWrite uses Segoe UI with tabular figures. Titles are 13 DIP, body text 12 DIP and labels 11 DIP. Emphasis uses Semibold below 18 DIP and Bold at larger sizes. The Technical Guide renders Computer Modern equations from outlines.
 
@@ -48,13 +62,15 @@ The arrow is the default for controls, rows and plot chips. Only inline text lin
 
 **Tab** and **Shift+Tab** move a 2 DIP focus ring. **Enter** or **Space** activates the focused command. Use **Enter** to start typing in the rail filter. Open menus and dialogs limit navigation to their own choices.
 
-## Welcome
+## Welcome C
+
+[Welcome with two recent sessions](docs/images/welcome.png)
 
 Below the 44 DIP title bar, Recent sessions occupies the same 244 DIP as the open lot navigator. A hairline separates its surface from the canvas. Each of up to five rows shows a document icon, a semibold filename and the parent folder. Long paths shorten in the middle. Rows start unselected. The hover × removes only the entry. Studio prunes stale paths. An empty rail says “No recent sessions yet”. The product name and version share the Open Lot footer baseline. A named empty document keeps Save in the title bar.
 
-The canvas centers a 460 × 400 DIP block with the 46 DIP mark, title, description, two equal pickers, drop hint and shortcut table. The pickers and recent rows activate on release inside the pressed target. Tab starts with the folder and files pickers, then visits recent sessions and the header controls. On Welcome, **Ctrl+O** opens a measurement folder, **Ctrl+Shift+O** opens files or a session, **T** toggles the theme and **?** opens the Shortcuts page. In a populated workspace **Ctrl+O** opens files and **Ctrl+Shift+O** opens a folder.
+The full-size canvas centers a 460 × 400 DIP block with the 46 DIP mark, title, description, two equal pickers, drop hint and shortcut table. The pickers and recent rows activate on release inside the pressed target. Tab starts with the folder and files pickers, then visits recent sessions and the header controls. On Welcome, **Ctrl+O** opens a measurement folder, **Ctrl+Shift+O** opens files or a session, **T** toggles the theme and **?** opens the Shortcuts page. In a populated workspace **Ctrl+O** opens files and **Ctrl+Shift+O** opens a folder.
 
-Dragging files, folders or a session over Welcome draws a dashed accent outline inside the canvas. The layout stays fixed. Notices appear below the shortcuts. Below 720 DIP the rail can narrow to 168 DIP. Below 480 DIP it moves under the actions and reserves space for five compact rows.
+Dragging files, folders or a session over Welcome draws a dashed accent outline inside the canvas. The layout stays fixed. Notices appear below the shortcuts. Below 668 DIP wide the rail narrows until it reaches 168 DIP. Below 480 DIP wide it moves under the actions and reserves 276 DIP for its heading, five 40 DIP rows and footer. A canvas under 480 DIP high uses a 314 DIP action block.
 
 Dropping measurements appends them. Dropping a session requests replacement. A full-client wash and inset outline indicate an active drop over a populated workspace. The save prompt blocks drops.
 
@@ -64,7 +80,7 @@ The 44 DIP command header integrates the Windows title bar. On Windows 11 the fr
 
 The header holds the navigator toggle, brand, session and selected device or group. Names shorten in the middle as space narrows. The session area opens Save and Save As. A bullet marks unsaved changes in the session name and window title.
 
-At each width, reserve the full Transfer selector and optional pair slot. Transfer/Output and Gate/Sweep share a left anchor. Breadcrumbs stay inside their own slot. Workspace utilities anchor to the caption divider. Welcome packs theme and guide next to the divider because it has no inspector or export commands.
+At the normal minimum and above, reserve the full Transfer selector and optional pair slot. Transfer/Output and Gate/Sweep share a left anchor. Breadcrumbs stay inside their own slot. Workspace utilities anchor to the caption divider. Welcome packs theme and guide next to the divider because it has no inspector or export commands.
 
 FET offers Transfer and Output. Transfer uses **Forward**, **Backward** and **Dual**. Output selects a gate bias. When space is tight, the sweep selector uses **Fwd**, **Bwd** and **Dual** to leave room for the breadcrumb and the cycle selector. TLM groups show the active bias beside the gate slider. Compare (**C**), theme, guide, the inspector toggle and Export sit on the right with 8 DIP gaps. Export ends 12 DIP before the caption divider. **Export → Replayable session (.paramex)** writes a replayable snapshot.
 
@@ -76,7 +92,7 @@ The 244 DIP navigator collapses to 52 DIP with **[**. Press **Ctrl+F** or **Ctrl
 - Expand a group to inspect members. Right-click for source identity, location, inclusion and removal. Removing a record leaves its file intact.
 - Long notices above Open Lot scroll independently of the device list. A rejected source without curves shows a reason in the stage.
 
-## Inspector and gate capacitance
+## Inspector A and gate capacitance
 
 The 268 DIP inspector toggles with **]**. **Device Geometry** pairs a 76 DIP label with a 156 × 28 DIP cell across an 8 DIP gap. Rows use a 35 DIP pitch. The **Dielectric** disclosure sits directly below **Gate Cₒₓ** and expands the stack in place, above **Cₒₓ → All** and the section divider. Each editable cell opens a native Windows editor. Enter or Tab commits a valid value, Escape cancels and an invalid explicit commit retains focus. Clicking outside commits valid text or discards an invalid draft.
 
@@ -92,13 +108,17 @@ Right-align inspector links 14 DIP from the edge. Pin **Exclude Device** or **In
 
 ## Measurement stage
 
+### Option B readout strip
+
 Transfer, Output and fitted TLM groups with curves have a static 34 DIP readout strip on the stage surface. A 1 DIP bottom rule separates it from the plots. Soft vertical rules separate only the groups below.
 
 - Transfer groups threshold, mobility and reliability together, then swing and on/off ratio, then threshold shift.
 - Output groups high-bias conductance, output resistance and Early voltage separately from ohmic conductance and on-resistance.
 - TLM groups width-normalized and paired contact resistance, then sheet resistance and transfer length, then intrinsic mobility.
 
-Muted 10.5 DIP semibold labels, primary 12.5 DIP semibold tabular values and muted 10.5 DIP regular units share one baseline. Gaps tighten before type scales down. Missing values show a dash. Only Warn and Err tint the label and add a 6 DIP dot in amber or red. The arrow stays visible with no hover or click action. R² stays in the plot fit chip and review mode stays outside the strip.
+The strip reserves 12 DIP on each side. Muted 10.5 DIP semibold labels, primary 12.5 DIP semibold tabular values and muted 10.5 DIP regular units share a baseline. Label-to-value spacing starts at 5 DIP and value-to-unit spacing at 3 DIP. Measured text sets the gap between readings to 8–36 DIP before scaling. A group boundary takes two gaps around a 16 DIP rule. Text and gaps shrink together only when the minimum gaps cannot fit. Missing values show a dash. Only Warn and Err tint the label and add a 6 DIP dot in amber or red. The strip keeps the arrow cursor and has no hover or click targets. R² stays in the plot fit chip and review mode stays outside the strip.
+
+### Plot controls
 
 | Analysis | Selection | Plots |
 | --- | --- | --- |
@@ -128,4 +148,14 @@ The save confirmation sits above all other controls. Save continues after succes
 
 ## Visual verification
 
-Run `build/build-cpp.ps1 -RenderPreviews obj/previews` to exercise the WIC renderer at 96, 144 and 192 DPI. The README uses `preview-qa-light-crosshair-96.png`, `preview-qa-dark-transfer-144.png` and `preview-qa-light-tlm-96.png`. The suite also covers the welcome hub, guide pages, plot focus, minimum split, live fit, snapped samples, exclusions, dielectric layers, warnings and corrupt inputs.
+Run `./build/build-cpp.ps1 -RenderPreviews obj/previews` to exercise WIC at 96, 144 and 192 DPI. [The preview fixture](tests/previews.cpp) draws a 1280 × 800 DIP client at 192 DPI for the gallery, giving 2560 × 1600 physical pixels per image. The [documentation check](build/check-docs.py) decodes the PNGs, verifies their density and compares all pixels against these generated files.
+
+| Gallery | Generated preview |
+| --- | --- |
+| [Transfer Light](docs/images/transfer.png) | `preview-qa-light-transfer-192.png` |
+| [Transfer Dark](docs/images/dark.png) | `preview-qa-dark-transfer-192.png` |
+| [Output](docs/images/output.png) | `preview-qa-light-output-192.png` |
+| [TLM](docs/images/tlm.png) | `preview-qa-light-tlm-192.png` |
+| [Welcome C](docs/images/welcome.png) | `preview-qa-light-welcome-192.png` |
+
+The suite also covers the welcome hub, guide pages, plot focus, minimum split, live fit, snapped samples, exclusions, dielectric layers, warnings and corrupt inputs.

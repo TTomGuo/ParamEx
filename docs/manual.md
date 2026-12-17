@@ -1,22 +1,24 @@
-# ParamEx 2.4.2 manual
+# ParamEx 2.5.0 manual
 
 [Quick start](#quick-start) · [Inputs](#instrument-files-and-dialects) · [Review](#inspect-and-review-a-fit) · [Physics](#extraction-equations) · [Statistics](#exclusion-and-cohort-statistics) · [Diagnostics](#diagnostics-and-quality-gates) · [CLI](#batch-extraction) · [Shortcuts](#shortcuts)
 
 ## Quick start
 
+![Welcome screen with recent sessions and the folder and file pickers](images/welcome.png)
+
 1. Run `ParamEx.exe --portable` on Windows 10 or 11 x64 to work in place. A normal installed launch registers `.paramex` for the current user. The release executable runs without Excel, Python or a TeX installation.
-2. Drop a file, a folder or a saved session onto Studio. **Open Lot** also offers a file picker and a folder picker. Opening a session replaces the workspace after any save prompt. Opening measurements adds them to the workspace.
+2. Drop a file, a folder or a saved session onto Studio. On Welcome, **Ctrl+O** opens a folder and **Ctrl+Shift+O** opens files or a session. In a populated workspace, **Ctrl+O** opens files and **Ctrl+Shift+O** opens a folder. Opening a session replaces the workspace after any save prompt. Opening measurements adds them to the workspace.
 3. Select a device or array in the left rail. Only mixed lots show the **FET** (**1**) and **TLM** (**2**) tabs. The counts show all transistors and arrays in the lot, even while filtering. Paired Transfer and Output sweeps count as one transistor. If both sweeps are available, **Out** or **Output** selects the drain family.
 4. Check the signed bias, width and channel length in µm, and areal gate capacitance in nF/cm². Review the trace, fit interval, status and diagnostic together.
 5. Press **Ctrl+S** to save the review. **Ctrl+C** copies the current table and its Overall statistics. **Ctrl+E** exports the complete bundle.
 
-![Reviewing a measured transfer point in Studio](images/transfer.png)
+![Transfer with two plots, a readout strip and the fit inspector](images/transfer.png)
 
 The session stores references to the original inputs, SHA-256 fingerprints, geometry, exclusions and review bounds. Preserve the measurement files and their relative paths when archiving or moving a session. Studio reads and writes session format 2. The file-format version is independent of the application version.
 
 ### Try a drain sweep
 
-Save the following as `output.csv` in a new folder. It contains one gate step and distinct low- and high-field points.
+Save the following as `output.csv` beside `ParamEx.exe` in a writable folder. It contains one gate step and distinct low- and high-field points.
 
 ```csv
 SetupTitle,Output
@@ -32,7 +34,13 @@ DataValue,0.9,7.9
 DataValue,1,8
 ```
 
-Expect a low-field slope of 20 µS and a high-field slope of 1 µS. The corresponding resistances are 50 kΩ and 1 MΩ. The high-field line crosses the current axis at 7 µA, giving an Early voltage of 7 V. This synthetic example checks units and fit selection.
+Open the file in Studio or run `start /wait "" ParamEx.exe --extract output.csv --out report` in Command Prompt. Check `report\Results.csv` after the command finishes.
+
+Expect a low-field slope of 20 µS and a high-field slope of 1 µS. The CSV may show the second slope as 1,000 nS. The corresponding resistances are 50 kΩ and 1 MΩ. The high-field line crosses the current axis at 7 µA, giving an Early voltage of 7 V. This synthetic example checks units and fit selection.
+
+The gallery below shows a different device. Its high-field fit is valid, but the near-zero region lacks three distinct voltages. The dashes for ohmic conductance and on-resistance indicate unavailable fits.
+
+![Output sweeps with the selected gate bias, fit and conductance readings](images/output.png)
 
 ## Instrument files and dialects
 
@@ -78,11 +86,11 @@ For example, 100 nm of a material with relative permittivity 3.9 gives about 34.
 
 The 44 DIP command bar also serves as the Windows title bar. On Windows 11 the frame follows the selected theme. Drag an empty area to move the window or double-click it to maximize or restore. Press **F1** or **?** for the Technical Guide. Its Side Peek panel leaves the exposed plots undimmed so you can check a fit alongside its equation. Transitions follow the Windows animation preference and stop when the view settles.
 
-The navigator shows a quick result below each device or group. Read the signed condition in the header, then check the values and units above the plots. Click a Transfer or Output metric to highlight its fit window. On Transfer plots, the dot labels threshold voltage and the ring labels turn-on voltage when available.
+The navigator shows a result below each device or group. Check the signed bias in the header. The 34 DIP strip above the plots shows values and units for the active branch or gate. It is read-only. A dash marks an unavailable value. Amber and red dots flag warnings and errors. Use the plot or inspector to change a fit. On Transfer plots, the dot labels threshold voltage and the ring labels turn-on voltage when available.
 
 Press **T** or click the moon or sun to switch between light and dark themes. Installed Studio remembers the choice. Below 1160 DIP, **]** opens the inspector over the plots and **Esc** closes it. Press **F** over either plot to focus it, or use its corner icon. Press **F** again or **Esc** to restore both plots. Drag the grip above the results to give either region more space. Double-click the grip to restore the default split. Click **Lot Summary** to collapse or reopen the table. These settings leave the session unchanged.
 
-- **Transfer** uses the **Forward** or **Backward** sweep. **Dual** overlays its partner. Use **Pair** to step through additional cycles. Each sweep retains its own reviewed bounds. The status header identifies the active branch when both are visible.
+- **Transfer** uses the **Forward** or **Backward** sweep. **Dual** overlays its partner. Use **Pair** to step through additional cycles. Each sweep retains its own reviewed bounds. The strip continues to report the active branch in Dual.
 - **Output** groups samples by gate voltage. Select the gate button, a legend entry or a result row. Positive and negative drain branches are separate when both occur.
 - **TLM** shows one length fit. Use the corner icon to switch to the gate-bias sweep. Drag the gate slider or edit its value. **Gate** limits rows to that gate and **Sweep** lists all gates. Expand a group to inspect individual source sweeps.
 
@@ -98,7 +106,7 @@ Hover inside a plot. The marker snaps to the nearest finite sample on the active
 
 ![TLM length fit with gate selection and lot summary](images/tlm.png)
 
-Drag a blue boundary to resize a voltage interval or drag the shaded interior to pan it. Bounds snap to the sample grid. The live card follows the adjusted fit and reports its quality. Release to commit. **Esc** cancels a drag. Click a numeric bound to enter an exact voltage, then press **Enter**. A manual fit can still fail its physical checks. Double-click inside a reviewed window or choose **Reset** to return only that plot and branch to automatic fitting. In the inspector, **Reset to Auto** clears all displayed fit windows. For saved TLM length reviews, the plot reset affects the selected gate.
+Drag a blue boundary to resize a voltage interval or drag the shaded interior to pan it. Bounds snap to the sample grid. The fit preview updates as you drag. Release to commit. **Esc** cancels a drag. Click a numeric bound to enter an exact voltage, then press **Enter**. A manual fit can still fail its physical checks. Double-click inside a reviewed window or choose **Reset** to return only that plot and branch to automatic fitting. In the inspector, **Reset to Auto** clears all displayed fit windows. For saved TLM length reviews, the plot reset affects the selected gate.
 
 ## Extraction equations
 
@@ -195,7 +203,7 @@ Use **Save As** to choose a path and continue working in the new session.
 
 ## Batch extraction
 
-Run `ParamEx.exe --version` or `ParamEx.exe -V` to print `ParamEx 2.4.2` and exit with code 0 without opening Studio.
+Run `ParamEx.exe --version` or `ParamEx.exe -V` to print `ParamEx 2.5.0` and exit with code 0 without opening Studio.
 
 Use a separate destination per run. Existing bundle files in that directory can be replaced. In Command Prompt, wait for the Windows executable before reading its status.
 
@@ -219,7 +227,8 @@ Pass one or more measurement paths or a saved session in place of the input dire
 
 | Action | Keyboard or pointer |
 | --- | --- |
-| Open files or session / folder | Ctrl+O / Ctrl+Shift+O, or drop paths |
+| Open folder / files or session on Welcome | Ctrl+O / Ctrl+Shift+O, or drop paths |
+| Open files or session / folder in a lot | Ctrl+O / Ctrl+Shift+O, or use Open Lot |
 | Save / Save As / export bundle | Ctrl+S / Ctrl+Shift+S / Ctrl+E |
 | Switch themes | T or the sun or moon button |
 | Move focus and activate a command | Tab or Shift+Tab, then Enter or Space |
@@ -240,4 +249,4 @@ Pass one or more measurement paths or a saved session in place of the input dire
 | Scroll | Wheel over rail, notice, results or guide |
 | Technical Guide | **F1** or **?** opens the current view. **1–4** select **Transfer**, **Output**, **TLM** or **Shortcuts**. **←** and **→** cycle pages. **Esc** or **F1** closes the guide. |
 
-[Back to the project](../README.md) · [Architecture and detailed contracts](../ARCHITECTURE.md)
+[Dark Transfer view](images/dark.png) · [Back to the project](../README.md) · [Architecture and detailed contracts](../ARCHITECTURE.md)

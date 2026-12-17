@@ -1,70 +1,43 @@
-# ParamEx 2.4.2
+# ParamEx 2.5.0
 
-**Review thin-film transistor sweeps and contact resistance in one portable Windows executable.** Open a Keysight B1500A EasyEXPERT export, a delimited table or an Excel workbook. Inspect individual samples, adjust a fit and see how the result changes across the cohort. The same C++20 engine runs unattended from the command line.
+Inspect thin-film transistor sweeps and extract contact resistance from a single Windows x64 executable.
 
-[User and technical manual](docs/manual.md) · [Extraction contracts](ARCHITECTURE.md) · [Windows x64 releases](https://github.com/TTomGuo/ParamEx/releases)
+![Light Studio showing paired Transfer plots, the readout strip and fit inspector](docs/images/transfer.png)
 
-![ParamEx Studio with a snapped current readout, Transfer fits and cohort statistics](docs/images/transfer.png)
+![Dark Studio showing the same Transfer sweep and lot statistics](docs/images/dark.png)
 
-## Start a review
+[User manual](docs/manual.md) · [Output](docs/images/output.png) · [TLM](docs/images/tlm.png) · [Welcome](docs/images/welcome.png) · [Changes](CHANGELOG.md)
 
-1. Run `ParamEx.exe --portable` on Windows 10 or 11 x64. Drop measurements into Studio. Press **Ctrl+F** to focus **Filter FETs…** or **Filter TLM…**. Use **All · Auto · Manual · Flagged** to narrow the list. Excel, Python and separate runtime installers are unnecessary.
-2. Mixed lots show **FET** (**1**) for Transfer and Output and **[TLM](docs/images/tlm.png)** (**2**) for length and gate-bias fits. Single-family lots hide the tabs. Check geometry and signed bias before interpreting mobility. Inspector units stay pinned as you type. Enter the areal gate capacitance directly or use the [Cₒₓ calculator](docs/manual.md#geometry-and-dielectric-layers) for a dielectric stack.
-3. In Transfer, press **A** for Forward or **B** for Backward. Select **Dual** to overlay the two sweeps. Hover to inspect a measured point. Drag a boundary or pan the shaded window to preview a fit. Double-click a manual window to restore Auto. **X** toggles device exclusion without deleting data.
-4. **Ctrl+C** copies the table and Overall statistics at full precision. **Ctrl+S** saves a session referencing the original files. **Ctrl+E** exports a replayable session, workbook and CSV tables. Choose **Export → Replayable session (.paramex)** for a snapshot you can open directly in Studio or pass to `--extract`.
+## Review a lot
 
-The 44 DIP command bar incorporates the Windows title bar and its window controls. Drag an empty area to move the window. Press **T** to switch between light and [dark](docs/images/dark.png). Installed Studio remembers the choice. Below 1160 DIP, press **]** to open the inspector over the plots. Press **Z** over either plot to focus it and **Esc** to return. Drag the divider above the results to resize the plots, or double-click it to restore the default split.
+1. Run `ParamEx.exe --portable` on Windows 10 or 11. Drop a measurement folder, a file or a `.paramex` session into Studio. ParamEx reads Keysight B1500A EasyEXPERT data, CSV, TSV, text and XLSX, including Keithley List and Setup sheets.
+2. Check width, length, gate capacitance and signed bias in the inspector. In a mixed lot, press **1** for Transfer and Output or **2** for transmission line method (TLM) fits. Press **A** or **B** to switch Transfer direction. **Dual** overlays the pair.
+3. Hover to read a sample. Drag a shaded fit interval or its edges to preview the result. Release to commit, press **Esc** to cancel or double-click a manual interval to restore Auto. **X** excludes the device from statistics while preserving its measurements.
+4. Press **Ctrl+S** to save a session or **Ctrl+E** to export the workbook, CSV tables and session together. **Keep the original measurements.** Sessions reference them by path and SHA-256 fingerprint.
 
-Press **F1** or **?** for the offline Technical Guide covering FET equations for Transfer and Output, TLM fits, summary statistics, supported files and shortcuts. The Side Peek panel leaves the plots beside it undimmed. Transitions follow Windows animation settings and stop at rest. The [worked example](docs/manual.md#try-a-drain-sweep) includes a small CSV with known results.
+**T** switches themes, **]** toggles the inspector and **F1** opens the offline guide. Outside a build checkout, a normal interactive launch installs for the current user and registers `.paramex`. Portable mode and batch extraction skip installation. Excel, Python and a separate runtime installer are unnecessary to run ParamEx.
 
-## Automate a batch
+## Try an extraction
 
-Run `ParamEx.exe --version` or `ParamEx.exe -V` to print `ParamEx 2.4.2` and exit with code 0 without opening Studio or installing ParamEx.
-
-From Command Prompt, wait for completion and inspect the return code.
+Save the [worked drain sweep](docs/manual.md#try-a-drain-sweep) as `output.csv` beside `ParamEx.exe`. In Command Prompt, run
 
 ```bat
-start /wait "" ParamEx.exe --extract "data\run 01" --out "results\run 01"
+start /wait "" ParamEx.exe --extract output.csv --out report
 echo %ERRORLEVEL%
 ```
 
-**0** means extraction completed cleanly. **2** means a bundle was written with diagnostics, missing or failed fits, or an empty session. **1** means a usage, load or export error. See the [batch contract](docs/manual.md#batch-extraction) for output names and replay.
+Check `report\Results.csv` for a low-field conductance of 20 µS and a high-field conductance of 1 µS (about 1,000 nS in the CSV). Exit **0** means the bundle completed without failed metrics or analysis diagnostics. **2** means the bundle needs review, including an empty session. **1** means a usage, load or export error. See the [batch contract](docs/manual.md#batch-extraction).
 
-## Footprint and speed
+Both `--version` and `-V` print `ParamEx 2.5.0` without opening a window.
 
-The Windows x64 Release executable measured **874,496 bytes (854 KiB)**. Its 18 imports are Windows inbox libraries and Universal CRT API sets.
+## Build from source
 
-| ParamEx 2.4.0 benchmark | Median | p95 |
-| --- | ---: | ---: |
-| Parse 100 files | 17.780 ms | 18.227 ms |
-| Parse and extract 100 files | 43.950 ms | 45.544 ms |
-| Drag a fit handle | 65.200 µs | 211.300 µs |
-| Hover over a button | 42.100 µs | 61.500 µs |
-| Interactive event, layout and drawing | 52.500 µs/frame | 199.600 µs/frame |
-| Interactive frame including Surface presentation | 0.49505 ms/frame | 1.32270 ms/frame |
-
-Each column reports the median of that statistic across five local `--bench` runs. Each batch uses 80 EasyEXPERT CSVs and 20 two-sheet XLSX workbooks covering Transfer, Output and TLM, with one warmup and five timed passes. The hidden 1280 × 800 window at 96 DPI receives 100 fit-handle moves and 100 button hover transitions. Only the final row includes Surface presentation. Timings vary with hardware and load.
-
-The current harness uses one warmup and 20 timed passes per batch. It also measures recomputation, group removal, repeated names, serialization, hover easing and compact Inspector readouts. Each UI replay measures 100 events. Rows labeled “incl. Surface” include presentation. Run from the repository root so the CLI probe can find `dist\ParamEx.exe`. To compare revisions with identical input bytes, pass a directory containing a previously generated 100-file batch after `--bench`. The harness copies that directory into its scratch workspace.
-
-## Build and verify
-
-Use an x64 Visual Studio Native Tools prompt with MSVC C++20, the Windows SDK and PowerShell.
+From an x64 Visual Studio Native Tools prompt with C++20, the Windows SDK and PowerShell, run
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File build\build-cpp.ps1 -RenderPreviews obj\previews
-powershell -NoProfile -ExecutionPolicy Bypass -File build\release-version.ps1 -Executable dist\ParamEx.exe
-powershell -NoProfile -ExecutionPolicy Bypass -File tests\version.ps1 dist\ParamEx.exe
-obj\cpp-release\ParamExTests.exe --bench
-python tests/import_conditions.py dist/ParamEx.exe obj/import-check
 ```
 
-The build runs native tests, checks the Explorer icon and audits PE imports. The preview suite renders both themes across 96, 144 and 192 DPI views. Physical input and mixed-monitor behavior require separate desktop checks. The optional `tests/scientific_oracle.py` suite uses `device_processing`, NumPy and openpyxl. To regenerate the guide, put `latex` and `dvisvgm` on PATH or set `TEX_BIN`, then run `python build/generate_guide_latex.py`.
+The build runs the native tests, renders previews, verifies both version flags, checks the 256-pixel Explorer icon and audits the Windows DLL imports. It writes `dist\ParamEx.exe`. The [architecture](ARCHITECTURE.md) covers extraction, verification and benchmark scope. The [Studio design](UI_DESIGN.md) documents layout, color and window behavior.
 
-## Installation and existing sessions
-
-A normal launch installs for the current user and registers `.paramex`. Studio verifies the SHA-256 digest before applying a stable update in a writable directory. The batch CLI skips installation and update checks.
-
-ParamEx reads and writes version 2 sessions. Keep each session with its source files and preserve their relative paths.
-
-[MIT License](LICENSE) · [Computer Modern font notices and SIL OFL 1.1](THIRD_PARTY_NOTICES.md)
+[MIT license](LICENSE) · [Computer Modern notices and SIL OFL 1.1](THIRD_PARTY_NOTICES.md)
