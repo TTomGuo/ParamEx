@@ -1,7 +1,7 @@
 param([Parameter(Mandatory)][string]$Executable)
 $ErrorActionPreference = 'Stop'
 $version = & "$PSScriptRoot\..\build\release-version.ps1" -Executable $Executable
-if ($version -cne '2.5.1') { throw "Unexpected release version $version" }
+if ($version -cne '2.5.2') { throw "Unexpected release version $version" }
 
 foreach ($flag in '--version','-V') {
     $start = [Diagnostics.ProcessStartInfo]::new((Resolve-Path -LiteralPath $Executable).Path, $flag)

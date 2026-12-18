@@ -2,6 +2,12 @@
 
 Entries follow Git tag creation dates. For lightweight tags the date comes from the tagged commit.
 
+## [2.5.2] - 2026-12-18
+
+- The **Dielectric** row now draws the C<sub>ox</sub> calculator label and its expand or collapse symbol above the cached background, keeping both visible.
+- Improved text contrast across interactive controls in both themes. Enabled tabs now look distinct from disabled tabs even before you hover.
+- Added permanent 192 DPI tests for control labels, icons and contrast. The tests compare cached and single-pass renders pixel by pixel in both themes.
+
 ## [2.5.1] - 2026-12-18
 
 - Output and TLM now share a V<sub>GS</sub> picker. Step through measured branches with the arrows, keyboard or mouse wheel, or choose one from the list.
