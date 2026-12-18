@@ -31,6 +31,8 @@ StudioAction press(Studio& view, Workspace& work, ui::Act act, size_t index = Te
                    size_t series = Text::npos);
 
 void checkPointer(const Workspace& fixture);
+double contrast(ui::Color color, ui::Color background);
+void checkPixels(const Workspace& fixture, const fs::path& previews = {});
 void checkWorkbench(Workspace& work);
 void checkControls(const Workspace& fixture);
 void checkTextLayout(const Workspace& fixture);

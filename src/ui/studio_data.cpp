@@ -438,7 +438,7 @@ void Studio::Impl::rail(Workspace& w) {
             const auto it = std::ranges::find(overlay, &row);
             const R check{actionX - 8, y + 27, 16, 16};
             if (it == overlay.end())
-                border(check, edge, 4);
+                border(check, muted, 4);
             else {
                 box(check, seriesInk[it - overlay.begin()], 4);
                 line(check.x + 4, check.y + 8, check.x + 7, check.y + 11, checkInk, 1.5f);
@@ -449,7 +449,7 @@ void Studio::Impl::rail(Workspace& w) {
             R remove{actionX - 10, y + 23, 20, 20};
             bool hover = remove.contains(pointerX, pointerY);
             if (hover) box(remove, selectedFill, Tokens::pill);
-            add(Mark::close, remove, colors[hover ? red : muted]);
+            add(Mark::close, remove, colors[hover ? rose : muted]);
             hit(remove, Act::remove, static_cast<size_t>(railScroll + j));
         }
         if (group) {
@@ -681,10 +681,11 @@ float Studio::Impl::inspectorBody(Workspace& w, R r) {
         const auto first = items.size();
         box(stack, raised, Tokens::control);
         add(Mark::stroke, stack, colors[edge], Tokens::control, 1);
-        if (!fets.empty()) control({stack, Act::source, 0}, first, {}, Feedback::disclosure);
         centerText({valueX + 10, y, valueW - 36, stack.h}, open ? "Hide calculator" : "C_{ox} calculator",
                    {12, shade, true});
         centerText({valueX + valueW - 26, y, 24, stack.h}, open ? "−" : "+", {13, shade, false, 1});
+        // Replay the labels with the opaque fill when the window caches the inspector.
+        if (!fets.empty()) control({stack, Act::source, 0}, first, {}, Feedback::disclosure);
         y += rowStep;
     }
     const float reveal = animate(stackReveal, stackOpen && !s.tlm, 180);

@@ -166,7 +166,7 @@ void Studio::Impl::dropdown() {
     if (clear) {
         R a{r.x + 3, r.y + r.h - 29, r.w - 6, 26};
         if (hovered(a, Act::choice)) box(a, errorFill, Tokens::pill);
-        centerText(insetRect(a, {7, 0, 4, 0}), "Clear lot", {12, errorInk});
+        centerText(insetRect(a, {7, 0, 4, 0}), "Clear lot", {12, rose});
         hit(a, Act::choice, size_t(StudioAction::clear));
     }
     for (size_t i = 0; i < entries.size(); ++i) {

@@ -76,7 +76,7 @@ void Studio::Impl::header(Workspace& w) {
     auto pane = [&](float x, Act act, bool active, float offset) {
         R r{x, 8, 28, 28};
         const auto first = command(r);
-        add(Mark::pane, r, colors[active ? accent : primary], offset);
+        add(Mark::pane, r, colors[active ? shade : primary], offset);
         control({r, act, 0}, first, {.active = active}, Feedback::command);
     };
     // Below the normal minimum, reserve caption and mode hit areas before optional actions.
@@ -124,14 +124,14 @@ void Studio::Impl::header(Workspace& w) {
     if (transfer) {
         headerControls.push_back(compare);
         const auto first = compareEnabled ? command(compare, true) : items.size();
-        const auto ink = compareEnabled ? shade : gray;
+        const auto ink = compareEnabled ? shade : muted;
         for (float dy : {0.f, 3.f}) {
             line(x + 6, 23 + dy, x + 10, 18 + dy, ink);
             line(x + 10, 18 + dy, x + 14, 21 + dy, ink);
             line(x + 14, 21 + dy, x + 18, 16 + dy, ink);
         }
         centerText({x + 23, 8, 56, 28}, "Compare",
-                   {12, compareEnabled ? (comparing ? shade : primary) : gray, true});
+                   {12, compareEnabled ? (comparing ? shade : primary) : muted, true});
         if (compareEnabled) control({compare, Act::compare, 0}, first, {.active = comparing}, Feedback::command);
     }
     const bool group = s.tlm && data && data->source.empty();
@@ -250,7 +250,7 @@ void Studio::Impl::recentRail() {
         const R remove{row.x + row.w - 24, cy - 10, 20, 20};
         const float x = pad + 24, span = remove.x - x - 4;
         const auto& path = s.recentSessions[i];
-        add(Mark::document, {pad + 3, cy - 10, 9, 11}, colors[accent]);
+        add(Mark::document, {pad + 3, cy - 10, 9, 11}, colors[shade]);
         centerText({x, cy - 18, span, 18}, middle(measure, fileName(path), span, Tokens::title, true),
                    {Tokens::title, primary, true});
         centerText({x, cy, span, 18}, middle(measure, parentPath(path), span, Tokens::small, false),

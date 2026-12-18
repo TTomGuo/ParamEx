@@ -22,6 +22,7 @@ void render_previews(const std::filesystem::path& dir) {
     using enum ui::Act;
     fs::create_directories(dir);
     Fixture data(true);
+    checkPixels(data.work, dir);
     Frame f;
     auto& view = f.view;
     auto& w = f.work;

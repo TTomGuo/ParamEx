@@ -118,7 +118,7 @@ void checkCompactButton(Studio& view, Workspace& w, ui::R r, ui::Act act, ui::St
         const auto& scene = StudioTestAccess::layout(view, w);
         const bool over = hovered && act != Act::none;
         const auto* palette = scene.colors;
-        const Color ink = act == Act::none ? palette[gray] : palette[over || expanded ? shade : primary];
+        const Color ink = act == Act::none ? palette[muted] : palette[over || expanded ? shade : primary];
         const auto hasPlate = [&](Mark mark, Color color) {
             return std::ranges::any_of(scene.items, [&](const auto& item) {
                 return item.mark == mark && item.color == color && item.size == Tokens::control &&
@@ -1372,18 +1372,6 @@ void checkGuide(Workspace& w) {
         CHECK(scene.guideScroll == 0);
     }
     close();
-}
-double contrast(ui::Color color, ui::Color background) {
-    auto luminance = [&](ui::Color rgb) {
-        const double alpha = rgb >> 24 ? double(rgb >> 24) / 255 : 1;
-        auto linear = [&](unsigned shift) {
-            double channel = std::lerp(((background >> shift) & 255) / 255., ((rgb >> shift) & 255) / 255., alpha);
-            return channel <= .04045 ? channel / 12.92 : std::pow((channel + .055) / 1.055, 2.4);
-        };
-        return .05 + .2126 * linear(16) + .7152 * linear(8) + .0722 * linear(0);
-    };
-    const auto a = luminance(color), b = luminance(background);
-    return std::max(a, b) / std::min(a, b);
 }
 void checkNavigator(const Workspace& fixture) {
     using namespace ui;

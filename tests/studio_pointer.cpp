@@ -302,7 +302,7 @@ void compare(Workspace w) {
     view.down(w, button.x + 4, 22);
     CHECK(!view.hasPress());
     CHECK(std::ranges::any_of(u.items,
-                              [&](const Item& i) { return i.text == "Compare" && i.color == u.colors[gray]; }));
+                              [&](const Item& i) { return i.text == "Compare" && i.color == u.colors[muted]; }));
 }
 void occlusion(Workspace w) {
     Studio view;

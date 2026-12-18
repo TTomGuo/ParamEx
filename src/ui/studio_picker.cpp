@@ -32,7 +32,7 @@ void Studio::Impl::gatePicker(R r) {
             hoverBox(part, act);
             hit(part, act);
         }
-        add(mark, part, colors[enabled ? primary : gray]);
+        add(mark, part, colors[enabled ? primary : muted]);
     };
     arrow(previous, Act::gatePrevious, Mark::leftChevron, gate > 0);
     arrow(next, Act::gateNext, Mark::rightChevron, gate + 1 < branches.size());

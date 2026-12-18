@@ -97,6 +97,19 @@ Fixture::~Fixture() {
     fs::remove_all(dir, ec);
 }
 
+double contrast(ui::Color color, ui::Color background) {
+    auto luminance = [&](ui::Color rgb) {
+        const double alpha = rgb >> 24 ? double(rgb >> 24) / 255 : 1;
+        auto linear = [&](unsigned shift) {
+            double channel = std::lerp(((background >> shift) & 255) / 255., ((rgb >> shift) & 255) / 255., alpha);
+            return channel <= .04045 ? channel / 12.92 : std::pow((channel + .055) / 1.055, 2.4);
+        };
+        return .05 + .2126 * linear(16) + .7152 * linear(8) + .0722 * linear(0);
+    };
+    const auto a = luminance(color), b = luminance(background);
+    return std::max(a, b) / std::min(a, b);
+}
+
 bool separate(const StudioRect& a, const StudioRect& b) {
     return a.x + a.w <= b.x + .01f || b.x + b.w <= a.x + .01f || a.y + a.h <= b.y + .01f ||
            b.y + b.h <= a.y + .01f;

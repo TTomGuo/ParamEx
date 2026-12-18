@@ -30,7 +30,7 @@ Context and system menus keep native keyboard navigation. On Windows 10 1903 and
 | Welcome canvas | #F6F8FC | #131925 |
 | Surface / input | #FFFFFF / #FAFBFC | #1C2533 / #212C3B |
 | Hairline / grid | #D9DEE7 / #E7EAF0 | #354155 / #2B3648 |
-| Text / secondary / disabled | #1B2332 / #596579 / #8791A1 | #E6EAF1 / #A4B0C2 / #68758B |
+| Text / secondary / scroll thumb | #1B2332 / #596579 / #8791A1 | #E6EAF1 / #A4B0C2 / #68758B |
 | Accent / hover / selection | #315CCB / #264CA8 / #E8EEFF | #7998E8 / #91AAEF / #293A5C |
 | Cyan | #187C91 | #62C4D4 |
 | Success | #36765A / #E5F1EA | #77B99A / #263A33 |
@@ -40,7 +40,7 @@ Context and system menus keep native keyboard navigation. On Windows 10 1903 and
 
 The six series use blue (#315CCB / #8AA4FF), cyan, green, rose (#A23B52 / #E08BA0), violet (#716BAE / #B4A9ED) and amber, in order. Small error labels use rose on the error fill. Status text, dashed fits, a turn-on ring and struck excluded names supplement color. Dual shows the paired Transfer branch at reduced opacity.
 
-The table gives minimum WCAG relative-luminance ratios across the indicated token pairs in [the Studio palette](src/ui/studio.cpp), rounded to two decimals. The text threshold is 4.5∶1 and the chart threshold is 3∶1. These checks cover settled, enabled text and opaque series strokes. A faded comparison trace and disabled text are outside those measurements.
+The table gives minimum WCAG relative-luminance ratios across the indicated token pairs in [the Studio palette](src/ui/studio.cpp), rounded to two decimals. The text threshold is 4.5∶1 and the chart threshold is 3∶1. The table covers settled text and opaque series strokes. Disabled controls use secondary ink. The [192 DPI control test](tests/studio_pixels.cpp) checks foreground pixels and contrast against rendered fills, including the extra 4.9% accent tint on pressed rows. It exercises the window backdrop cache on a WIC bitmap.
 
 | Measured pair set | Light | Dark |
 | --- | ---: | ---: |
@@ -90,7 +90,7 @@ Transfer uses **Forward**, **Backward** and **Dual**, abbreviated to **Fwd**, **
 
 ### Gate picker
 
-Output and TLM groups use the same command slot, 8 DIP after the mode track. The rounded surface measures 164 × 28 DIP, or 136 × 28 DIP below 1160 DIP. Use a 6 DIP radius, a 1 DIP edge and two hairline dividers. The 28 DIP end buttons step backward and forward. The center shows the gate in primary ink with a downward chevron. Use the smaller label size to fit signed values on compact tracks. For longer labels, preserve voltage and polarity first. Tint only the segment under the pointer. End buttons stop at the first and last branch and use gray ink when disabled.
+Output and TLM groups use the same command slot, 8 DIP after the mode track. The rounded surface measures 164 × 28 DIP, or 136 × 28 DIP below 1160 DIP. Use a 6 DIP radius, a 1 DIP edge and two hairline dividers. The 28 DIP end buttons step backward and forward. The center shows the gate in primary ink with a downward chevron. Use the smaller label size to fit signed values on compact tracks. For longer labels, preserve voltage and polarity first. Tint only the segment under the pointer. End buttons stop at the first and last branch and use secondary ink when disabled.
 
 A single branch becomes a static value without chevrons, focus or hover. Omit the picker for an empty list. Multiple branches share one Tab stop. **Left** and **Right** step, **Home** and **End** jump to the ends, and the wheel steps when hovered or focused. **Enter**, **Space** or **Down** opens an anchored list with a checkmark on the active branch. Show up to 12 rows of 28 DIP each. List entries retain signed drain polarity and the Ohmic label. Use the wheel, arrows, **Page Up**, **Page Down**, **Home** or **End** to navigate. Click a row or use **Enter** or **Space** to select. **Esc** or an outside click dismisses the list.
 

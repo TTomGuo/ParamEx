@@ -10,6 +10,7 @@ void test_studio() {
     using namespace px::test;
     checkApplicationIcon();
     Fixture data;
+    checkPixels(data.work);
     checkWindowing(pathText(data.dir));
     checkPointer(data.work);
     // Reuse dynamic buffers and switch static glyph tables between draws.

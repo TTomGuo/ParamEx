@@ -432,7 +432,8 @@ float Studio::Impl::feedback(R r, Act act, size_t index, bool active) {
     return it->hover.value + .35f * it->press.value;
 }
 Color Studio::Impl::hoverFill(float amount) const {
-    return mix(colors[selectedFill], colors[accent], std::max(0.f, amount - 1) * .4f);
+    // Limit the extra press tint to 4.9% so secondary labels retain 4.5:1 contrast.
+    return mix(colors[selectedFill], colors[accent], std::max(0.f, amount - 1) * .14f);
 }
 void Studio::Impl::themeButton(R r, Ink background) {
     const auto first = items.size();
@@ -460,7 +461,8 @@ void Studio::Impl::tint(const Target& target) {
     if (target.feedback == Feedback::disclosure) {
         const bool over = hovered(target.r, target.act);
         marks.front().color = colors[over ? selectedFill : raised];
-        marks.back().color = colors[over ? accent : edge];
+        for (auto& item : marks)
+            if (item.mark == Mark::stroke) item.color = colors[over ? accent : edge];
         return;
     }
     if (target.feedback == Feedback::removeLayer) {
@@ -539,10 +541,10 @@ void Studio::Impl::button(R r, Str title, Act act, ButtonStyle style, size_t ind
             add(Mark::folder, {iconX, r.y + (r.h - 10) / 2, 13, 10}, colors[gray]);
         labelBox.x = iconX + 19;
     }
-    if (!title.empty()) centerText(labelBox, title, {style.size, gray, true, 1});
+    if (!title.empty()) centerText(labelBox, title, {style.size, muted, true, 1});
     if (hasChevron)
         add(style.chevron == Chevron::down ? Mark::downChevron : Mark::rightChevron,
-            {r.x + r.w - rightInset, r.y, 12, r.h}, colors[gray]);
+            {r.x + r.w - rightInset, r.y, 12, r.h}, colors[muted]);
     control({r, act, index}, first, style);
 }
 // Reserve the fill before any labels so the moving pill never covers a neighbour.
@@ -561,7 +563,7 @@ void Studio::Impl::segment(R r, Str title, Act act, size_t index, bool active, s
         items[pillItem - 1].r = pill;
     }
     const auto first = items.size();
-    centerText(r, title, {Tokens::body, gray, active, 1});
+    centerText(r, title, {Tokens::body, muted, active, 1});
     control({r, act, index}, first, {.active = active}, Feedback::segment);
 }
 float Studio::Impl::badge(R r, State state, Str title, bool right) {
@@ -736,7 +738,7 @@ void Studio::Impl::build(Workspace& w) {
         line(0, s.layout.bar.h, width, s.layout.bar.h, edge);
         line(s.layout.rail.w, s.layout.bar.h, s.layout.rail.w, height, edge);
         const auto grip = s.layout.split;
-        if (grip.h) box({grip.x + grip.w / 2 - 16, grip.y + 3, 32, 3}, splitting ? accent : edge, 1.5f);
+        if (grip.h) box({grip.x + grip.w / 2 - 16, grip.y + 3, 32, 3}, splitting ? accent : muted, 1.5f);
         drawer(w);
         if (compactInspector && s.layout.inspector.w) {
             for (auto& t : targets) t.r = exposed(t.r, t.act);
