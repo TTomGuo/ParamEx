@@ -26,15 +26,11 @@ struct Screen {
             D2D1_RENDER_TARGET_TYPE_SOFTWARE,
             D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 192, 192);
         CHECK(SUCCEEDED(factory->CreateWicBitmapRenderTarget(bitmap.Get(), props, &target)));
-        // Normal previews bypass the backdrop. Enable the window path and require
-        // a compatible bitmap so a silent fallback cannot hide ordering bugs.
         CHECK(SUCCEEDED(painter.attach(target.Get(), true)));
-        target->BeginDraw();
-        CHECK(painter.backdrop(this, 0, [](Painter&, void*) {}));
-        CHECK(SUCCEEDED(target->EndDraw()));
     }
     void paint(Studio& view, Workspace& w) {
         target->BeginDraw();
+        target->Clear(D2D1::ColorF(0xff00ff));
         view.paint(painter, w);
         CHECK(SUCCEEDED(target->EndDraw()) && painter.error().empty());
     }
@@ -71,6 +67,27 @@ bool nearInk(Color pixel, Color ink) {
     return true;
 }
 
+// At 192 DPI the central 16 DIP square contains a 24 px frame and a
+// vertical divider. Sample the straight spans clear of the rounded corners.
+bool paneVisible(std::span<const Color> pixels, Color ink, bool right) {
+    CHECK(pixels.size() == 32 * 32);
+    for (int i = 10; i < 22; ++i) {
+        for (int edge : {4, 28})
+            if (!nearInk(pixels[i * 32 + edge], ink) || !nearInk(pixels[edge * 32 + i], ink)) return false;
+        if (!nearInk(pixels[i * 32 + (right ? 20 : 12)], ink)) return false;
+    }
+    return true;
+}
+
+void visiblyDifferent(Str label, const Vector<Color>& a, const Vector<Color>& b) {
+    CHECK(a.size() == b.size());
+    size_t changed = 0;
+    for (size_t i = 0; i < a.size(); ++i)
+        if (!nearInk(a[i], b[i])) ++changed;
+    if (changed < 10) std::fprintf(stderr, "%s: only %zu distinct pixels\n", Text(label).c_str(), changed);
+    CHECK(changed >= 10);
+}
+
 // Inspect the glyph rectangle itself. A border, focus ring or adjacent caption cannot
 // stand in for foreground ink. Sample the dominant rendered fill, including hover tint.
 struct Audit {
@@ -81,7 +98,7 @@ struct Audit {
     fs::path dir;
     Text theme;
     bool seen[size_t(Act::bound) + 1]{};
-    int states = 0, labels = 0;
+    int states = 0, labels = 0, comparisons = 0;
     double minimum = 100;
 
     Audit(bool dark, const fs::path& previews)
@@ -129,10 +146,14 @@ struct Audit {
             if (i.mark == Mark::text || i.mark == Mark::boundText || i.mark == Mark::fitText) {
                 ink(a, i.color, i.text.empty() ? "bound" : Str(i.text));
                 ++words;
+            } else if (i.mark == Mark::pane) {
+                const R glyph = insetRect(a, {6, 6, 6, 6});
+                ink(glyph, i.color, "pane", false);
+                CHECK(paneVisible(screen.pixels(glyph), i.color, act == Act::toggleInspector));
+                ++icons;
             } else if (i.mark == Mark::theme || i.mark == Mark::search || i.mark == Mark::zoom ||
-                       i.mark == Mark::pane || i.mark == Mark::close || i.mark == Mark::leftChevron ||
-                       i.mark == Mark::rightChevron || i.mark == Mark::downChevron || i.mark == Mark::folder ||
-                       i.mark == Mark::document) {
+                       i.mark == Mark::close || i.mark == Mark::leftChevron || i.mark == Mark::rightChevron ||
+                       i.mark == Mark::downChevron || i.mark == Mark::folder || i.mark == Mark::document) {
                 ink(a, i.mark == Mark::theme ? scene.colors[primary] : i.color, "icon", false);
                 ++icons;
             }
@@ -156,6 +177,15 @@ struct Audit {
         if (!(iconOnly ? icons : words))
             std::fprintf(stderr, "Missing control %d at %.1f,%.1f\n", int(act), r.x, r.y);
         CHECK(iconOnly ? icons : words);
+        if (act == Act::compare) {
+            const auto color = scene.colors[scene.compareEnabled ? shade : muted];
+            ink({r.x + 4, r.y + 5, 16, 16}, color, "Compare graph", false);
+            // Each of the two polylines has three independent legs.
+            for (float dy : {0.f, 3.f})
+                for (auto [x, y] : {std::pair{8.f, 12.5f}, {12.f, 11.5f}, {16.f, 10.5f}})
+                    CHECK(std::ranges::any_of(screen.pixels({r.x + x - 1, r.y + y + dy - 1, 2, 2}),
+                                              [&](Color c) { return nearInk(c, color); }));
+        }
         if (act == Act::source) {
             CHECK(words == 2);
             if (!scene.keyboardFocus) {
@@ -205,6 +235,16 @@ struct Audit {
             screen.paint(view, w);
             CHECK(scene.keyboardFocus);
             check("focus");
+            if (t.act == Act::toggleInspector) {
+                const R glyph = insetRect(r, {6, 6, 6, 6});
+                const auto fill = screen.pixels(glyph).front() & 0xffffff;
+                screen.target->BeginDraw();
+                screen.painter.fill(glyph.x, glyph.y, glyph.w, glyph.h, fill);
+                CHECK(SUCCEEDED(screen.target->EndDraw()));
+                const auto ring = scene.colors[accent];
+                CHECK(std::ranges::count_if(screen.pixels(r), [&](Color c) { return nearInk(c, ring); }) > 100);
+                CHECK(!paneVisible(screen.pixels(glyph), scene.colors[shade], true));
+            }
             scene.keyboardFocus.reset();
         }
     }
@@ -226,7 +266,113 @@ struct Audit {
     }
     void run(const Workspace& fixture);
     void chromeAndPlots();
+    void parity(Str name);
+    void pickerEnds();
+    void segments(const Workspace& fixture);
 };
+
+void Audit::parity(Str name) {
+    const R frame{0, 0, scene.width, scene.height};
+    const auto cached = screen.pixels(frame);
+    // A lookup of Studio's exact settled key must hit. A bypass or fallback
+    // would have to draw the background here, even on a cache-capable target.
+    screen.target->BeginDraw();
+    CHECK(screen.painter.backdrop(&scene, 2 * scene.revision, [](Painter&, void*) { CHECK(false); }));
+    CHECK(SUCCEEDED(screen.target->EndDraw()));
+    Painter direct(screen.fonts);
+    CHECK(SUCCEEDED(direct.attach(screen.target.Get())));
+    screen.target->BeginDraw();
+    screen.target->Clear(D2D1::ColorF(0x00ff00));
+    view.paint(direct, w);
+    CHECK(SUCCEEDED(screen.target->EndDraw()) && direct.error().empty());
+    const auto reference = screen.pixels(frame);
+    if (cached != reference) {
+        const auto at = std::ranges::mismatch(cached, reference).in1 - cached.begin();
+        std::fprintf(stderr, "%s%s cached vs direct at pixel %zu: %08x vs %08x\n", theme.c_str(),
+                     Text(name).c_str(), size_t(at), cached[at], reference[at]);
+        CHECK(false);
+    }
+    ++comparisons;
+}
+
+void Audit::pickerEnds() {
+    CHECK(scene.branches.size() > 2);
+    for (bool right : {false, true}) {
+        scene.selectGate(right ? scene.branches.size() - 1 : 0);
+        rest();
+        const auto p = scene.picker;
+        const auto act = right ? Act::gateNext : Act::gatePrevious;
+        const auto mark = right ? Mark::rightChevron : Mark::leftChevron;
+        const R part{right ? p.x + p.w - 28 : p.x, p.y, 28, 28};
+        const auto glyph = insetRect(part, {7, 7, 7, 7});
+        auto arrow = [&](bool enabled) {
+            CHECK((std::ranges::find(scene.targets, act, &Target::act) != scene.targets.end()) == enabled);
+            const auto color = scene.colors[enabled ? primary : muted];
+            CHECK(std::ranges::any_of(scene.items, [&](const Item& i) {
+                return i.mark == mark && i.r.x == part.x && i.r.y == part.y && i.color == color;
+            }));
+            ink(glyph, color, "picker end", false);
+            return screen.pixels(glyph);
+        };
+        const auto disabled = arrow(false);
+        proof((view.tlm ? "tlm-" : "output-") + Text(right ? "last" : "first"), insetRect(p, {-4, -4, -4, -4}));
+        scene.selectGate(1);
+        rest();
+        visiblyDifferent(right ? "next gate" : "previous gate", disabled, arrow(true));
+    }
+}
+
+void Audit::segments(const Workspace& fixture) {
+    for (bool compact : {false, true}) {
+        w = fixture;
+        view.resetWorkspace(w);
+        view.resize(compact ? 1024.f : 1280.f, 800);
+        rest();
+        struct Tab {
+            Str label;
+            Act action;
+            size_t index;
+            R slot;
+            Vector<Color> idle;
+        };
+        Vector<Tab> tabs{{compact ? "Bwd" : "Backward", Act::branch, 1, {}, {}},
+                         {"Dual", Act::branch, 2, {}, {}},
+                         {"Output", Act::ivView, 1, {}, {}}};
+        if (!compact) tabs.push_back({"Lin", Act::regime, 1, {}, {}});
+        auto sample = [&](const Tab& t) {
+            const auto i = std::ranges::find_if(scene.items, [&](const Item& item) {
+                return item.mark == Mark::text && item.text == t.label &&
+                       t.slot.contains(item.r.x + item.r.w / 2, item.r.y + item.r.h / 2);
+            });
+            CHECK(i != scene.items.end());
+            ink(i->r, i->color, t.label);
+            return screen.pixels(i->r);
+        };
+        const Text suffix = compact ? "compact-directions" : "directions";
+        const R crop{compact ? 230.f : 350.f, 0, 500, 44};
+        proof("enabled-" + suffix, crop);
+        for (auto& t : tabs) {
+            t.slot = target(view, w, t.action, t.index);
+            t.idle = sample(t);
+            view.hover(t.slot.x + 5, t.slot.y + 5);
+            screen.paint(view, w);
+            visiblyDifferent(t.label, t.idle, sample(t));
+            rest();
+        }
+        view.readOnly = true;
+        std::erase_if(w.results, [](const Result& row) { return row.family == "Output"; });
+        std::erase_if(w.results[0].analysis.curves, [](const Curve& c) { return c.branch != "Forward"; });
+        rest();
+        CHECK(scene.branches.size() == 1);
+        for (const auto& t : tabs) {
+            CHECK(!scene.targetAt(t.slot.x + 5, t.slot.y + 5));
+            visiblyDifferent(t.label, t.idle, sample(t));
+        }
+        proof("disabled-" + suffix, crop);
+        view.readOnly = false;
+    }
+    view.resize(1280, 800);
+}
 
 void Audit::chromeAndPlots() {
     for (auto button :
@@ -298,6 +444,19 @@ void Audit::run(const Workspace& fixture) {
     controls();
     const auto r = target(view, w, source);
     CHECK(!scene.inspectorMax);
+    parity("Transfer");
+    const auto revision = scene.revision;
+    const auto idle = screen.pixels(r);
+    // Put a static mark beside the button, clear of its live opaque fill.
+    // Only reusing the backdrop and replaying Layer::live keeps it invisible.
+    scene.add(Mark::fill, {r.x - 10, r.y, 8, r.h}, 0xff00ff);
+    CHECK(view.hover(r.x + 12, r.y + 12));
+    screen.paint(view, w);
+    CHECK(scene.revision == revision && scene.items.back().color == 0xff00ff);
+    scene.items.pop_back();
+    CHECK(screen.pixels(r) != idle);
+    parity("disclosure hover");
+    rest();
     inspect({view.layout.stage.x, 44, view.layout.stage.w, 34});
     inspect({view.layout.drawer.x, 768, view.layout.drawer.w, 32});
     chromeAndPlots();
@@ -343,6 +502,7 @@ void Audit::run(const Workspace& fixture) {
     w.device(0)->geometry.layers = {{3.9, 100, "SiO2"}, {20, 20, "HfO2"}};
     w.recompute();
     controls({source, edit, addLayer, removeLayer});
+    parity("expanded Inspector");
     view.readOnly = true;
     rest();
     inspect(r, source);
@@ -361,23 +521,24 @@ void Audit::run(const Workspace& fixture) {
     scene.scrollInspector(36);
     rest();
     inspect(target(view, w, source), source);
+    parity("scrolled Inspector");
     proof("scrolled", {1012, 44, 268, 390});
     view.resize(1280, 800);
     press(view, w, source);
     view.resize(1024, 680);
     press(view, w, toggleInspector);
     rest();
+    parity("compact Inspector");
     inspect(target(view, w, source), source);
     proof("compact-inspector", {756, 44, 268, 290});
     view.resize(1280, 800);
     view.key(w, 'X', false);
     controls({exclude});
     CHECK(!scene.compareEnabled);
-    for (const auto& i : scene.items)
-        if (i.text == "Compare") {
-            ink(i.r, i.color, i.text);
-            proof("disabled-compare", {i.r.x - 26, 4, 88, 36});
-        }
+    const auto label = std::ranges::find(scene.items, "Compare", &Item::text);
+    CHECK(label != scene.items.end());
+    inspect({label->r.x - 23, 8, 80, 28}, compare);
+    proof("disabled-compare", {label->r.x - 26, 4, 88, 36});
     view.key(w, 'X', false);
     press(view, w, toggleTable);
     controls({toggleTable, copy});
@@ -387,9 +548,10 @@ void Audit::run(const Workspace& fixture) {
     press(view, w, toggleRail);
     press(view, w, member, 1);
     rest();
+    parity("Output");
     inspect(scene.picker);
     proof("picker", {scene.picker.x - 4, 4, scene.picker.w + 8, 36});
-    press(view, w, gateNext);
+    pickerEnds();
     controls({gate, gatePrevious, gateNext, gateStep, bound});
     press(view, w, gate);
     controls({choice});
@@ -397,6 +559,8 @@ void Audit::run(const Workspace& fixture) {
     view.key(w, '2', false);
     for (auto& m : w.results[view.selected].analysis.metrics) m.manual = true;
     controls({sweep, gate, gateNext, group, fold, member, row, edit, resetLengths});
+    parity("TLM");
+    pickerEnds();
     CHECK(scene.railNotice.box.h);
     inspect(scene.railNotice.box);
     proof("tlm-warning", scene.railNotice.box);
@@ -419,14 +583,7 @@ void Audit::run(const Workspace& fixture) {
     inspect({1088, 761, 164, 30});
     proof("guide-update", {1076, 752, 204, 48});
     view.cancel();
-    view.key(w, '1', false);
-    press(view, w, ivView, 0);
-    std::erase_if(w.results[0].analysis.curves, [](const Curve& c) { return c.branch != "Forward"; });
-    rest();
-    CHECK(scene.branches.size() == 1);
-    for (const auto& i : scene.items)
-        if (i.text == "Backward" || i.text == "Dual") ink(i.r, i.color, i.text);
-    proof("disabled-directions", {350, 0, 500, 44});
+    segments(fixture);
     view.savePrompt = true;
     controls({confirm});
     for (size_t j = 1; j < std::size(seen); ++j) {
@@ -435,6 +592,7 @@ void Audit::run(const Workspace& fixture) {
     }
     std::printf("PASS %s192 DPI, %d states, %d labels, minimum %.3f:1\n", this->theme.c_str(), states, labels,
                 minimum);
+    std::printf("PASS %s%d cached/direct frames, 0 differing pixels\n", this->theme.c_str(), comparisons);
 }
 } // namespace
 

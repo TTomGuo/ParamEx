@@ -40,7 +40,7 @@ Context and system menus keep native keyboard navigation. On Windows 10 1903 and
 
 The six series use blue (#315CCB / #8AA4FF), cyan, green, rose (#A23B52 / #E08BA0), violet (#716BAE / #B4A9ED) and amber, in order. Small error labels use rose on the error fill. Status text, dashed fits, a turn-on ring and struck excluded names supplement color. Dual shows the paired Transfer branch at reduced opacity.
 
-The table gives minimum WCAG relative-luminance ratios across the indicated token pairs in [the Studio palette](src/ui/studio.cpp), rounded to two decimals. The text threshold is 4.5∶1 and the chart threshold is 3∶1. The table covers settled text and opaque series strokes. Disabled controls use secondary ink. The [192 DPI control test](tests/studio_pixels.cpp) checks foreground pixels and contrast against rendered fills, including the extra 4.9% accent tint on pressed rows. It exercises the window backdrop cache on a WIC bitmap.
+The table gives minimum WCAG relative-luminance ratios across the indicated token pairs in [the Studio palette](src/ui/studio.cpp), rounded to two decimals. The text threshold is 4.5∶1 and the chart threshold is 3∶1. The table covers settled text and opaque series strokes. Disabled segments, Compare, picker arrows and compact button labels use secondary ink. Enabled segments use a 50∶50 blend of secondary and primary ink at rest and primary ink on hover or selection. The [192 DPI control test](tests/studio_pixels.cpp) checks foreground pixels and contrast against rendered fills, including the extra 4.9% accent tint on pressed rows. It compares cached and single-pass window renders on a WIC bitmap.
 
 | Measured pair set | Light | Dark |
 | --- | ---: | ---: |

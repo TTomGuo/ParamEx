@@ -491,7 +491,8 @@ void Studio::Impl::tint(const Target& target) {
             marks.front().color = fade(hoverFill(amount), hot);
         return;
     }
-    const Color ink = segmented      ? mix(colors[muted], colors[primary], hot)
+    // Disabled segments keep muted ink. Idle tabs sit halfway to the hover and selected ink.
+    const Color ink = segmented      ? mix(colors[muted], colors[primary], .5f + .5f * hot)
                       : style.active ? colors[actionInk]
                                      : mix(colors[primary], colors[shade], style.expanded ? 1.f : hot);
     for (auto& item : marks) {
