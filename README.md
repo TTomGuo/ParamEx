@@ -1,4 +1,4 @@
-# ParamEx 2.5.0
+# ParamEx 2.5.1
 
 Inspect thin-film transistor sweeps and extract contact resistance from a single Windows x64 executable.
 
@@ -29,7 +29,7 @@ echo %ERRORLEVEL%
 
 Check `report\Results.csv` for a low-field conductance of 20 µS and a high-field conductance of 1 µS (about 1,000 nS in the CSV). Exit **0** means the bundle completed without failed metrics, source warnings or analysis diagnostics. **2** means the bundle needs review, including an empty session. **1** means a usage, load or export error. See the [batch contract](docs/manual.md#batch-extraction).
 
-Both `--version` and `-V` print `ParamEx 2.5.0` without opening a window.
+Both `--version` and `-V` print `ParamEx 2.5.1` without opening a window.
 
 ## Build from source
 

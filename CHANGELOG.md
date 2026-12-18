@@ -2,6 +2,15 @@
 
 Entries follow Git tag creation dates. For lightweight tags the date comes from the tagged commit.
 
+## [2.5.1] - 2026-12-18
+
+- Output and TLM now share a V<sub>GS</sub> picker. Step through measured branches with the arrows, keyboard or mouse wheel, or choose one from the list.
+- **Compare** appears only in Transfer and requires measured traces from at least two included devices. Leaving Transfer clears the comparison.
+- Disabled controls no longer drag the window. Cursors and hover highlights follow the visible target, including editable plot bounds and movable fit windows.
+- The guide and inspector block input to covered controls until they finish closing. Canceling a drag releases the pointer. Inline editors close when their fields disappear.
+- The TLM header and Lot Summary preserve V<sub>DS</sub> precision so nearby setpoints stay distinct. A gate entry halfway between two measured values selects the first.
+- Warnings for saved reviews that no longer match a sweep identify the source file and leave unrelated measurements unchanged.
+
 ## [2.5.0] - 2026-12-17
 
 - Welcome places recent sessions beside the open actions. The inspector aligns geometry fields, fit bounds and one-click regime selection.
