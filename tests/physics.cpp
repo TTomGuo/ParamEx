@@ -517,6 +517,23 @@ void outputTests() {
 }
 
 void tlmTests() {
+    // Revisiting a gate must resume its own drain sweep in acquisition order.
+    {
+        Sweep s[3];
+        TlmInput inputs[]{{&s[0], geom(), "a"}, {&s[1], geom(), "b"}, {&s[2], geom(), "c"}};
+        for (size_t i = 0; i < 3; ++i) {
+            const double length = 10. * (1u << i);
+            inputs[i].geometry.lengthUm = length;
+            const double r = 1000 + length * 1000;
+            s[i].columns = {{Role::VG, "VG", {1, 1, 2, 2, 1, 2}},
+                            {Role::VD, "VD", {.05, .10, .05, .10, .15, .15}},
+                            {Role::ID, "ID", {.05 / r, .10 / r, .025 / r, .05 / r, .15 / r, .075 / r}}};
+        }
+        const auto a = tlm(inputs);
+        CHECK(a.tlmGates.size() == 2);
+        CHECK(near(result(a, "Rsh", "VGS=1 V").value, 1e5));
+        CHECK(near(result(a, "Rsh", "VGS=2 V").value, 2e5));
+    }
     auto scope = [](double lo, double hi, double nominal, bool swept = false) {
         TlmDrain d{{lo, lo}, {hi, hi}, {}, swept};
         if (std::isfinite(nominal)) d.nominal.include(nominal);

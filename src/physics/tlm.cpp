@@ -96,17 +96,24 @@ void collect(const TlmInput& input, LengthGroups& groups, double leakageFactor, 
     std::map<Gate, Samples> data;
     const auto gates = gateReadings(*s);
     const bool gated = vg || s->meta.contains("VGS");
+    const double heldGate = gated ? fixedVg : 0;
+    auto active = data.end();
     size_t dropped = 0;
     for (size_t i = 0; i < id->size(); ++i) {
-        const double gate = vg ? cell(&gates, i) : fixedVg;
-        if (gated && !std::isfinite(gate)) {
+        const double gate = vg ? cell(&gates, i) : heldGate;
+        if (!std::isfinite(gate)) {
             ++dropped;
             continue;
         }
-        auto& samples = data[{gated, gated ? gate : 0}];
+        // A drain sweep normally holds one gate across many consecutive rows.
+        if (active == data.end() || active->first.second != gate) {
+            active = data.try_emplace(Gate{gated, gate}).first;
+            if (!vg) active->second.usable.reserve(id->size());
+        }
+        auto& samples = active->second;
         const double v = vd ? cell(vd, i) : hold;
         if (std::isfinite(v)) samples.record(v);
-        double current = std::abs(cell(id, i));
+        double current = std::abs((*id)[i]);
         if (is) {
             const double source = std::abs(cell(is, i));
             current = std::isfinite(source) && std::isfinite(current) ? (std::min)(source, current) : noMetric;
