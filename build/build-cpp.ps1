@@ -1,22 +1,28 @@
-param([string]$OutDir, [string]$RenderPreviews)
+param([string]$OutDir, [string]$RenderPreviews, [ValidateSet('ASan','UBSan')][string]$Sanitizer)
 $ErrorActionPreference = 'Stop'
+if ($Sanitizer -and ($OutDir -or $RenderPreviews)) { throw 'Sanitizer builds run native tests only.' }
 $root = Split-Path $PSScriptRoot
 & "$PSScriptRoot\check-source.ps1"
 $src = Join-Path $root 'src'
-$objDir = Join-Path $root 'obj\cpp-release'
+$config = if ($Sanitizer) { $Sanitizer } else { 'release' }
+$objDir = Join-Path $root "obj\cpp-$config"
 $dist = if ($OutDir) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutDir) }
         else { Join-Path $root 'dist' }
 $previewDir = if ($RenderPreviews) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($RenderPreviews) }
 [void](New-Item -ItemType Directory -Force $objDir,$dist)
 . "$PSScriptRoot\toolchain.ps1"
 
+$defines = @('UNICODE','_UNICODE','NOMINMAX','WIN32_LEAN_AND_MEAN','NDEBUG','_USE_STD_VECTOR_ALGORITHMS=0')
 $flags = @('/nologo','/std:c++20','/O1','/Oi','/Os','/Ob1','/GL','/Gy','/Gw','/MT','/EHsc','/GR-','/W4','/WX','/utf-8',
-           '/Zc:throwingNew','/Zc:threadSafeInit-','/D_USE_STD_VECTOR_ALGORITHMS=0',
-           '/DUNICODE','/D_UNICODE','/DNOMINMAX','/DWIN32_LEAN_AND_MEAN','/DNDEBUG',"/I$src","/I$root\tests","/I$root")
-$link = @('/nologo','/MACHINE:X64','/MANIFEST:NO','/LTCG','/OPT:REF','/OPT:ICF=10','/INCREMENTAL:NO','/WX',
-          '/NODEFAULTLIB:libucrt.lib','ucrt.lib','kernel32.lib','bcrypt.lib','winhttp.lib','dwrite.lib','ole32.lib','uuid.lib',
+           '/Zc:throwingNew','/Zc:threadSafeInit-',"/I$src","/I$root\tests","/I$root") + ($defines -replace '^','/D')
+$link = @('/nologo','/MACHINE:X64','/MANIFEST:NO','/OPT:REF','/INCREMENTAL:NO','/WX')
+# Keep sanitizer runtimes and full debug symbols out of the release artifact.
+if ($Sanitizer) { $link += '/DEBUG:FULL' }
+else { $link += @('/LTCG','/OPT:ICF=10','/NODEFAULTLIB:libucrt.lib','ucrt.lib') }
+$link += @('kernel32.lib','bcrypt.lib','winhttp.lib','dwrite.lib','ole32.lib','uuid.lib',
           'd2d1.lib','d3d11.lib','dxgi.lib','dcomp.lib','windowscodecs.lib','dwmapi.lib','shell32.lib',
           'user32.lib','gdi32.lib','advapi32.lib')
+$extension = if ($Sanitizer -eq 'UBSan') { 'o' } else { 'obj' }
 $portable = @('core','io','physics')
 $sources = @()
 $shared = @()
@@ -35,15 +41,29 @@ foreach ($layer in ($portable + @('platform','ui','app','tests'))) {
         }
         [IO.File]::WriteAllText($unit,$content)
         $sources += $unit
-        if ($layer -eq 'tests') { $testObjects += "$name.obj" }
-        elseif ($layer -eq 'app' -and $file.Name -eq 'main.cpp') { $appObjects += "$name.obj" }
-        else { $shared += "$name.obj" }
+        if ($layer -eq 'tests') { $testObjects += "$name.$extension" }
+        elseif ($layer -eq 'app' -and $file.Name -eq 'main.cpp') { $appObjects += "$name.$extension" }
+        else { $shared += "$name.$extension" }
     }
 }
 
 Push-Location $objDir
 try {
-    & cl.exe @flags /MP /c @sources
+    if ($Sanitizer -eq 'UBSan') {
+        $options = @('-target','x86_64-pc-windows-msvc','-std=c++20','-O1','-g','-gcodeview',
+                     '-fms-runtime-lib=static','-fno-rtti','-fno-threadsafe-statics',
+                     '-Wall','-Wextra','-Werror','-Wshadow','-fsanitize=undefined','-fsanitize-trap=undefined',
+                     '-fno-sanitize-recover=undefined',"-I$src","-I$root\tests","-I$root") + ($defines -replace '^','-D')
+        $clang = @('run','--no-project','--with','ziglang==0.14.1','python','-m','ziglang','clang')
+        & uv @clang --version
+        if ($LASTEXITCODE) { throw 'Cannot run Clang 19 for UBSan' }
+        & uv @clang @options -c @sources
+    } else {
+        if ($Sanitizer -eq 'ASan') {
+            $flags = @($flags -ne '/GL') + @('/fsanitize=address','/Zi','/FS')
+        }
+        & cl.exe @flags /MP /c @sources
+    }
     if ($LASTEXITCODE) { throw "Compilation failed ($LASTEXITCODE)" }
     & rc.exe /nologo /i "$root\resources" /fo ParamEx.res "$root\resources\ParamEx.rc"
     if ($LASTEXITCODE) { throw "Resource compilation failed ($LASTEXITCODE)" }
@@ -51,6 +71,10 @@ try {
     if ($LASTEXITCODE) { throw "Test link failed ($LASTEXITCODE)" }
     & .\ParamExTests.exe
     if ($LASTEXITCODE) { throw "Tests failed ($LASTEXITCODE)" }
+    if ($Sanitizer) {
+        Write-Host "PASS $Sanitizer native tests"
+        return
+    }
     if ($previewDir) {
         [void](New-Item -ItemType Directory -Force $previewDir)
         & .\ParamExTests.exe --render-previews $previewDir

@@ -7,7 +7,8 @@ namespace px::test {
 namespace {
 using namespace ui;
 struct Screen {
-    static constexpr unsigned width = 2560, height = 1600;
+    const unsigned dpi;
+    const float scale;
     ComPtr<IWICImagingFactory> wic;
     ComPtr<IWICBitmap> bitmap;
     ComPtr<ID2D1Factory> factory;
@@ -15,16 +16,17 @@ struct Screen {
     DirectWriteMeasurer fonts;
     Painter painter{fonts};
 
-    Screen() {
+    explicit Screen(unsigned resolution) : dpi(resolution), scale(dpi / 96.f) {
+        const auto width = UINT(1280 * scale), height = UINT(800 * scale);
         CHECK(SUCCEEDED(
             CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic))));
         CHECK(SUCCEEDED(
             wic->CreateBitmap(width, height, GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad, &bitmap)));
-        CHECK(SUCCEEDED(bitmap->SetResolution(192, 192)));
+        CHECK(SUCCEEDED(bitmap->SetResolution(dpi, dpi)));
         CHECK(SUCCEEDED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, factory.GetAddressOf())));
         auto props = D2D1::RenderTargetProperties(
             D2D1_RENDER_TARGET_TYPE_SOFTWARE,
-            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 192, 192);
+            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), float(dpi), float(dpi));
         CHECK(SUCCEEDED(factory->CreateWicBitmapRenderTarget(bitmap.Get(), props, &target)));
         CHECK(SUCCEEDED(painter.attach(target.Get(), true)));
     }
@@ -34,15 +36,18 @@ struct Screen {
         view.paint(painter, w);
         CHECK(SUCCEEDED(target->EndDraw()) && painter.error().empty());
     }
+    WICRect bounds(R r) const {
+        return {int(scale * r.x), int(scale * r.y), std::max(1, int(scale * r.w)), std::max(1, int(scale * r.h))};
+    }
     Vector<Color> pixels(R r) {
-        WICRect rect{int(2 * r.x), int(2 * r.y), int(2 * r.w), int(2 * r.h)};
+        auto rect = bounds(r);
         Vector<Color> data(rect.Width * rect.Height);
         CHECK(SUCCEEDED(bitmap->CopyPixels(&rect, rect.Width * 4, UINT(data.size() * 4),
                                            reinterpret_cast<BYTE*>(data.data()))));
         return data;
     }
     void crop(const fs::path& path, R r) {
-        WICRect rect{int(2 * r.x), int(2 * r.y), int(2 * r.w), int(2 * r.h)};
+        auto rect = bounds(r);
         ComPtr<IWICStream> stream;
         ComPtr<IWICBitmapEncoder> encoder;
         ComPtr<IWICBitmapFrameEncode> frame;
@@ -53,7 +58,7 @@ struct Screen {
         CHECK(SUCCEEDED(encoder->CreateNewFrame(&frame, nullptr)));
         CHECK(SUCCEEDED(frame->Initialize(nullptr)));
         CHECK(SUCCEEDED(frame->SetSize(rect.Width, rect.Height)));
-        CHECK(SUCCEEDED(frame->SetResolution(192, 192)));
+        CHECK(SUCCEEDED(frame->SetResolution(dpi, dpi)));
         WICPixelFormatGUID format = GUID_WICPixelFormat24bppBGR;
         CHECK(SUCCEEDED(frame->SetPixelFormat(&format)));
         CHECK(SUCCEEDED(frame->WriteSource(bitmap.Get(), &rect)));
@@ -67,14 +72,16 @@ bool nearInk(Color pixel, Color ink) {
     return true;
 }
 
-// At 192 DPI the central 16 DIP square contains a 24 px frame and a
-// vertical divider. Sample the straight spans clear of the rounded corners.
+// Probe every straight edge and the divider independently of the surrounding focus ring.
 bool paneVisible(std::span<const Color> pixels, Color ink, bool right) {
-    CHECK(pixels.size() == 32 * 32);
-    for (int i = 10; i < 22; ++i) {
-        for (int edge : {4, 28})
-            if (!nearInk(pixels[i * 32 + edge], ink) || !nearInk(pixels[edge * 32 + i], ink)) return false;
-        if (!nearInk(pixels[i * 32 + (right ? 20 : 12)], ink)) return false;
+    const int width = pixels.size() == 16 * 16 ? 16 : 32;
+    CHECK(size_t(width * width) == pixels.size());
+    const int lo = width / 8, hi = width == 16 ? 13 : 28;
+    const int divider = right ? (width == 16 ? 9 : 20) : 3 * lo;
+    for (int i = 5 * width / 16; i < 11 * width / 16; ++i) {
+        for (int edge : {lo, hi})
+            if (!nearInk(pixels[i * width + edge], ink) || !nearInk(pixels[edge * width + i], ink)) return false;
+        if (!nearInk(pixels[i * width + divider], ink)) return false;
     }
     return true;
 }
@@ -97,19 +104,22 @@ struct Audit {
     Studio::Impl& scene;
     fs::path dir;
     Text theme;
-    bool seen[size_t(Act::bound) + 1]{};
+    bool seen[size_t(Act::count)]{};
+    int readings = 0, mutations = 0;
     int states = 0, labels = 0, comparisons = 0;
     double minimum = 100;
 
-    Audit(bool dark, const fs::path& previews)
-        : scene(StudioTestAccess::layout(view, w)), dir(previews), theme(dark ? "dark-" : "light-") {
+    Audit(bool dark, unsigned dpi, const fs::path& previews)
+        : screen(dpi), scene(StudioTestAccess::layout(view, w)), dir(previews), theme(dark ? "dark-" : "light-") {
         view.dark = dark;
         view.resize(1280, 800);
     }
     void proof(Text name, R r) {
-        if (!dir.empty()) screen.crop(dir / (theme + name + ".png"), r);
+        if (dir.empty()) return;
+        if (screen.dpi != 192) name = std::to_string(screen.dpi) + "-" + name;
+        screen.crop(dir / (theme + name + ".png"), r);
     }
-    void ink(R r, Color color, Str name, bool text = true) {
+    Color ink(R r, Color color, Str name, bool text = true) {
         auto pixels = screen.pixels(r);
         size_t count = 0;
         Color fill = 0;
@@ -123,16 +133,33 @@ struct Audit {
             count += nearInk(c, color);
         }
         const auto ratio = contrast(color, fill);
-        if (count < 2 || ratio < 4.5) {
+        // At 96 DPI a small digit or dash can consist entirely of antialiased pixels.
+        // Require two high-contrast samples in the glyph's ink-to-fill blend.
+        if (count < 2 && screen.dpi != 192 && text) {
+            const auto blended = [&](Color c) {
+                if (contrast(c, fill) < 4.5) return false;
+                for (int shift : {0, 8, 16}) {
+                    const int dst = int(fill >> shift & 255), src = int(color >> shift & 255);
+                    const int sample = int(c >> shift & 255);
+                    if (std::abs(sample - src) > std::abs(dst - src) * .4 + 2) return false;
+                }
+                return true;
+            };
+            count = std::ranges::count_if(pixels, blended);
+        }
+        const bool visible = count >= 2;
+        if (!visible || ratio < 4.5) {
+            proof("failure", r);
             std::fprintf(stderr, "%s%s at %.1f,%.1f %.1fx%.1f ink %06x on %06x: %zu pixels, %.3f:1\n",
                          this->theme.c_str(), Text(name).c_str(), r.x, r.y, r.w, r.h, color, fill & 0xffffff,
                          count, ratio);
-            CHECK(count >= 2 && ratio >= 4.5);
+            CHECK(visible && ratio >= 4.5);
         }
         if (text) {
             ++labels;
             minimum = std::min(minimum, ratio);
         }
+        return fill;
     }
     void inspect(R r, Act act = Act::none) {
         int words = 0, icons = 0;
@@ -179,12 +206,13 @@ struct Audit {
         CHECK(iconOnly ? icons : words);
         if (act == Act::compare) {
             const auto color = scene.colors[scene.compareEnabled ? shade : muted];
-            ink({r.x + 4, r.y + 5, 16, 16}, color, "Compare graph", false);
+            const auto backdrop = ink({r.x + 4, r.y + 5, 16, 16}, color, "Compare graph", false);
             // Each of the two polylines has three independent legs.
             for (float dy : {0.f, 3.f})
                 for (auto [x, y] : {std::pair{8.f, 12.5f}, {12.f, 11.5f}, {16.f, 10.5f}})
-                    CHECK(std::ranges::any_of(screen.pixels({r.x + x - 1, r.y + y + dy - 1, 2, 2}),
-                                              [&](Color c) { return nearInk(c, color); }));
+                    CHECK(std::ranges::any_of(screen.pixels({r.x + x - 1, r.y + y + dy - 1, 2, 2}), [&](Color c) {
+                        return nearInk(c, color) && (!scene.compareEnabled || contrast(c, backdrop) >= 4.5);
+                    }));
         }
         if (act == Act::source) {
             CHECK(words == 2);
@@ -236,13 +264,36 @@ struct Audit {
             CHECK(scene.keyboardFocus);
             check("focus");
             if (t.act == Act::toggleInspector) {
+                const auto ring = scene.colors[accent];
+                auto visible = [&] {
+                    for (auto side : {R{r.x + 8, r.y, 12, 2}, R{r.x + 8, r.y + 26, 12, 2}, R{r.x, r.y + 8, 2, 12},
+                                      R{r.x + 26, r.y + 8, 2, 12}}) {
+                        auto pixels = screen.pixels(side);
+                        if (size_t(std::ranges::count_if(pixels, [&](Color c) { return nearInk(c, ring); })) <
+                            pixels.size() * 3 / 4)
+                            return false;
+                    }
+                    return true;
+                };
+                CHECK(visible());
+                CHECK(scene.items.back().mark == Mark::highlight && scene.items.back().color == ring);
+                auto highlight = scene.items.back();
+                scene.items.pop_back();
+                screen.paint(view, w);
+                CHECK(!visible());
+                highlight.color = fade(ring, .2f);
+                scene.items.push_back(highlight);
+                screen.paint(view, w);
+                CHECK(!visible());
+                scene.items.back().color = ring;
+                screen.paint(view, w);
+                CHECK(visible());
                 const R glyph = insetRect(r, {6, 6, 6, 6});
                 const auto fill = screen.pixels(glyph).front() & 0xffffff;
                 screen.target->BeginDraw();
                 screen.painter.fill(glyph.x, glyph.y, glyph.w, glyph.h, fill);
                 CHECK(SUCCEEDED(screen.target->EndDraw()));
-                const auto ring = scene.colors[accent];
-                CHECK(std::ranges::count_if(screen.pixels(r), [&](Color c) { return nearInk(c, ring); }) > 100);
+                CHECK(visible());
                 CHECK(!paneVisible(screen.pixels(glyph), scene.colors[shade], true));
             }
             scene.keyboardFocus.reset();
@@ -260,6 +311,7 @@ struct Audit {
             if (t.act == Act::device && t.index == 2) name = "device";
             if (t.act == Act::openRecent && t.index == 0) name = "recent";
             if (t.act == Act::toggleInspector) name = "inspector-toggle";
+            if (t.act == Act::compare) name = "compare-button";
             exercise(t, name);
         }
         rest();
@@ -268,6 +320,7 @@ struct Audit {
     void chromeAndPlots();
     void parity(Str name);
     void pickerEnds();
+    void fixtureReadings(const Workspace& fixture);
     void segments(const Workspace& fixture);
 };
 
@@ -427,8 +480,160 @@ void Audit::chromeAndPlots() {
     rest();
 }
 
+void Audit::fixtureReadings(const Workspace& fixture) {
+    // These are the visible quantities in reading order, independent of the scene's marks.
+    struct Field {
+        Str key, label, unit;
+        double scale = 1;
+    };
+    constexpr Field outputFields[]{{"gds", "g_{ds}", "µS", 1e6},
+                                   {"ro", "r_{o}", "MΩ", 1e-6},
+                                   {"VA", "V_{A}", "V"},
+                                   {"g_ohmic", "g_{ohmic}", "µS", 1e6},
+                                   {"Ron", "R_{on}", "kΩ", 1e-3}};
+    constexpr Field tlmFields[]{{"RcW", "R_{c}·W", "Ω·cm"},
+                                {"2Rc", "2R_{c}", "Ω"},
+                                {"Rsh", "R_{sh}", "Ω/sq"},
+                                {"LT", "L_{T}", "µm"},
+                                {"mu0", "µ_{0}", "cm²/V·s"}};
+    w = fixture;
+    auto check = [&](size_t row, Str branch, size_t series, bool linear = false) {
+        const auto& result = w.results.at(row);
+        const bool tr = result.family == "Transfer", out = result.family == "Output";
+        const Field transferFields[]{{"VT", "V_{TH}", "V"},
+                                     linear ? Field{"mu_lin", "µ_{lin}", "cm²/V·s"}
+                                            : Field{"mu_sat", "µ_{sat}", "cm²/V·s"},
+                                     linear ? Field{"r_lin", "r_{lin}", "%"} : Field{"r_sat", "r_{sat}", "%"},
+                                     {"SS", "SS", "mV/dec"},
+                                     {"Ion/Ioff", "I_{on}/I_{off}", ""},
+                                     {"DeltaVT", "ΔV_{TH}", "V"}};
+        using Fields = std::span<const Field>;
+        const Fields fields = tr ? Fields(transferFields) : out ? Fields(outputFields) : Fields(tlmFields);
+        struct Expected {
+            Str key;
+            Text text;
+        };
+        Vector<Expected> strip, cells;
+        auto reading = [&](Str key, double factor = 1) {
+            const auto* m = findMetric(result, key, key == "DeltaVT" ? "Pair" : branch);
+            CHECK(m);
+            return m->value * factor;
+        };
+        for (auto f : fields) {
+            double value = reading(f.key, f.scale);
+            strip.push_back({{}, Text(f.label)});
+            strip.push_back({f.key, fmt(value, 3, true)});
+            if (std::isfinite(value) && !f.unit.empty()) strip.push_back({{}, Text(f.unit)});
+        }
+        const Str transferCells[]{
+            linear ? "mu_lin" : "mu_sat", linear ? "r_lin" : "r_sat", "VT", "Von", "SS", "Ion/Ioff", "DeltaVT"};
+        constexpr Str outputCells[]{"Ron", "g_ohmic", "ro", "gds", "VA", "lambda"};
+        constexpr Str tlmCells[]{"RcW", "Rsh", "LT", "mu0", "Rc", "2Rc"};
+        using Keys = std::span<const Str>;
+        for (Str key : tr ? Keys(transferCells) : out ? Keys(outputCells) : Keys(tlmCells)) {
+            const auto field = std::ranges::find(fields, key, &Field::key);
+            cells.push_back({key, fmt(reading(key, field == fields.end() ? 1 : field->scale), 3, true)});
+        }
+        const auto drain = branchName(result.conditionFor(branch));
+        if (!out) CHECK(drain.starts_with("V_{DS} = "));
+        const auto gateLabel = branchName(branch);
+        if (!tr) CHECK(gateLabel.starts_with("V_{GS} = "));
+        view.resetWorkspace(w);
+        if (tr && series) press(view, w, Act::branch, series);
+        if (out) press(view, w, Act::member, row);
+        if (!tr && !out) view.key(w, '2', false);
+        if (!tr) {
+            scene.build(w);
+            scene.selectGate(series);
+        }
+        rest();
+        CHECK(view.selected == row);
+        const auto stage = view.layout.stage;
+        const R stripBox{stage.x, stage.y, stage.w, 34};
+        const auto rowBox = target(view, w, Act::row, row, tr ? 0 : series);
+        auto inside = [](R box, R item) {
+            return item.x >= box.x - .01f && item.y >= box.y - .01f && item.x + item.w <= box.x + box.w + .01f &&
+                   item.y + item.h <= box.y + box.h + .01f;
+        };
+        auto verify = [&](R region, const Vector<Expected>& required, bool onlyMetrics) {
+            size_t index = 0;
+            float previous = region.x;
+            for (const auto& item : scene.items) {
+                if (item.mark != Mark::text || !inside(region, item.r) || (onlyMetrics && item.metric.empty()))
+                    continue;
+                if (index >= required.size() || item.r.x < previous - .01f || item.text != required[index].text ||
+                    (!required[index].key.empty() && item.metric != required[index].key))
+                    return false;
+                previous = item.r.x + item.r.w;
+                ++index;
+            }
+            return index == required.size();
+        };
+        CHECK(verify(stripBox, strip, false));
+        CHECK(verify(rowBox, cells, true));
+        for (const auto& i : scene.items)
+            if (i.mark == Mark::text && (inside(stripBox, i.r) || (!i.metric.empty() && inside(rowBox, i.r)))) {
+                ink(i.r, i.color, i.text);
+                ++readings;
+            }
+        auto label = [&](R region, Str text, bool active) {
+            const auto it = std::ranges::find_if(scene.items, [&](const Item& i) {
+                return i.mark == Mark::text && i.text == text && inside(region, i.r) && (!active || (i.flags & 1));
+            });
+            if (it == scene.items.end())
+                std::fprintf(stderr, "Missing %s in %s\n", Text(text).c_str(), result.family.c_str());
+            CHECK(it != scene.items.end());
+            ink(it->r, it->color, text);
+            ++readings;
+        };
+        if (tr || out)
+            label(target(view, w, Act::ivView, row), result.family, true);
+        else
+            label(target(view, w, Act::sweep, 0), "Gate", true);
+        if (tr) {
+            label(target(view, w, Act::branch, series), branch, true);
+            label(target(view, w, Act::regime, linear ? 1 : 0), linear ? "Lin" : "Auto", true);
+        } else
+            label(target(view, w, Act::gate), gateLabel, true);
+        if (!drain.empty()) label(target(view, w, Act::save), drain, false);
+        parity(result.family);
+        // The drawer still contains the same value. It must not rescue a missing strip value.
+        auto value = std::ranges::find_if(
+            scene.items, [&](const Item& i) { return i.metric == fields.front().key && inside(stripBox, i.r); });
+        CHECK(value != scene.items.end());
+        auto removed = *value;
+        const auto index = value - scene.items.begin();
+        scene.items.erase(value);
+        CHECK(!verify(stripBox, strip, false) && verify(rowBox, cells, true));
+        scene.items.insert(scene.items.begin() + index, std::move(removed));
+        CHECK(verify(stripBox, strip, false));
+        ++mutations;
+    };
+    check(0, "Forward", 0);
+    check(0, "Backward", 1);
+    const auto& curves = w.results.at(1).analysis.curves;
+    const auto outputCurve = std::ranges::find(curves, "Output", &Curve::key);
+    CHECK(outputCurve != curves.end());
+    check(1, outputCurve->branch, 0);
+    const auto& gates = w.results.back().analysis.tlmGates;
+    CHECK(gates.size() >= 2);
+    check(w.results.size() - 1, gates[1].branch, 1);
+    Text error;
+    CHECK(w.setRegime(0, Regime::lin, error));
+    check(0, "Forward", 0, true);
+}
+
 void Audit::run(const Workspace& fixture) {
     using enum Act;
+    fixtureReadings(fixture);
+    if (screen.dpi == 120 || screen.dpi == 144) {
+        segments(fixture);
+        std::printf("PASS %s%u DPI samples, %d readings, %d mutations, %d cached/direct frames\n",
+                    this->theme.c_str(), screen.dpi, readings, mutations, comparisons);
+        return;
+    }
+    w = {};
+    view.resetWorkspace(w);
     view.recentSessions = {"E:/Measurements/Lot.paramex", "D:/Contact/Device.paramex"};
     controls();
     w = fixture;
@@ -444,6 +649,8 @@ void Audit::run(const Workspace& fixture) {
     controls();
     const auto r = target(view, w, source);
     CHECK(!scene.inspectorMax);
+    const auto compareButton = target(view, w, compare);
+    const auto enabledCompare = screen.pixels(compareButton);
     parity("Transfer");
     const auto revision = scene.revision;
     const auto idle = screen.pixels(r);
@@ -535,6 +742,8 @@ void Audit::run(const Workspace& fixture) {
     view.key(w, 'X', false);
     controls({exclude});
     CHECK(!scene.compareEnabled);
+    CHECK(!scene.targetAt(compareButton.x + 6, compareButton.y + 6));
+    visiblyDifferent("Compare", enabledCompare, screen.pixels(compareButton));
     const auto label = std::ranges::find(scene.items, "Compare", &Item::text);
     CHECK(label != scene.items.end());
     inspect({label->r.x - 23, 8, 80, 28}, compare);
@@ -590,16 +799,19 @@ void Audit::run(const Workspace& fixture) {
         if (!seen[j]) std::fprintf(stderr, "Uncovered action %zu\n", j);
         CHECK(seen[j]);
     }
-    std::printf("PASS %s192 DPI, %d states, %d labels, minimum %.3f:1\n", this->theme.c_str(), states, labels,
-                minimum);
-    std::printf("PASS %s%d cached/direct frames, 0 differing pixels\n", this->theme.c_str(), comparisons);
+    std::printf("PASS %s%u DPI, %d states, %d labels, minimum %.3f:1\n", this->theme.c_str(), screen.dpi, states,
+                labels, minimum);
+    std::printf(
+        "PASS %s%u DPI, %zu actions, %d readings, %d mutations, %d cached/direct frames, 0 differing pixels\n",
+        this->theme.c_str(), screen.dpi, std::size(seen) - 1, readings, mutations, comparisons);
 }
 } // namespace
 
 void checkPixels(const Workspace& fixture, const fs::path& previews) {
     const auto hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     CHECK(SUCCEEDED(hr) || hr == RPC_E_CHANGED_MODE);
-    for (bool dark : {false, true}) Audit(dark, previews).run(fixture);
+    for (unsigned dpi : {96u, 192u, 120u, 144u})
+        for (bool dark : {false, true}) Audit(dark, dpi, previews).run(fixture);
     if (SUCCEEDED(hr)) CoUninitialize();
 }
 } // namespace px::test

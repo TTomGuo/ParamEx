@@ -105,6 +105,11 @@ HRESULT Painter::attach(ID2D1RenderTarget* target, bool screen) {
     }
     return S_OK;
 }
+bool Painter::onePixelPerDip() const {
+    float x, y;
+    data->target->GetDpi(&x, &y);
+    return x == 96 && y == 96;
+}
 // A compatible target shares the screen's DPI, pixel format and brush resources.
 // If the device cannot allocate another surface the caller draws the full scene.
 bool Painter::backdrop(void* scene, uint64_t revision, void (*draw)(Painter&, void*)) {

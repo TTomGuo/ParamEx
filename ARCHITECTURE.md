@@ -164,6 +164,13 @@ From the checkout root with the C++ toolchain and uv installed, run
 uv run --no-project --python 3.12 --with pillow==11.3.0 python build/check-docs.py obj/previews
 ```
 
+Run the native groups with each sanitizer in a separate object directory. Neither command replaces the release executable. Use the x64 MSVC 14.44 desktop toolchain with the AddressSanitizer component, including the runtime DLL on `PATH` and the CRT support libraries on `LIB`. ASan uses `/Zi` and `/DEBUG:FULL`. The UBSan build uses Clang 19.1.7 from the pinned Zig package in trap mode.
+
+```powershell
+./build/build-cpp.ps1 -Sanitizer ASan
+./build/build-cpp.ps1 -Sanitizer UBSan
+```
+
 [The resilience group](tests/resilience.cpp) mutates text, workbook, session and placement inputs from seed `0x250`. It tests path-conversion faults, locks each output in turn and checks the saved bytes after rollback. [Pointer tests](tests/studio_pointer.cpp) exercise 0, 1, 3 and 101 branches at 96, 120, 144 and 192 DPI, along with comparison, fit bounds and panel transitions. Private-desktop suites exercise capture, document replacement, recent sessions, source menus and Explorer pickers. The [cursor replay](tests/pointer_desktop.py) checks actual cursor handles, `WM_NCHITTEST`, capture ownership and editor dismissal on a private input queue. The optional [scientific oracle](tests/scientific_oracle.py) uses NumPy, openpyxl and the device-processing package.
 
 The [benchmark harness](tests/bench.cpp) accepts `obj\cpp-release\ParamExTests.exe --bench` from the repository root after the build. It warms each batch once, measures 20 passes and replays drag and hover events in a hidden window. Rows marked “incl. Surface” include the presentation call. These timings do not measure physical display latency. Pass a fixed 100-file input directory after `--bench` to reuse the same bytes.

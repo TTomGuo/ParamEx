@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -89,6 +90,17 @@ void checkApplicationIcon() {
 }
 
 void checkExplorerIcon(const wchar_t* executable) {
+    const auto module = LoadLibraryExW(executable, nullptr, LOAD_LIBRARY_AS_DATAFILE);
+    CHECK(module);
+    const auto manifest = FindResourceW(module, MAKEINTRESOURCEW(1), RT_MANIFEST);
+    CHECK(manifest);
+    const auto data = LoadResource(module, manifest);
+    CHECK(data && LockResource(data));
+    const std::string_view xml(static_cast<const char*>(LockResource(data)), SizeofResource(module, manifest));
+    CHECK(xml.find(">PerMonitorV2</dpiAwareness>") != xml.npos);
+    CHECK(xml.find("name=\"Microsoft.Windows.Common-Controls\" version=\"6.0.0.0\"") != xml.npos);
+    CHECK(FreeLibrary(module));
+    std::puts("PASS embedded PerMonitorV2 and Common-Controls v6 manifest");
     CHECK(SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED)));
     {
         SHFILEINFOW file{};

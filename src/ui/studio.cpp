@@ -946,10 +946,24 @@ void Studio::Impl::present(Painter& p, Layer layer) {
         case Mark::endClip:
             p.unclip();
             break;
-        case Mark::pane:
-            p.stroke(r.x + 8, r.y + 8, 12, 12, i.color, 1.3f, 2);
-            p.line(r.x + i.size, r.y + 8, r.x + i.size, r.y + 20, i.color, 1.3f);
+        case Mark::pane: {
+            // At 96 DPI an integer-centered stroke splits its ink between two pixels.
+            const float inset = p.onePixelPerDip() ? .5f : 0;
+            const float divider = r.x + i.size + (i.size < 14 ? inset : -inset);
+            p.stroke(r.x + 8 + inset, r.y + 8 + inset, 12 - 2 * inset, 12 - 2 * inset, i.color, 1.3f, 2);
+            p.line(divider, r.y + 8 + inset, divider, r.y + 20 - inset, i.color, 1.3f);
             break;
+        }
+        case Mark::compare: {
+            const float offset = p.onePixelPerDip() ? .5f : 0;
+            const float weight = 1 + offset;
+            for (float y : {r.y - offset, r.y + 3 - offset}) {
+                p.line(r.x + 6, y + 15, r.x + 10, y + 10, i.color, weight);
+                p.line(r.x + 10, y + 10, r.x + 14, y + 13, i.color, weight);
+                p.line(r.x + 14, y + 13, r.x + 18, y + 8, i.color, weight);
+            }
+            break;
+        }
         case Mark::search: {
             const float x = r.x + r.w / 2, y = r.y + r.h / 2;
             p.stroke(x - 5, y - 5, 7, 7, i.color, 1.2f, 4);

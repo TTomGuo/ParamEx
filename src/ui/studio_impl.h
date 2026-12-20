@@ -138,7 +138,8 @@ enum class Act {
     choice,
     confirm,
     remove,
-    bound
+    bound,
+    count
 };
 enum class Field { none, width, length, ci, layerLabel, epsilon, thickness, lower, upper, gateValue, fallback };
 struct RegimeOption {
@@ -174,6 +175,7 @@ enum class Mark {
     boundText,
     equation,
     pane,
+    compare,
     search,
     caret,
     tft,

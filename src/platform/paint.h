@@ -19,6 +19,7 @@ public:
     ~Painter();
     const Text& error() const;
     long attach(ID2D1RenderTarget*, bool screen = false);
+    bool onePixelPerDip() const;
     bool backdrop(void* scene, uint64_t revision, void (*draw)(Painter&, void*));
     void fill(float x, float y, float w, float h, uint32_t color, float radius = 0);
     void shadow(float x, float y, float w, float h, float radius, uint32_t tint, Elevation);

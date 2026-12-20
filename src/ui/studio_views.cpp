@@ -124,12 +124,7 @@ void Studio::Impl::header(Workspace& w) {
     if (transfer) {
         headerControls.push_back(compare);
         const auto first = compareEnabled ? command(compare, true) : items.size();
-        const auto ink = compareEnabled ? shade : muted;
-        for (float dy : {0.f, 3.f}) {
-            line(x + 6, 23 + dy, x + 10, 18 + dy, ink);
-            line(x + 10, 18 + dy, x + 14, 21 + dy, ink);
-            line(x + 14, 21 + dy, x + 18, 16 + dy, ink);
-        }
+        add(Mark::compare, compare, colors[compareEnabled ? shade : muted]);
         centerText({x + 23, 8, 56, 28}, "Compare",
                    {12, compareEnabled ? (comparing ? shade : primary) : muted, true});
         if (compareEnabled) control({compare, Act::compare, 0}, first, {.active = comparing}, Feedback::command);
