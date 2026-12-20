@@ -1,4 +1,5 @@
 #include "test.h"
+#include "workbook_cases.h"
 #include "core/zip.h"
 #include "core/numeric.h"
 #include "io/measurement.h"
@@ -6,6 +7,7 @@
 #include "io/workbook.h"
 #include <algorithm>
 #include <cmath>
+#include <sstream>
 
 namespace {
 px::Text hexBytes(std::string_view hex) {
@@ -13,6 +15,87 @@ px::Text hexBytes(std::string_view hex) {
     px::Text bytes;
     for (size_t i = 0; i < hex.size(); i += 2) bytes += char(digit(hex[i]) * 16 + digit(hex[i + 1]));
     return bytes;
+}
+
+void workbookValues() {
+    using namespace px;
+    Text error;
+    const Grid rows{{"VG", "VD [V]", "ID [uA]"},
+                    {5., 0., 0.},
+                    {5., .05, 1.},
+                    {5., .1, 2.},
+                    {5., .2, 4.},
+                    {5., .7, 7.7},
+                    {5., .8, 7.8},
+                    {5., .9, 7.9},
+                    {5., 1., 8.}};
+    auto parts = readZip(writeWorkbook({{"Output", rows}}, error), error);
+    auto& rels = parts.at("xl/_rels/workbook.xml.rels");
+    rels.insert(rels.find("</Relationships>"),
+                "<Relationship Id='shared' Type='http://schemas.openxmlformats.org/officeDocument/2006/"
+                "relationships/sharedStrings' Target='sharedStrings.xml'/>");
+    const Text ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+    const auto aliases = " xmlns:x='" + ns + "' xmlns:z='urn:critic'";
+    auto& sheet = parts.at("xl/worksheets/sheet1.xml");
+    constexpr std::string_view root = "<worksheet";
+    sheet.insert(sheet.find(root) + root.size(), aliases);
+    const Text original = sheet, needle = "<c r=\"C9\"><v>8</v></c>";
+    const auto index = original.find(needle);
+    CHECK(index != Text::npos);
+    std::istringstream cases(workbookCases);
+    Text id, expected, xml;
+    size_t count = 0;
+    while (cases >> id >> expected) {
+        CHECK(std::getline(cases >> std::ws, xml));
+        const bool shared = id.starts_with('S');
+        sheet = original;
+        sheet.replace(index, needle.size(), shared ? "<c r='C9' t='s'><v>0</v></c>" : xml);
+        parts["xl/sharedStrings.xml"] = "<sst xmlns='" + ns + "'" + aliases + ">" + (shared ? xml : "") + "</sst>";
+        const auto bytes = writeZip(parts, error);
+        const auto typed = readWorkbook(bytes, error);
+        const bool reject = expected == "reject";
+        if (reject != typed.empty())
+            std::fprintf(stderr, "Unexpected workbook result in %s: %s\n", id.c_str(), error.c_str());
+        CHECK(reject ? typed.empty() && error == "Malformed workbook XML" : typed.size() == 1 && error.empty());
+        const auto measured = readMeasurement("Output.xlsx", bytes, error);
+        CHECK(reject ? measured.empty() && error == "Malformed workbook XML"
+                     : measured.size() == 1 && error.empty());
+        ++count;
+        if (reject) continue;
+        const auto tag = std::string_view(xml).substr(0, xml.find('>'));
+        const bool text = shared || tag.find(" t=\"inlineStr\"") != tag.npos || tag.find(" t=\"str\"") != tag.npos;
+        const auto& cell = typed[0].rows.at(8).at(2);
+        const auto* current = measured[0].get(Role::ID);
+        CHECK(current && current->size() == 8);
+        if (expected == "blank") {
+            CHECK(cell == (text ? Cell(Text{}) : Cell{}) && std::isnan(current->back()));
+        } else {
+            CHECK(expected == "8" || expected == "8.01");
+            const double amps = expected == "8" ? 8e-6 : 8.01e-6;
+            CHECK(current->back() == amps);
+            CHECK(cell == (text ? Cell(expected) : Cell(8.)));
+            if (id.starts_with('N')) {
+                const auto& neighbor = typed[0].rows.at(8).at(3);
+                CHECK(neighbor == (id == "N3" ? Cell(Text{}) : Cell{}));
+            }
+        }
+    }
+    CHECK(count == 140);
+    // Test scope above the cell, including documents that never use a default namespace.
+    const Text strict = "http://purl.oclc.org/ooxml/spreadsheetml/main";
+    const Text extension = "<x:extLst><x:ext uri='urn:test'><z:payload note='a > b &amp; c' xmlns:x='urn:other'>"
+                           "<x:row><x:c><x:v>9</x:v></x:c></x:row></z:payload></x:ext></x:extLst>";
+    for (const auto& uri : {ns, strict}) {
+        const auto header = " xmlns:x='" + uri + "' xmlns:z='urn:test'>";
+        parts["xl/sharedStrings.xml"] = "<x:sst" + header + extension + "<x:si><x:t>8</x:t></x:si></x:sst>";
+        sheet = "<x:worksheet" + header + "<x:sheetData><x:row><x:c t='s'><x:v>0</x:v></x:c>" + extension +
+                "</x:row>" + extension + "</x:sheetData>" + extension + "</x:worksheet>";
+        const auto parsed = readWorkbook(writeZip(parts, error), error);
+        CHECK(error.empty() && parsed.size() == 1 && parsed[0].rows == Grid{{Text("8")}});
+        sheet = "<x:worksheet" + header + "<sheetData><row><c><v>9</v></c></row></sheetData></x:worksheet>";
+        CHECK(readWorkbook(writeZip(parts, error), error).empty() && error == "Malformed workbook XML");
+    }
+    std::printf("PASS %zu XLSX typed and measurement probes, transitional and strict namespace scope\n", count);
 }
 
 void measurementBoundaries() {
@@ -88,6 +171,7 @@ void measurementBoundaries() {
 void test_io() {
     using namespace px;
     measurementBoundaries();
+    workbookValues();
     px::Text error;
     CHECK(measurementExtension("測定.CsV") == ".csv" && measurementExtension("IV.TSV") == ".tsv");
     CHECK(measurementExtension("IV.Txt") == ".txt" && measurementExtension("IV.DAT") == ".dat");

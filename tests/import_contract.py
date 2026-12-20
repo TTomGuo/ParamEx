@@ -128,34 +128,56 @@ def check_cell_values():
     with ZipFile(root / 'Output.xlsx') as source:
         parts = {name: source.read(name) for name in source.namelist()}
     sheet = 'xl/worksheets/sheet1.xml'
-    original = parts[sheet]
+    ns = b'http://schemas.openxmlformats.org/spreadsheetml/2006/main'
+    aliases = b' xmlns:x="' + ns + b'" xmlns:z="urn:critic"'
+    original = parts[sheet].replace(b'<worksheet ', b'<worksheet' + aliases + b' ', 1)
     cell = b'<c r="C9" t="n"><v>8</v></c>'
     assert original.count(cell) == 1
-    for name, replacement in [
-        ('rich', b'<c r="C9" t="inlineStr"><is><r><t>8</t></r><r><t>.01</t></r></is></c>'),
-        ('duplicate', b'<c r="C9" t="inlineStr"><is><t>8</t></is><is><t>.01</t></is></c>'),
-        ('stray', b'<c r="C9" t="n"><t>8</t><t>.01</t></c>'),
-    ]:
+    cases = Path(__file__).with_name('workbook_cases.h').read_text(encoding='utf-8').splitlines()
+    probes = [line.split('\t') for line in cases if '\t' in line]
+    assert len(probes) == len({p[0] for p in probes}) == 140
+    for name, expected, xml in probes:
         path, out = root / (name + '.xlsx'), root / name
-        parts[sheet] = original.replace(cell, replacement)
+        files = parts.copy()
+        replacement = xml.encode()
+        if name.startswith('S'):
+            rels = 'xl/_rels/workbook.xml.rels'
+            files[rels] = parts[rels].replace(
+                b'</Relationships>', b'<Relationship Id="shared" Type="http://schemas.openxmlformats.org/'
+                b'officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/></Relationships>')
+            files['[Content_Types].xml'] = parts['[Content_Types].xml'].replace(
+                b'</Types>', b'<Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.'
+                b'openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/></Types>')
+            files['xl/sharedStrings.xml'] = b'<sst xmlns="' + ns + b'"' + aliases + b'>' + replacement + b'</sst>'
+            replacement = b'<c r="C9" t="s"><v>0</v></c>'
+        files[sheet] = original.replace(cell, replacement)
         with ZipFile(path, 'w') as book:
-            for member, data in parts.items():
+            for member, data in files.items():
                 book.writestr(member, data)
         rc = subprocess.run([exe, '--extract', path, '--out', out], capture_output=True, timeout=30).returncode
         results, summary, diagnostics = audit_tables(out)
-        if name == 'rich':
-            assert rc == 0 and not diagnostics
-            gds, = (r for r in results if r['Metric'] == 'gds')
-            assert gds['Unit'] == 'µS' and math.isclose(gds['Value'], 1.03)
-        else:
+        if expected == 'reject':
             assert rc == 2 and [d['Diagnostic'] for d in diagnostics] == ['Malformed workbook XML'], name
             error, = results
-            assert error['Status'] == 'Err' and all(error[k] in (None, '') for k in ('Family', 'Metric', 'Value'))
-            assert len(summary) == 2  # Headers only.
+            assert error['Status'] == 'Err' and all(error[k] in (None, '') for k in ('Family', 'Metric', 'Value')), name
+            assert len(summary) == 2, name  # Headers only.
+            continue
+        gds, = (r for r in results if r['Metric'] == 'gds')
+        if expected == 'blank':
+            assert rc == 2 and gds['Status'] == 'Err' and gds['Value'] is None, name
+            assert any('first at row 9' in d['Diagnostic'] for d in diagnostics), name
+            ohmic, = (r for r in results if r['Metric'] == 'g_ohmic')
+            assert ohmic['Unit'] == 'µS' and math.isclose(ohmic['Value'], 20), name
+        else:
+            assert rc == 0 and not diagnostics and gds['Points'] == 4, name
+            if expected == '8.01':
+                assert gds['Unit'] == 'µS', name
+            micro_siemens = gds['Value'] * {'nS': .001, 'µS': 1}[gds['Unit']]
+            assert math.isclose(micro_siemens, {'8': 1, '8.01': 1.03}[expected]), name
+    print('PASS', len(probes), 'XLSX inline, shared, namespace, extension and blank controls')
 
 
 check_cell_values()
-print('PASS XLSX rich runs, duplicate inline values and stray numeric-cell text')
 for route in ('csv', 'tsv', 'flat', 'pair', 'easy'):
     for case in ('baseline', 'timestamp', 'reverse', 'bad-width', 'bad-ci', 'bad-length', 'recover', 'mapped-conflict', 'adjacent'):
         check(route, case)

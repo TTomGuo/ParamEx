@@ -21,6 +21,9 @@ size_t integer(View text, Text& error, int radix = 10) {
     if (err != std::errc{} || ptr != end) badXml(error);
     return n;
 }
+bool xmlCharacter(size_t cp) {
+    return cp == 9 || cp == 10 || cp == 13 || (cp >= 32 && cp <= 0x10ffff && cp != 0xfffe && cp != 0xffff);
+}
 void appendDecoded(Text& out, View text, Text& error) {
     while (!text.empty()) {
         const auto i = text.find('&');
@@ -45,7 +48,7 @@ void appendDecoded(Text& out, View text, Text& error) {
         else if (entity.starts_with('#')) {
             const bool hex = entity.starts_with("#x");
             size_t cp = integer(entity.substr(hex ? 2 : 1), error, hex ? 16 : 10);
-            if (cp > 0x10ffff || cp == 0) {
+            if (!xmlCharacter(cp)) {
                 badXml(error);
                 return;
             }
@@ -60,166 +63,335 @@ void appendDecoded(Text& out, View text, Text& error) {
         text.remove_prefix(end + 1);
     }
 }
-View local(View name) {
-    const auto i = name.find(':');
-    return i == name.npos ? name : name.substr(i + 1);
+constexpr char mainNs[] = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+constexpr char relNs[] = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+constexpr char packageNs[] = "http://schemas.openxmlformats.org/package/2006/relationships";
+constexpr char xmlNs[] = "http://www.w3.org/XML/1998/namespace";
+constexpr View space = " \t\r\n";
+
+bool oneOf(View name, std::initializer_list<View> choices) {
+    return std::ranges::find(choices, name) != choices.end();
 }
 struct Event {
     enum Kind { Start, End, Content } kind;
-    View name, body;
-    View parent{}; // Enclosing element at start, including for self-closing tags.
-    Text attr(View key, Text& error) const {
-        auto rest = trimWhitespace(body);
-        while (!rest.empty()) {
-            const auto eq = rest.find('=');
-            if (eq == rest.npos) {
-                badXml(error);
-                return {};
-            }
-            const auto k = trimWhitespace(rest.substr(0, eq));
-            rest = trimWhitespace(rest.substr(eq + 1));
-            if (rest.empty() || (rest.front() != '"' && rest.front() != '\'')) {
-                badXml(error);
-                return {};
-            }
-            const auto close = rest.find(rest.front(), 1);
-            if (close == rest.npos) {
-                badXml(error);
-                return {};
-            }
-            if (local(k) == key) {
-                Text value;
-                appendDecoded(value, rest.substr(1, close - 1), error);
-                return value;
-            }
-            rest = trimWhitespace(rest.substr(close + 1));
+    View name, parent{}, body{};
+};
+
+// Keep the qualified name for matching end tags. Only names resolved in the part's own
+// namespace reach the spreadsheet reader. Namespace bindings expire with their element.
+class Xml {
+    struct Frame {
+        View qualified, name;
+        size_t bindings;
+    };
+    struct Binding {
+        View prefix;
+        Text uri;
+    };
+    struct Attribute {
+        View name, value, uri{};
+        auto key() const { return std::pair(uri, name); }
+    };
+    View rest, root;
+    Text& error;
+    Vector<Frame> stack;
+    Vector<Binding> namespaces;
+    Vector<Attribute> attributes;
+    Text decoded;
+    bool selfClose = false, started = false;
+
+    View decode(View s) {
+        if (s.find('&') == s.npos) return s;
+        decoded.clear();
+        appendDecoded(decoded, s, error);
+        return decoded;
+    }
+    // All declarations on a start tag apply to that tag, irrespective of attribute order.
+    View resolve(View& name) {
+        const auto colon = name.find(':');
+        View prefix;
+        if (colon != name.npos) {
+            prefix = name.substr(0, colon);
+            name.remove_prefix(colon + 1);
         }
+        if (prefix == "xml") return xmlNs;
+        for (auto it = namespaces.rbegin(); it != namespaces.rend(); ++it)
+            if (it->prefix == prefix) return it->uri;
+        if (!prefix.empty()) badXml(error);
         return {};
     }
-};
-// Only the OOXML subset used by worksheets is needed. Never resolve external entities.
-class Xml {
-    View rest, selfClose;
-    Vector<View> stack;
-
-public:
-    explicit Xml(View s) : rest(s) {}
-    bool next(Event& e, Text& error) {
-        if (!error.empty()) return false;
-        if (!selfClose.empty()) {
-            e = {Event::End, selfClose, {}};
-            selfClose = {};
-            return true;
+    bool partNamespace(View uri) const {
+        if (root == "Relationships") return uri == packageNs;
+        return uri == mainNs || uri == "http://purl.oclc.org/ooxml/spreadsheetml/main";
+    }
+    bool skipSpace() {
+        const auto n = rest.size();
+        while (!rest.empty() && space.find(rest.front()) != space.npos) rest.remove_prefix(1);
+        return rest.size() != n;
+    }
+    bool readAttributes() {
+        attributes.clear();
+        while (true) {
+            const bool separated = skipSpace();
+            if (rest.starts_with('>') || rest.starts_with("/>")) break;
+            if (!separated) return badXml(error);
+            const auto eq = rest.find('=');
+            if (eq == rest.npos) return badXml(error);
+            const auto key = trimWhitespace(rest.substr(0, eq));
+            if (!validName(key)) return badXml(error);
+            rest.remove_prefix(eq + 1);
+            skipSpace();
+            if (!rest.starts_with('"') && !rest.starts_with('\'')) return badXml(error);
+            const auto end = rest.find(rest.front(), 1);
+            if (end == rest.npos) return badXml(error);
+            const auto value = rest.substr(1, end - 1);
+            if (value.find('<') != value.npos) return badXml(error);
+            attributes.push_back({key, value});
+            const auto uri = decode(value);
+            if (key == "xmlns" || key.starts_with("xmlns:")) {
+                const auto prefix = key == "xmlns" ? View{} : key.substr(6);
+                if ((!prefix.empty() && uri.empty()) || prefix == "xmlns" || (prefix == "xml") != (uri == xmlNs) ||
+                    uri == "http://www.w3.org/2000/xmlns/")
+                    return badXml(error);
+                namespaces.push_back({prefix, Text(uri)});
+            }
+            rest.remove_prefix(end + 1);
         }
+        selfClose = rest.front() == '/';
+        rest.remove_prefix(selfClose ? 2 : 1);
+        // A default namespace never applies to an unprefixed attribute.
+        for (auto& a : attributes)
+            if (a.name.find(':') != a.name.npos && !a.name.starts_with("xmlns:")) a.uri = resolve(a.name);
+        if (attributes.size() > 1) {
+            if (attributes.size() > 2) std::ranges::sort(attributes, {}, &Attribute::key);
+            if (std::ranges::adjacent_find(attributes, {}, &Attribute::key) != attributes.end())
+                return badXml(error);
+        }
+        return error.empty();
+    }
+    bool start(Event& e) {
+        const size_t bindings = namespaces.size();
+        rest.remove_prefix(1);
+        const auto name = rest.substr(0, rest.find_first_of(" \t\r\n/>"));
+        rest.remove_prefix(name.size());
+        if (!validName(name) || !readAttributes()) return badXml(error);
+        // Some instruments emit entirely unqualified parts. An explicit declaration
+        // (including xmlns="") always takes precedence.
+        if (stack.empty() && namespaces.empty())
+            namespaces.push_back({{}, root == "Relationships" ? packageNs : mainNs});
+        auto local = name;
+        if (!partNamespace(resolve(local))) local = {};
+        if (stack.empty() && (started || local != root)) return badXml(error);
+        started = true;
+        e = {Event::Start, local, stack.empty() ? View{} : stack.back().name};
+        stack.push_back({name, local, bindings});
+        return error.empty();
+    }
+    static bool validName(View name) {
+        bool first = true, qualified = false;
+        for (unsigned char c : name) {
+            if (!first && !qualified && c == ':') {
+                qualified = first = true;
+                continue;
+            }
+            if (!(c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c >= 128 ||
+                  (!first && (c == '-' || c == '.' || (c >= '0' && c <= '9')))))
+                return false;
+            first = false;
+        }
+        return !first;
+    }
+    bool close(Event& e) {
+        e = {Event::End, stack.back().name};
+        namespaces.resize(stack.back().bindings);
+        stack.pop_back();
+        selfClose = false;
+        return true;
+    }
+    bool token(Event& e) {
+        if (!error.empty()) return false;
+        if (selfClose) return close(e);
         while (!rest.empty()) {
             if (rest.front() != '<') {
                 auto text = rest.substr(0, rest.find('<'));
                 rest.remove_prefix(text.size());
-                e = {Event::Content, {}, text};
-                return true;
+                if (text.find("]]>") != text.npos) return badXml(error);
+                if (stack.empty()) {
+                    if (!trimWhitespace(text).empty()) return badXml(error);
+                    continue;
+                }
+                e = {Event::Content, {}, stack.back().name, decode(text)};
+                return error.empty();
             }
             if (rest.starts_with("<?") || rest.starts_with("<!--")) {
                 const View terminator = rest.starts_with("<?") ? "?>" : "-->";
                 const auto stop = rest.find(terminator);
-                if (stop == rest.npos) return badXml(error);
+                if (stop == rest.npos || (terminator == "-->" && rest.find("--", 4) != stop)) return badXml(error);
+                if (terminator == "?>") {
+                    const auto pi = rest.substr(2, stop - 2);
+                    const auto target = pi.substr(0, pi.find_first_of(space));
+                    if (!validName(target) || (asciiEqual(target, "xml") && (started || target != "xml")))
+                        return badXml(error);
+                }
                 rest.remove_prefix(stop + terminator.size());
                 continue;
             }
-            // Reject DTDs and entity declarations. Only built-in escapes and numeric
-            // references can contribute cell text, with no external entity resolution.
-            if (rest.starts_with("<!")) return badXml(error);
-            size_t stop = 1;
-            char quote = 0;
-            for (; stop < rest.size(); ++stop) {
-                const char c = rest[stop];
-                if (quote) {
-                    if (c == quote) quote = 0;
-                } else if (c == '"' || c == '\'')
-                    quote = c;
-                else if (c == '>')
-                    break;
-            }
-            if (stop == rest.size()) return badXml(error);
-            auto tag = trimWhitespace(rest.substr(1, stop - 1));
-            rest.remove_prefix(stop + 1);
-            if (tag.empty()) return badXml(error);
-            if (tag.front() == '/') {
-                if (stack.empty() || tag.substr(1) != stack.back()) return badXml(error);
-                stack.pop_back();
-                e = {Event::End, local(tag.substr(1)), {}};
+            if (rest.starts_with("<![CDATA[")) {
+                const auto end = rest.find("]]>", 9);
+                if (stack.empty() || end == rest.npos) return badXml(error);
+                e = {Event::Content, {}, stack.back().name, rest.substr(9, end - 9)};
+                rest.remove_prefix(end + 3);
                 return true;
             }
-            const bool empty = tag.back() == '/';
-            if (empty) tag.remove_suffix(1);
-            const auto name = tag.substr(0, tag.find_first_of(" \t\n\r"));
-            if (name.empty()) return badXml(error);
-            const auto parent = stack.empty() ? View{} : local(stack.back());
-            if (empty)
-                selfClose = local(name);
-            else
-                stack.push_back(name);
-            e = {Event::Start, local(name), tag.substr(name.size()), parent};
-            return true;
+            // Reject DTDs and entity declarations. Never resolve external entities.
+            if (rest.starts_with("<!")) return badXml(error);
+            if (!rest.starts_with("</")) return start(e);
+            rest.remove_prefix(2);
+            if (stack.empty() || !rest.starts_with(stack.back().qualified)) return badXml(error);
+            rest.remove_prefix(stack.back().qualified.size());
+            skipSpace();
+            if (!rest.starts_with('>')) return badXml(error);
+            rest.remove_prefix(1);
+            return close(e);
         }
-        if (!stack.empty()) return badXml(error);
+        if (!started || !stack.empty()) badXml(error);
         return false;
+    }
+
+public:
+    Xml(View s, View rootName, Text& err) : rest(s), root(rootName), error(err) {
+        if (rest.starts_with("\xef\xbb\xbf")) rest.remove_prefix(3);
+    }
+    Text attr(View key, View uri = {}) {
+        for (const auto& a : attributes)
+            if (a.name == key &&
+                (a.uri == uri ||
+                 (uri == relNs && a.uri == "http://purl.oclc.org/ooxml/officeDocument/relationships")))
+                return Text(decode(a.value));
+        return {};
+    }
+    bool next(Event& e) {
+        while (token(e)) {
+            // Extensions are opaque only at container boundaries. Still tokenize the entire
+            // subtree so a broken close tag, prefix or entity cannot escape validation.
+            if (e.kind != Event::Start || e.name != "extLst" ||
+                !oneOf(e.parent, {"worksheet", "sheetData", "row", "c", "sst", "si", "is", "workbook"}))
+                return true;
+            const auto depth = stack.size();
+            while (stack.size() >= depth)
+                if (!token(e)) return badXml(error);
+        }
+        return false;
+    }
+    // Consume a child start or the owner's end. Only whitespace may separate children.
+    bool child(Event& e) {
+        while (next(e)) {
+            if (e.kind != Event::Content) return e.kind == Event::Start;
+            if (!trimWhitespace(e.body).empty()) return badXml(error);
+        }
+        return badXml(error);
+    }
+    bool text(Text* output) {
+        Event e{};
+        while (next(e)) {
+            if (e.kind == Event::End) return true;
+            if (e.kind != Event::Content) return badXml(error);
+            if (output) *output += e.body;
+        }
+        return badXml(error);
     }
 };
 
+// Both shared <si> and inline <is> strings use CT_Rst: t?, r*, rPh*, phoneticPr?.
+// A run owns exactly one text element. Phonetics never contribute to the measured value.
+bool richString(Xml& scan, Text& value, Text& error) {
+    enum Phase { Plain, Rich, Phonetic, Done } phase = Plain;
+    Event e{};
+    while (scan.child(e)) {
+        if (phase == Plain && e.name == "t") {
+            if (!scan.text(&value)) return false;
+            phase = Rich;
+        } else if ((phase <= Rich && e.name == "r") || (phase <= Phonetic && e.name == "rPh")) {
+            phase = e.name == "r" ? Rich : Phonetic;
+            if (!scan.child(e)) return badXml(error);
+            if (phase == Rich && e.name == "rPr") {
+                while (scan.child(e))
+                    if (!oneOf(e.name, {"rFont", "charset", "family", "b", "i", "strike", "outline", "shadow",
+                                        "condense", "extend", "color", "sz", "u", "vertAlign", "scheme"}) ||
+                        scan.child(e))
+                        return badXml(error);
+                if (!scan.child(e)) return badXml(error);
+            }
+            if (e.name != "t" || !scan.text(phase == Rich ? &value : nullptr) || scan.child(e))
+                return badXml(error);
+        } else if (phase != Done && e.name == "phoneticPr") {
+            if (scan.child(e)) return badXml(error);
+            phase = Done;
+        } else
+            return badXml(error);
+    }
+    return error.empty();
+}
 Vector<Text> readStrings(View xml, Text& error) {
-    Xml scan(xml);
+    Xml scan(xml, "sst", error);
     Event e{};
     Vector<Text> strings;
-    bool text = false, phonetic = false;
-    while (scan.next(e, error)) {
-        if (e.name == "si" && e.kind == Event::Start) strings.emplace_back();
-        if (e.name == "rPh") phonetic = e.kind == Event::Start;
-        if (e.name == "t") text = e.kind == Event::Start;
-        if (e.kind == Event::Content && text && !phonetic) {
-            if (strings.empty()) {
-                badXml(error);
-                return {};
-            }
-            appendDecoded(strings.back(), e.body, error);
+    if (!scan.next(e)) return {};
+    while (scan.child(e)) {
+        if (e.name != "si" || !richString(scan, strings.emplace_back(), error)) {
+            badXml(error);
+            return {};
         }
     }
+    scan.next(e); // Check for trailing markup after </sst>.
     return strings;
 }
+bool cellValue(Xml& scan, View type, Text& value, Text& error) {
+    Event e{};
+    if (!scan.child(e)) return error.empty(); // Blank cell.
+    if (e.name == "f" && type != "inlineStr") {
+        if (!scan.text(nullptr)) return false;
+        if (!scan.child(e)) return error.empty(); // Formula without a cached result.
+    }
+    if (type == "inlineStr") {
+        if (e.name != "is" || !richString(scan, value, error)) return badXml(error);
+    } else if (e.name != "v" || !scan.text(&value))
+        return badXml(error);
+    if (scan.child(e)) return badXml(error); // One value container, even when empty.
+    return error.empty();
+}
 template <class T> Vector<Vector<T>> worksheet(View xml, const Vector<Text>& strings, Text& error) {
-    Xml scan(xml);
+    Xml scan(xml, "worksheet", error);
     Event e{};
     Vector<Vector<T>> grid;
     size_t row = 0, col = 0, allocatedCells = 0;
-    Text type, value;
-    View textParent;
-    bool inCell = false, inRow = false, hasValue = false, capture = false;
-    while (scan.next(e, error)) {
-        if (e.name == "row") {
-            if (inCell || (inRow && e.kind == Event::Start)) {
+    bool sheetData = false;
+    if (!scan.next(e)) return {};
+    while (scan.next(e)) {
+        if (e.kind == Event::End) continue;
+        if (e.kind == Event::Content) {
+            if ((e.parent == "row" || e.parent == "sheetData") && !trimWhitespace(e.body).empty()) {
                 badXml(error);
                 return {};
             }
-            inRow = e.kind == Event::Start;
-            if (inRow) {
-                const auto r = e.attr("r", error);
-                if (!error.empty()) return {};
-                row = r.empty() ? grid.size() + 1 : integer(r, error);
-                if (row <= grid.size() || row > 1048576) {
-                    badXml(error);
-                    return {};
-                }
-                grid.resize(row);
-                // Avoid repeated growth on dense instrument tables without
-                // multiplying a single sparse row's full width across the sheet.
-                if (row > 1) grid.back().reserve(std::min<size_t>(grid[row - 2].size(), 16));
-                col = 0;
-            }
-        } else if (e.name == "c" && e.kind == Event::Start) {
-            if (!inRow || inCell) {
+            continue;
+        }
+        if (e.name == "sheetData" && e.parent == "worksheet" && !sheetData) {
+            sheetData = true;
+        } else if (e.name == "row" && e.parent == "sheetData") {
+            const auto r = scan.attr("r");
+            row = r.empty() ? grid.size() + 1 : integer(r, error);
+            if (row <= grid.size() || row > 1048576) {
                 badXml(error);
                 return {};
             }
-            const auto r = e.attr("r", error);
+            grid.resize(row);
+            // Avoid repeated growth on dense instrument tables without
+            // multiplying a single sparse row's full width across the sheet.
+            if (row > 1) grid.back().reserve(std::min<size_t>(grid[row - 2].size(), 16));
+            col = 0;
+        } else if (e.name == "c" && e.parent == "row") {
+            const auto r = scan.attr("r");
             if (!r.empty()) {
                 size_t n = 0, p = 0;
                 while (p < r.size() && r[p] >= 'A' && r[p] <= 'Z') {
@@ -240,77 +412,47 @@ template <class T> Vector<Vector<T>> worksheet(View xml, const Vector<Text>& str
                 badXml(error);
                 return {};
             }
-            inCell = true;
-            value.clear();
-            hasValue = false;
-            textParent = {};
-            type = e.attr("t", error);
-        } else if (inCell) {
-            if (capture && e.kind == Event::Start) {
-                badXml(error);
+            const auto type = scan.attr("t");
+            Text value;
+            if (!cellValue(scan, type, value, error)) return {};
+            auto& cells = grid[row - 1];
+            allocatedCells += col - cells.size();
+            if (allocatedCells > 16 * 1024 * 1024) {
+                error = "Worksheet exceeds 16 million cells";
                 return {};
             }
-            if (e.kind == Event::Start && (e.name == "v" || e.name == "is")) {
-                // Count the container, even when empty. A formula may precede its cached <v>.
-                if (hasValue || e.parent != "c" || (e.name == "is") != (type == "inlineStr")) {
+            cells.resize(col);
+            auto& cell = cells.back();
+            if (type == "s") {
+                const size_t n = integer(value, error);
+                if (!error.empty() || n >= strings.size()) {
                     badXml(error);
                     return {};
                 }
-                hasValue = true;
-                capture = e.name == "v";
-                textParent = capture ? View{} : e.name;
-            } else if (e.name == "r" || e.name == "rPh") {
-                // One <t> per plain string or rich run. Phonetic text is not part of the value.
-                textParent = e.kind == Event::Start && e.parent == "is" ? e.name : View{};
-            } else if (e.kind == Event::Start && e.name == "t") {
-                if (textParent.empty() || e.parent != textParent) {
-                    badXml(error);
-                    return {};
-                }
-                capture = textParent != "rPh";
-                textParent = {};
-            } else if (e.kind == Event::End && (e.name == "t" || e.name == "v"))
-                capture = false;
-            else if (e.kind == Event::Content && capture)
-                appendDecoded(value, e.body, error);
-            else if (e.name == "c" && e.kind == Event::End) {
-                auto& cells = grid[row - 1];
-                allocatedCells += col - cells.size();
-                if (allocatedCells > 16 * 1024 * 1024) {
-                    error = "Worksheet exceeds 16 million cells";
-                    return {};
-                }
-                cells.resize(col);
-                auto& cell = cells.back();
-                if (type == "s") {
-                    const size_t n = integer(value, error);
-                    if (!error.empty() || n >= strings.size()) {
-                        badXml(error);
-                        return {};
-                    }
-                    cell = strings[n];
-                } else if (type == "inlineStr" || type == "str" || type == "e" || type == "d")
-                    cell = std::move(value);
-                else if (!value.empty()) {
-                    if (type == "b") value.insert(0, "Boolean ");
-                    if constexpr (std::is_same_v<T, Cell>) {
-                        double v;
-                        if ((type.empty() || type == "n") && parseNumber(value, v))
-                            cell = v;
-                        else
-                            cell = std::move(value);
-                    } else
+                cell = strings[n];
+            } else if (type == "inlineStr" || type == "str" || type == "e" || type == "d")
+                cell = std::move(value);
+            else if (!value.empty()) {
+                if (type == "b") value.insert(0, "Boolean ");
+                if constexpr (std::is_same_v<T, Cell>) {
+                    double v;
+                    if ((type.empty() || type == "n") && parseNumber(value, v))
+                        cell = v;
+                    else
                         cell = std::move(value);
-                }
-                inCell = false;
+                } else
+                    cell = std::move(value);
             }
+        } else if (e.parent == "row" || e.parent == "sheetData" ||
+                   oneOf(e.name, {"worksheet", "sheetData", "row", "c", "t", "r", "rPh", "v", "is", "si", "f"})) {
+            badXml(error);
+            return {};
         }
     }
+    if (!sheetData) badXml(error);
     return grid;
 }
 
-constexpr char mainNs[] = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
-constexpr char relNs[] = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 constexpr char relationships[] =
     "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">";
 constexpr char mime[] = "application/vnd.openxmlformats-officedocument.spreadsheetml.";
@@ -337,40 +479,50 @@ template <class T> Vector<Worksheet<T>> readSheets(View bytes, Text& error) {
             if (error.empty()) error = "Missing XLSX part: " + path;
             return {};
         }
-        if (!validUtf8(it->second)) {
-            error = invalidUnicode;
-            return {};
+        const View content = it->second;
+        for (size_t i = 0; i < content.size();) {
+            const auto byte = static_cast<unsigned char>(content[i]);
+            if (byte >= 32 && byte < 128) {
+                ++i;
+                continue;
+            }
+            const auto code = nextUtf8(content, i);
+            if (!xmlCharacter(code)) {
+                if (code == invalidCode) error = invalidUnicode;
+                badXml(error);
+                return {};
+            }
         }
-        return it->second;
+        return content;
     };
     Vector<Text> shared;
     ZipFiles sheets;
-    Xml rels(part("xl/_rels/workbook.xml.rels"));
+    Xml rels(part("xl/_rels/workbook.xml.rels"), "Relationships", error);
     Event e{};
-    while (rels.next(e, error))
+    while (rels.next(e))
         if (e.kind == Event::Start && e.name == "Relationship") {
-            const auto type = e.attr("Type", error);
+            const auto type = rels.attr("Type");
             if (!type.ends_with("/worksheet") && !type.ends_with("/sharedStrings")) continue;
-            if (e.attr("TargetMode", error) == "External") {
+            if (rels.attr("TargetMode") == "External") {
                 error = "External worksheet relationship";
                 return {};
             }
-            auto target = e.attr("Target", error);
+            auto target = rels.attr("Target");
             if (target.starts_with('/'))
                 target.erase(0, 1);
             else
                 target = "xl/" + target;
             if (type.ends_with("/worksheet"))
-                sheets.emplace(e.attr("Id", error), std::move(target));
+                sheets.emplace(rels.attr("Id"), std::move(target));
             else
                 shared = readStrings(part(target), error);
         }
     if (!error.empty()) return {};
-    Xml book(part("xl/workbook.xml"));
+    Xml book(part("xl/workbook.xml"), "workbook", error);
     Vector<Worksheet<T>> result;
-    while (book.next(e, error))
+    while (book.next(e))
         if (e.kind == Event::Start && e.name == "sheet") {
-            const auto name = e.attr("name", error), id = e.attr("id", error);
+            const auto name = book.attr("name"), id = book.attr("id", relNs);
             if (!error.empty()) return {};
             const auto it = sheets.find(id);
             if (it == sheets.end()) {
