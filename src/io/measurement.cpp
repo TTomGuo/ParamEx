@@ -302,9 +302,9 @@ public:
     }
 };
 
-Text suffix(View path) {
+View suffix(View path) {
     const auto dot = path.rfind('.');
-    return dot == View::npos ? Text{} : asciiLower(Text(path.substr(dot)));
+    return dot == View::npos ? View{} : path.substr(dot);
 }
 double lengthToken(View part) {
     double x;
@@ -1044,7 +1044,7 @@ struct Interpretation {
         }
     }
 };
-Vector<Sweep> textSweeps(View bytes, View filename, const Text& ext, Text& error) {
+Vector<Sweep> textSweeps(View bytes, View filename, View ext, Text& error) {
     if (bytes.starts_with("\xef\xbb\xbf")) bytes.remove_prefix(3);
     if (ext == ".csv" || ext == ".tsv")
         return decodeSweeps(Delimited(bytes, ext == ".csv" ? ',' : '\t'), filename, error);
@@ -1149,16 +1149,23 @@ Vector<Sweep> bookSweeps(View bytes, Text& error) {
 }
 } // namespace
 
+std::string_view measurementExtension(std::string_view filename) {
+    const auto ext = suffix(filename);
+    for (auto type : {".csv", ".tsv", ".txt", ".dat", ".xlsx"})
+        if (asciiEqual(ext, type)) return type;
+    return {};
+}
+
 Vector<Sweep> readMeasurement(std::string_view filename, std::string_view bytes, Text& error) {
     error.clear();
-    const auto ext = suffix(filename);
+    const auto ext = measurementExtension(filename);
     Vector<Sweep> sweeps;
     if (ext == ".xlsx")
         sweeps = bookSweeps(bytes, error);
-    else if (ext == ".csv" || ext == ".tsv" || ext == ".txt" || ext == ".dat")
+    else if (!ext.empty())
         sweeps = textSweeps(bytes, filename, ext, error);
     else {
-        error = "Unsupported measurement file extension: " + ext;
+        error = "Unsupported measurement file extension: " + asciiLower(Text(suffix(filename)));
         return {};
     }
     const double l = channelLengthFromPath(filename);

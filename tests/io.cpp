@@ -19,6 +19,11 @@ px::Text hexBytes(std::string_view hex) {
 void test_io() {
     using namespace px;
     px::Text error;
+    CHECK(measurementExtension("測定.CsV") == ".csv" && measurementExtension("IV.TSV") == ".tsv");
+    CHECK(measurementExtension("IV.Txt") == ".txt" && measurementExtension("IV.DAT") == ".dat");
+    CHECK(measurementExtension("lot.3/IV.XLSX") == ".xlsx" && measurementExtension("lot.csv/IV").empty());
+    CHECK(readMeasurement("IV.CSV.BAK", "VG,ID\n1,2", error).empty());
+    CHECK(error == "Unsupported measurement file extension: .bak");
     {
         auto load = [&](const Text& geometry) {
             return readSession(R"({"version":2,"cohorts":[{"name":"Lot","substrates":[],"geometry":{)" + geometry +

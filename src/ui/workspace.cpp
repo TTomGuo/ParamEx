@@ -68,14 +68,6 @@ bool exportedTable(std::string_view name) {
     return stamped(name) ||
            (suffix != name.npos && digits(name.substr(suffix + 1)) && stamped(name.substr(0, suffix)));
 }
-bool measurementExtension(const Text& path) {
-    auto pos = path.rfind('.');
-    if (pos == path.npos) return false;
-    auto ext = asciiLower(path.substr(pos));
-    for (auto type : {".csv", ".tsv", ".txt", ".dat", ".xlsx"})
-        if (ext == type) return true;
-    return false;
-}
 void rebaseSession(Session& session, const Text& from, const Text& out, Text& error) {
     auto rebase = [&](const Text& ref) {
         return relativePath(joinPath(from, ref, error), out, error, /*preserveCase=*/true);
@@ -99,10 +91,8 @@ bool varies(const Vector<double>* values) {
     return false;
 }
 const char* assignedFamily(const Text& name) {
-    const auto family = asciiLower(name);
-    if (family == "transfer") return "Transfer";
-    if (family == "output") return "Output";
-    if (family == "tlm") return "TLM";
+    for (auto family : {"Transfer", "Output", "TLM"})
+        if (asciiEqual(name, family)) return family;
     return nullptr;
 }
 const char* familyOf(const Sweep& s, const Source& f, const Text& path, Text& error) {
@@ -193,8 +183,9 @@ Json extras(const Text& members, Text& error) {
 }
 } // namespace
 bool containsSession(std::span<const Text> paths) {
-    return std::any_of(paths.begin(), paths.end(), [](const Text& path) {
-        return path.size() >= 8 && asciiLower(path.substr(path.size() - 8)) == ".paramex";
+    return std::ranges::any_of(paths, [](std::string_view path) {
+        constexpr std::string_view suffix = ".paramex";
+        return path.size() >= suffix.size() && asciiEqual(path.substr(path.size() - suffix.size()), suffix);
     });
 }
 static bool matchesReview(const Review& review, const Result& r, std::string_view metric,
@@ -313,7 +304,7 @@ bool Workspace::load(std::span<const Text> paths, Text& error, const Text& exclu
             bool found = false;
             if (std::filesystem::is_directory(fileStatus(path, problem)))
                 for (auto& child : listFiles(path, problem, true, excludeDirectory))
-                    if (measurementExtension(child)) {
+                    if (!measurementExtension(child).empty()) {
                         if ((child.ends_with(".csv") || child.ends_with(".tsv")) &&
                             fileName(parentPath(child)) == "ParamEx exports" && exportedTable(stem(child)))
                             continue;
