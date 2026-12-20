@@ -50,23 +50,27 @@ foreach ($layer in ($portable + @('platform','ui','app','tests'))) {
 Push-Location $objDir
 try {
     if ($Sanitizer -eq 'UBSan') {
-        $options = @('-target','x86_64-pc-windows-msvc','-std=c++20','-O1','-g','-gcodeview',
+        $target = @('-target','x86_64-pc-windows-msvc')
+        $options = @('-std=c++20','-O1','-g','-gcodeview',
                      '-fms-runtime-lib=static','-fno-rtti','-fno-threadsafe-statics',
                      '-Wall','-Wextra','-Werror','-Wshadow','-fsanitize=undefined','-fsanitize-trap=undefined',
                      '-fno-sanitize-recover=undefined',"-I$src","-I$root\tests","-I$root") + ($defines -replace '^','-D')
         $clang = @('run','--no-project','--with','ziglang==0.14.1','python','-m','ziglang','clang')
-        & uv @clang --version
+        & uv @clang @target --version
         if ($LASTEXITCODE) { throw 'Cannot run Clang 19 for UBSan' }
-        & uv @clang @options -c @sources
+        Write-Host "Clang $($target + $options -join ' ')"
+        & uv @clang @target @options -c @sources
     } else {
         if ($Sanitizer -eq 'ASan') {
             $flags = @($flags -ne '/GL') + @('/fsanitize=address','/Zi','/FS')
+            Write-Host "MSVC $((Get-Command cl.exe).FileVersionInfo.FileVersion) $($flags -join ' ')"
         }
         & cl.exe @flags /MP /c @sources
     }
     if ($LASTEXITCODE) { throw "Compilation failed ($LASTEXITCODE)" }
     & rc.exe /nologo /i "$root\resources" /fo ParamEx.res "$root\resources\ParamEx.rc"
     if ($LASTEXITCODE) { throw "Resource compilation failed ($LASTEXITCODE)" }
+    if ($Sanitizer) { Write-Host "link.exe $($link -join ' ')" }
     & link.exe @link /SUBSYSTEM:CONSOLE /OUT:ParamExTests.exe ParamEx.res @shared @testObjects
     if ($LASTEXITCODE) { throw "Test link failed ($LASTEXITCODE)" }
     & .\ParamExTests.exe

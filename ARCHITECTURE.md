@@ -164,7 +164,7 @@ From the checkout root with the C++ toolchain and uv installed, run
 uv run --no-project --python 3.12 --with pillow==11.3.0 python build/check-docs.py obj/previews
 ```
 
-Run the native groups with each sanitizer in a separate object directory. Neither command replaces the release executable. Use the x64 MSVC 14.44 desktop toolchain with the AddressSanitizer component, including the runtime DLL on `PATH` and the CRT support libraries on `LIB`. ASan uses `/Zi` and `/DEBUG:FULL`. The UBSan build uses Clang 19.1.7 from the pinned Zig package in trap mode.
+Run the native groups with each sanitizer in a separate object directory. Neither command replaces the release executable. Use the x64 MSVC 14.44 desktop toolchain with the AddressSanitizer component, including the runtime DLL on the executable search path and the CRT support libraries on the linker search path. ASan uses `/Zi` and `/DEBUG:FULL`. The UBSan build uses Clang 19.1.7 from the pinned Zig package in trap mode.
 
 ```powershell
 ./build/build-cpp.ps1 -Sanitizer ASan
