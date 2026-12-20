@@ -1,10 +1,34 @@
 #include "test.h"
+#include "app/desktop_wait.h"
 #include "platform/dialogs.h"
 #include "platform/files.h"
+#include "platform/win32.h"
 #include "platform/window_placement.h"
+
+namespace {
+void checkDesktopWait() {
+    using namespace px;
+    // An unread message must neither hide a completion nor be consumed by it.
+    constexpr UINT ping = WM_APP + 42;
+    MSG msg{};
+    PeekMessageW(&msg, nullptr, ping, ping, PM_NOREMOVE);
+    CHECK(PostThreadMessageW(GetCurrentThreadId(), ping, 0, 0));
+    UniqueHandle job(CreateThread(nullptr, 0, [](void*) -> DWORD { return 0; }, nullptr, 0, nullptr));
+    UniqueHandle update(CreateEventW(nullptr, TRUE, TRUE, nullptr));
+    UniqueHandle frame(CreateEventW(nullptr, TRUE, TRUE, nullptr));
+    CHECK(job && update && frame && WaitForSingleObject(job.get(), 5000) == WAIT_OBJECT_0);
+    CHECK(waitForDesktop(job.get(), update.get(), frame.get()) == DesktopWake::job);
+    CHECK(waitForDesktop(nullptr, update.get(), frame.get()) == DesktopWake::update);
+    CHECK(waitForDesktop(nullptr, nullptr, frame.get()) == DesktopWake::frame);
+    CHECK(ResetEvent(update.get()));
+    CHECK(waitForDesktop(nullptr, update.get(), nullptr) == DesktopWake::input);
+    CHECK(PeekMessageW(&msg, nullptr, ping, ping, PM_REMOVE) && msg.message == ping);
+}
+} // namespace
 
 void checkWindowing(const px::Text& directory) {
     using namespace px;
+    checkDesktopWait();
     const RECT hd{0, 0, 1920, 1040}, laptop{0, 0, 1920, 1008}, uhd{0, 0, 3840, 2160};
     const RECT left{-2560, -120, 0, 1280};
     const POINT minimum{1040, 688}; // 1024 x 680 client with an 8 px frame.

@@ -108,6 +108,15 @@ def exercise(root, binary):
                 assert not capture(), ('inert caption control took capture', x)
                 message(0x202, 0, point(x, 22))
             print('PASS blank brand HTCAPTION, track padding, disabled Backward, Dual and Compare HTCLIENT')
+            hit(1258, expected=20)  # HTCLOSE
+            message(0xA1, 20, point(1258, 22, True))  # WM_NCLBUTTONDOWN
+            assert capture() == h
+            message(6, 0, 0)  # WM_ACTIVATE, WA_INACTIVE
+            assert not capture(), 'inactive caption retained capture'
+            message(0x202, 0, point(1258, 22))
+            message(6, 1, 0)
+            assert session.name in title(h)
+            print('PASS deactivation cancels the Close press and ignores the late release')
             for x, y, shape in ((edges[0], 254, size_we), (sum(edges)/2, 254, move), (620, 512, size_ns)):
                 message(0x201, 1, point(x, y))
                 for key in (16, 17, 18):

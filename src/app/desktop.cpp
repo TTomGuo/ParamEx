@@ -5,6 +5,7 @@
 #include "platform/surface.h"
 #include "ui/studio.h"
 #include "ui/workspace.h"
+#include "desktop_wait.h"
 #include "platform/updater.h"
 #include "platform/win32.h"
 #include "platform/window_placement.h"
@@ -24,8 +25,6 @@
 
 namespace px {
 namespace {
-constexpr UINT finished = WM_APP + 1;
-constexpr UINT updateFinished = WM_APP + 2;
 constexpr UINT_PTR updateTimer = 1, copyTimer = 2, caretTimer = 3, animTimer = 4;
 using Action = StudioAction;
 enum class EditEnd { cancel, commit, blur };
@@ -78,7 +77,6 @@ bool animationPreference() {
 }
 // The UI owns the job and freezes its source until the worker has joined. Only the UI installs next.
 struct Job {
-    HWND owner{};
     UniqueHandle thread;
     Action action = Action::none;
     Action afterSave = Action::none;
@@ -105,7 +103,6 @@ struct Job {
     static DWORD WINAPI run(void* arg) noexcept {
         auto& j = *static_cast<Job*>(arg);
         if (!j.execute() && j.error.empty()) j.error = "The operation did not complete";
-        PostMessageW(j.owner, finished, 0, 0);
         return 0;
     }
 };
@@ -375,7 +372,6 @@ struct Desktop {
     static DWORD WINAPI runUpdate(void* arg) noexcept {
         auto& d = *static_cast<Desktop*>(arg);
         d.updateResult = checkUpdate(d.exePath, d.cancelUpdate.get(), d.installedVersion);
-        PostMessageW(d.hwnd, updateFinished, 0, 0);
         return 0;
     }
     void startUpdate() {
@@ -389,8 +385,6 @@ struct Desktop {
         refresh();
     }
     void finishUpdate() {
-        if (!updateThread) return;
-        WaitForSingleObject(updateThread.get(), INFINITE);
         updateThread.reset();
         switch (updateResult) {
         case UpdateResult::Installed:
@@ -560,7 +554,6 @@ struct Desktop {
     }
     void start(Action action, Vector<Text> paths, Action afterSave = Action::none, Workspace next = {}) {
         auto task = std::make_unique<Job>();
-        task->owner = hwnd;
         task->source = &data;
         task->action = action;
         task->afterSave = afterSave;
@@ -667,9 +660,6 @@ struct Desktop {
         start(Action::loadFiles, std::move(next));
     }
     void complete() {
-        if (!job) return;
-        // Worker posts only after publishing its result. Join before reading or freeing it.
-        WaitForSingleObject(job->thread.get(), INFINITE);
         auto done = std::move(job);
         studio.readOnly = false;
         if (!done->error.empty()) {
@@ -1016,9 +1006,10 @@ struct Desktop {
             } else if (studio.dismissMenu())
                 refresh();
             if (auto button = captionButton(wp); button != CaptionButton::none) {
-                captionPress = button;
+                cancelClient();
                 SetCapture(hwnd);
-                hoverCaption(button);
+                captionPress = GetCapture() == hwnd ? button : CaptionButton::none;
+                hoverCaption(captionPress);
                 return 0;
             }
             break;
@@ -1032,6 +1023,7 @@ struct Desktop {
             studio.windowActive = LOWORD(wp) != WA_INACTIVE;
             if (!studio.windowActive) {
                 cancelClient();
+                if (captionPress != CaptionButton::none) releaseCaption(CaptionButton::none);
                 studio.dismissMenu();
             }
             InvalidateRect(hwnd, nullptr, FALSE);
@@ -1071,9 +1063,6 @@ struct Desktop {
                 studio.invalidate();
                 refresh();
             }
-            return 0;
-        case updateFinished:
-            finishUpdate();
             return 0;
         case WM_PAINT:
             paint();
@@ -1209,9 +1198,6 @@ struct Desktop {
         case WM_DROPFILES:
             drop(reinterpret_cast<HDROP>(wp));
             return 0;
-        case finished:
-            complete();
-            return 0;
         case WM_CLOSE:
             request(Action::close);
             return 0;
@@ -1326,17 +1312,18 @@ int runStudio(Vector<Text> initial, bool portable, Text& error) {
     if (!initial.empty()) d.load(std::move(initial));
     MSG m{};
     for (;;) {
-        if (!PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) {
-            HANDLE timer = d.animRunning ? d.frameTimer.get() : nullptr;
-            const auto result =
-                MsgWaitForMultipleObjectsEx(timer ? 1 : 0, &timer, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
-            if (result == WAIT_FAILED) {
-                error = "Could not wait for window messages";
-                return 1;
-            }
-            if (timer && result == WAIT_OBJECT_0) InvalidateRect(w, nullptr, FALSE);
-            continue;
+        const auto wake = waitForDesktop(d.job ? d.job->thread.get() : nullptr, d.updateThread.get(),
+                                         d.animRunning ? d.frameTimer.get() : nullptr);
+        if (wake == DesktopWake::failed) {
+            error = "Could not wait for window messages";
+            return 1;
         }
+        if (wake != DesktopWake::input && IsWindow(w)) {
+            if (wake == DesktopWake::job) d.complete();
+            if (wake == DesktopWake::update) d.finishUpdate();
+            if (wake == DesktopWake::frame) InvalidateRect(w, nullptr, FALSE);
+        }
+        if (!PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) continue;
         if (m.message == WM_QUIT) break;
         if (d.editor && m.hwnd == d.editor && m.message == WM_KEYDOWN) {
             if (m.wParam == VK_RETURN || m.wParam == VK_ESCAPE || m.wParam == VK_TAB) {

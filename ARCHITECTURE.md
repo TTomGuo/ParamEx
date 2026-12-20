@@ -110,7 +110,7 @@ stateDiagram-v2
 
 This diagram follows a saved document. A pending action continues after a successful save. Canceling the picker or failing a write preserves the edits. Exporting a snapshot leaves the active document and its saved fingerprint alone.
 
-The UI thread owns the active workspace and the pending `Job`. It makes the source read-only while the worker reads it. A load builds a candidate workspace. The worker posts completion to the owner window. The UI joins the worker before adopting a result or marking a session saved. A rejected replacement leaves the active workspace intact.
+The UI thread owns the active workspace and the pending `Job`. It makes the source read-only while the worker reads it. A load builds a candidate workspace. The message pump waits on the job and update thread handles alongside input and the frame timer. Thread exit publishes the result even when the window queue is full. The UI adopts a result or marks a session saved only after that wait. A rejected replacement leaves the active workspace intact.
 
 `Workspace::save` and `Workspace::bundle` use [same-volume staging](src/ui/publish.cpp). Under a publication lock, ParamEx flushes staged files, checks protected paths and backs up displaced destinations. If a promotion fails, it reverses earlier promotions. Failed rollback retains the staging path in the diagnostic for recovery. This protects against reported I/O failures. A multi-file rename sequence offers no single power-loss transaction.
 
