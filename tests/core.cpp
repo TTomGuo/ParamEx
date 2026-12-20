@@ -74,12 +74,14 @@ void test_core() {
     auto fit = regress(xy);
     CHECK(fit.slope == 2 && fit.intercept == 1 && fit.r2 == 1 && fit.variance == 0);
     CHECK(std::abs(regress(xy, true).slope - 34.0 / 14) < 1e-12);
-    RegressionPrefix prefix;
+    RegressionPrefix prefix, slopes;
     Vector<Point> offset;
     offset.reserve(80);
     for (int i = 0; i < 80; ++i) {
         offset.push_back({1e8 + .003 * i, 1e-7 * (i + (i % 3) * .01)});
         const auto grown = prefix.extend(offset);
+        const double slope = slopes.extendSlope(offset);
+        CHECK(i ? slope == grown.slope : !std::isfinite(slope));
         if (i < 2) continue;
         const auto single = regress(offset);
         CHECK(grown.slope == single.slope && grown.intercept == single.intercept && grown.r2 == single.r2 &&
@@ -87,6 +89,8 @@ void test_core() {
     }
     const auto copy = offset;
     CHECK(!std::isfinite(prefix.extend(copy).slope));
+    CHECK(!std::isfinite(slopes.extendSlope(copy)));
+    CHECK(!std::isfinite(slopes.extendSlope(std::span(offset).first(2))));
     CHECK(prefix.extend(offset).slope == regress(offset).slope);
     CHECK(quantile({2, 0, 3, 1}, 0.25) == 0.75 && quantile({2, 0, 3, 1}, 0.75) == 2.25);
     const auto wide = wideText("試料 µ Φ 🧪", error);

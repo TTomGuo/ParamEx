@@ -172,7 +172,6 @@ class Delimited {
             return false;
         };
         bool doubled = false;
-        const char stops[] = {sep, '\r', '\n'};
         for (;;) {
             View value;
             while (data.starts_with(' ')) data.remove_prefix(1);
@@ -195,7 +194,8 @@ class Delimited {
                 data.remove_prefix(1);
                 while (data.starts_with(' ')) data.remove_prefix(1);
             } else {
-                value = data.substr(0, data.find_first_of(stops, 0, std::size(stops)));
+                auto stop = [this](char c) { return c == sep || c == '\r' || c == '\n'; };
+                value = View(data.begin(), std::ranges::find_if(data, stop));
                 data.remove_prefix(value.size());
             }
             visit(value, quoted);

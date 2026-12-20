@@ -75,20 +75,25 @@ void appendNumber(Text& out, double value, Text& error) {
 }
 
 namespace {
-Fit centeredFit(std::span<const Point> points, Point center, bool origin) {
-    Fit fit;
+double centeredSlope(std::span<const Point> points, Point center) {
     const auto [x0, y0] = center;
-    double xx = 0, xy = 0, yy = 0;
+    double xx = 0, xy = 0;
     for (auto [x, y] : points) {
         xx += (x - x0) * (x - x0);
         xy += (x - x0) * (y - y0);
-        yy += (y - y0) * (y - y0);
     }
-    if (!(xx > 0)) return fit;
-    fit.slope = xy / xx;
+    return xx > 0 ? xy / xx : missing;
+}
+
+Fit centeredFit(std::span<const Point> points, Point center, bool origin) {
+    Fit fit;
+    const auto [x0, y0] = center;
+    fit.slope = centeredSlope(points, center);
+    if (std::isnan(fit.slope)) return fit;
     fit.intercept = y0 - fit.slope * x0;
-    double rss = 0;
+    double yy = 0, rss = 0;
     for (auto [x, y] : points) {
+        yy += (y - y0) * (y - y0);
         double residual = (y - y0) - fit.slope * (x - x0);
         rss += residual * residual;
     }
@@ -99,16 +104,24 @@ Fit centeredFit(std::span<const Point> points, Point center, bool origin) {
 }
 } // namespace
 
-Fit RegressionPrefix::extend(std::span<const Point> points) {
+bool RegressionPrefix::grow(std::span<const Point> points) {
     if (!data) data = points.data();
-    if (points.data() != data || points.size() < count) return {};
+    if (points.data() != data || points.size() < count) return false;
     for (auto [x, y] : points.subspan(count)) {
-        if (!std::isfinite(x) || !std::isfinite(y)) return {};
+        if (!std::isfinite(x) || !std::isfinite(y)) return false;
         ++count;
         center.x += (x - center.x) / count;
         center.y += (y - center.y) / count;
     }
-    return count < 2 ? Fit{} : centeredFit(points, center, false);
+    return count >= 2;
+}
+
+Fit RegressionPrefix::extend(std::span<const Point> points) {
+    return grow(points) ? centeredFit(points, center, false) : Fit{};
+}
+
+double RegressionPrefix::extendSlope(std::span<const Point> points) {
+    return grow(points) ? centeredSlope(points, center) : missing;
 }
 
 Fit regress(std::span<const Point> points, bool origin) {

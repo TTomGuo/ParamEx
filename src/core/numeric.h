@@ -22,8 +22,10 @@ struct Fit {
 // one-shot mean's summation order even for large, offset coordinates.
 struct RegressionPrefix {
     Fit extend(std::span<const Point> points);
+    double extendSlope(std::span<const Point> points);
 
 private:
+    bool grow(std::span<const Point> points);
     const Point* data = nullptr;
     Point center{};
     size_t count = 0;

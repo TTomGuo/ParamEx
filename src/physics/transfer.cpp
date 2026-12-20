@@ -95,6 +95,12 @@ Metric threshold(std::span<const Point> amps, const Text& branch, bool linear, d
         const double span = voltageSpan(pts);
         minSpan = candidates.empty() ? span : std::min(minSpan, span);
         maxSpan = candidates.empty() ? span : std::max(maxSpan, span);
+        // The score increases with both span and R². Keep the full range above
+        // for normalization, but omit dominated neighbors. At equal span a
+        // rounded score tie must still favor the earlier candidate.
+        if (!candidates.empty() && candidates.back().span >= span && candidates.back().r2 >= f.r2) return;
+        while (!candidates.empty() && span > candidates.back().span && f.r2 >= candidates.back().r2)
+            candidates.pop_back();
         candidates.push_back({pts, span, f.r2});
     };
     for (Run run : intervals(eligible, w)) {
@@ -119,7 +125,7 @@ Metric threshold(std::span<const Point> amps, const Text& branch, bool linear, d
             const size_t half = n / 2;
             if (!linear && (n == minPts || n % 2 == 0))
                 for (size_t i = 0; i + half <= run.size(); ++i)
-                    windows[i].slope = windows[i].half.extend(run.subspan(i, half)).slope;
+                    windows[i].slope = windows[i].half.extendSlope(run.subspan(i, half));
             for (size_t i = 0; i + n <= run.size(); ++i) {
                 const auto pts = run.subspan(i, n);
                 const double difference = linear ? 0 : windows[i].slope - windows[i + n - half].slope;
@@ -216,7 +222,7 @@ Metric subthreshold(std::span<const Point> amps, std::span<const Point> leakage,
         const auto runs = intervals(masked);
         for (auto [decades, r2] : {std::pair{1., .99}, {.5, .98}, {.3, .90}}) {
             auto consider = [&](Run pts, double span, RegressionPrefix& prefix) {
-                if (voltageSpan(pts) <= 1e-9 || span < decades) return;
+                if (voltageSpan(pts) <= 1e-9) return;
                 const auto fit = prefix.extend(pts);
                 if (!(fit.slope * polarity > 0 && fit.r2 >= r2)) return;
                 const double slope = std::abs(fit.slope), best = std::abs(ss.slope);
@@ -229,18 +235,25 @@ Metric subthreshold(std::span<const Point> amps, std::span<const Point> leakage,
                 setFit(ss, fit, pts, nullptr);
             };
             for (Run run : runs) {
+                // No subwindow can cover more decades than the entire run.
+                // Reject a flat leakage plateau before the per-start scans.
+                const auto [lowPoint, highPoint] = std::ranges::minmax_element(run, {}, &Point::y);
+                if (highPoint->y - lowPoint->y < decades) continue;
                 for (size_t i = 0; i + 3 < run.size(); ++i) {
                     const size_t firstEnd = i + nthDistinctVoltage(run.subspan(i), 4);
                     if (firstEnd == run.size()) break;
-                    size_t end = firstEnd;
-                    while (end + 1 < run.size() && std::abs(run[end].y - run[i].y) < decades) ++end;
-                    const size_t limit = std::min(run.size(), std::max(i + 8, end + 3));
+                    size_t limit = run.size();
                     double low = run[i].y, high = low;
                     RegressionPrefix prefix;
                     for (size_t k = i + 1; k < limit; ++k) {
                         low = std::min(low, run[k].y);
                         high = std::max(high, run[k].y);
-                        if (k >= firstEnd) consider(run.subspan(i, k + 1 - i), high - low, prefix);
+                        if (k < firstEnd || high - low < decades) continue;
+                        // Explore through two points beyond the first qualifying
+                        // endpoint, with at least eight samples when available.
+                        if (std::abs(run[k].y - run[i].y) >= decades)
+                            limit = std::min(limit, std::max(i + 8, k + 3));
+                        consider(run.subspan(i, k + 1 - i), high - low, prefix);
                     }
                 }
             }
