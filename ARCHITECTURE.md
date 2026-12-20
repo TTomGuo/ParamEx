@@ -1,4 +1,4 @@
-# ParamEx 2.5.2 architecture
+# ParamEx 2.5.3 architecture
 
 Studio and the command line share one C++20 extraction engine. A session stores the settings needed to repeat a review against the original files. The analysis records supply both the plots and the numeric reports. The [manual](docs/manual.md#extraction-equations) defines the equations, units and quality gates. The [Studio specification](UI_DESIGN.md) defines the interaction and layout.
 
@@ -23,7 +23,7 @@ flowchart TD
     Platform --> Core
 ```
 
-- `src/app/main.cpp` resolves `--version` and `-V` before any installation or window creation. Both print `ParamEx 2.5.2`. The remaining paths enter `runStudio` or `extract`.
+- `src/app/main.cpp` resolves `--version` and `-V` before any installation or window creation. Both print `ParamEx 2.5.3`. The remaining paths enter `runStudio` or `extract`.
 - `src/ui/workspace.cpp` owns the session and derived results. Studio owns window-local selection, focus, animation, hover and drag state. Batch extraction uses the workspace without constructing Studio.
 - `src/platform` implements file access, hashing, graphics, native pickers, window placement, registration and updates. The portable build wraps every core, I/O and physics translation unit with a trailing [Windows header check](src/core/portable_check.h).
 - The application and native tests link the same shared objects. Tests may inspect all layers. Application code cannot include test helpers.

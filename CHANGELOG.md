@@ -2,6 +2,16 @@
 
 Entries follow Git tag creation dates. For lightweight tags the date comes from the tagged commit.
 
+## [2.5.3] - 2026-12-20
+
+- ParamEx now fits Transfer curves, reads and fits Output CSV sweeps, and recalculates sessions faster. Numeric results matched bit for bit on the reference sweeps.
+- The **Inspector** and **Compare** toolbar icons have sharper strokes and higher contrast at 96 DPI in both themes.
+- Pixel tests cover every control at 96 and 192 DPI and check readings and labels against extracted values at 96, 120, 144 and 192 DPI. All ten native test groups run under MSVC AddressSanitizer and Clang UBSan.
+- XLSX imports now apply the same `CT_Rst` rules to shared and inline strings, enforce one SpreadsheetML namespace per part and check XML 1.0 declarations and processing instructions.
+- The XLSX reader checks tag balance inside `extLst` and ignores extension data when reading measurements. This includes extensions in `autoFilter`, `filterColumn`, `sheetView` and `conditionalFormatting`.
+- Transfer now explains when the on/off current ratio exceeds the numeric range.
+- Studio uses `waitForDesktop` to detect completed work even when the Windows message queue is full (error 1816). The title bar’s **Close** button releases mouse capture when the window loses activation.
+
 ## [2.5.2] - 2026-12-18
 
 - The **Dielectric** row now draws the C<sub>ox</sub> calculator label and its expand or collapse symbol above the cached background, keeping both visible.

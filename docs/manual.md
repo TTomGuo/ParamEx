@@ -1,4 +1,4 @@
-# ParamEx 2.5.2 manual
+# ParamEx 2.5.3 manual
 
 [Quick start](#quick-start) · [Inputs](#instrument-files-and-dialects) · [Review](#inspect-and-review-a-fit) · [Physics](#extraction-equations) · [Statistics](#exclusion-and-cohort-statistics) · [Diagnostics](#diagnostics-and-quality-gates) · [CLI](#batch-extraction) · [Shortcuts](#shortcuts)
 
@@ -205,7 +205,7 @@ Use **Save As** to choose a path and continue working in the new session.
 
 ## Batch extraction
 
-Run `ParamEx.exe --version` or `ParamEx.exe -V` to print `ParamEx 2.5.2` and exit with code 0 without opening Studio.
+Run `ParamEx.exe --version` or `ParamEx.exe -V` to print `ParamEx 2.5.3` and exit with code 0 without opening Studio.
 
 Use a separate destination per run. Existing bundle files in that directory can be replaced. In Command Prompt, wait for the Windows executable before reading its status.
 
