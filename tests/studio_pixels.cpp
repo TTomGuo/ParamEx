@@ -30,11 +30,17 @@ struct Screen {
         CHECK(SUCCEEDED(factory->CreateWicBitmapRenderTarget(bitmap.Get(), props, &target)));
         CHECK(SUCCEEDED(painter.attach(target.Get(), true)));
     }
-    void paint(Studio& view, Workspace& w) {
+    void draw(Studio& view, Workspace& w, Painter& brush, Color clear) {
         target->BeginDraw();
-        target->Clear(D2D1::ColorF(0xff00ff));
-        view.paint(painter, w);
-        CHECK(SUCCEEDED(target->EndDraw()) && painter.error().empty());
+        target->Clear(D2D1::ColorF(clear));
+        view.paint(brush, w);
+        CHECK(SUCCEEDED(target->EndDraw()) && brush.error().empty());
+    }
+    void paint(Studio& view, Workspace& w) { draw(view, w, painter, 0xff00ff); }
+    void direct(Studio& view, Workspace& w) {
+        Painter brush(fonts);
+        CHECK(SUCCEEDED(brush.attach(target.Get())));
+        draw(view, w, brush, 0x00ff00);
     }
     WICRect bounds(R r) const {
         return {int(scale * r.x), int(scale * r.y), std::max(1, int(scale * r.w)), std::max(1, int(scale * r.h))};
@@ -104,7 +110,9 @@ struct Audit {
     Studio::Impl& scene;
     fs::path dir;
     Text theme;
-    bool seen[size_t(Act::count)]{};
+    struct Coverage {
+        bool rest = false, hover = false, held = false, focus = false;
+    } seen[size_t(Act::count)];
     int readings = 0, mutations = 0;
     int states = 0, labels = 0, comparisons = 0;
     double minimum = 100;
@@ -233,10 +241,11 @@ struct Audit {
     }
     void exercise(Target t, Text name = {}) {
         const auto r = t.r;
-        seen[size_t(t.act)] = true;
-        const auto check = [&](Str state) {
+        auto& covered = seen[size_t(t.act)];
+        const auto check = [&](Str state, bool& visited) {
             ++states;
             inspect(r, t.act);
+            visited = true;
             if (!name.empty()) {
                 R crop = t.act == Act::source ? R{r.x - 98, r.y - 40, 268, scene.stackOpen ? 220.f : 110.f}
                                               : insetRect(r, {-4, -4, -4, -4});
@@ -244,16 +253,16 @@ struct Audit {
             }
         };
         rest();
-        if (t.act != Act::remove && t.act != Act::removeRecent) check("rest");
+        if (t.act != Act::remove && t.act != Act::removeRecent) check("rest", covered.rest);
         view.hover(r.x + r.w / 2, r.y + r.h / 2);
         screen.paint(view, w);
-        check("hover");
+        check("hover", covered.hover);
         // Many actions execute on down. Inject the held state before dispatch to
         // test feedback without closing menus, editing data or removing a device.
         scene.press.emplace(t.act, t.index);
         view.invalidate();
         screen.paint(view, w);
-        check("pressed");
+        check("pressed", covered.held);
         scene.press.reset();
         if (scene.navigable(t)) {
             view.hover(-1, -1);
@@ -262,7 +271,7 @@ struct Audit {
             view.invalidate();
             screen.paint(view, w);
             CHECK(scene.keyboardFocus);
-            check("focus");
+            check("focus", covered.focus);
             if (t.act == Act::toggleInspector) {
                 const auto ring = scene.colors[accent];
                 auto visible = [&] {
@@ -332,12 +341,7 @@ void Audit::parity(Str name) {
     screen.target->BeginDraw();
     CHECK(screen.painter.backdrop(&scene, 2 * scene.revision, [](Painter&, void*) { CHECK(false); }));
     CHECK(SUCCEEDED(screen.target->EndDraw()));
-    Painter direct(screen.fonts);
-    CHECK(SUCCEEDED(direct.attach(screen.target.Get())));
-    screen.target->BeginDraw();
-    screen.target->Clear(D2D1::ColorF(0x00ff00));
-    view.paint(direct, w);
-    CHECK(SUCCEEDED(screen.target->EndDraw()) && direct.error().empty());
+    screen.direct(view, w);
     const auto reference = screen.pixels(frame);
     if (cached != reference) {
         const auto at = std::ranges::mismatch(cached, reference).in1 - cached.begin();
@@ -496,8 +500,10 @@ void Audit::fixtureReadings(const Workspace& fixture) {
                                 {"Rsh", "R_{sh}", "Ω/sq"},
                                 {"LT", "L_{T}", "µm"},
                                 {"mu0", "µ_{0}", "cm²/V·s"}};
+    constexpr Field drawerOnly[]{{"Von", "V_{on}", "V"}, {"lambda", "λ", "V⁻¹"}, {"Rc", "R_{c}", "Ω"}};
     w = fixture;
-    auto check = [&](size_t row, Str branch, size_t series, bool linear = false) {
+    auto check = [&](size_t row, Str branch, size_t series, size_t mode = 0) {
+        const bool linear = mode == 1;
         const auto& result = w.results.at(row);
         const bool tr = result.family == "Transfer", out = result.family == "Output";
         const Field transferFields[]{{"VT", "V_{TH}", "V"},
@@ -513,11 +519,14 @@ void Audit::fixtureReadings(const Workspace& fixture) {
             Str key;
             Text text;
         };
-        Vector<Expected> strip, cells;
+        Vector<Expected> strip, cells, headings;
         auto reading = [&](Str key, double factor = 1) {
-            const auto* m = findMetric(result, key, key == "DeltaVT" ? "Pair" : branch);
-            CHECK(m);
-            return m->value * factor;
+            const auto& metrics = result.analysis.metrics;
+            const auto match = std::ranges::find_if(metrics, [&](const Metric& m) {
+                return m.key == key && m.branch == (key == "DeltaVT" ? "Pair" : branch);
+            });
+            CHECK(match != metrics.end());
+            return match->value * factor;
         };
         for (auto f : fields) {
             double value = reading(f.key, f.scale);
@@ -532,12 +541,23 @@ void Audit::fixtureReadings(const Workspace& fixture) {
         using Keys = std::span<const Str>;
         for (Str key : tr ? Keys(transferCells) : out ? Keys(outputCells) : Keys(tlmCells)) {
             const auto field = std::ranges::find(fields, key, &Field::key);
-            cells.push_back({key, fmt(reading(key, field == fields.end() ? 1 : field->scale), 3, true)});
+            const auto extra = std::ranges::find(drawerOnly, key, &Field::key);
+            CHECK(field != fields.end() || extra != std::end(drawerOnly));
+            const Field& column = field == fields.end() ? *extra : *field;
+            cells.push_back({key, fmt(reading(key, column.scale), 3, true)});
+            Text title(column.label);
+            if (!column.unit.empty()) title.append(" (").append(column.unit).append(")");
+            headings.push_back({column.label, std::move(title)});
         }
-        const auto drain = branchName(result.conditionFor(branch));
-        if (!out) CHECK(drain.starts_with("V_{DS} = "));
-        const auto gateLabel = branchName(branch);
-        if (!tr) CHECK(gateLabel.starts_with("V_{GS} = "));
+        // The fixture supplies exact programmed setpoints. Keep their digits
+        // and check the displayed sign independently of the layout formatter.
+        auto voltage = [](Str raw, Str prefix) {
+            CHECK(raw.starts_with(prefix) && raw.ends_with(" V"));
+            raw.remove_prefix(prefix.size());
+            return raw.starts_with('-') ? "−" + Text(raw.substr(1)) : Text(raw);
+        };
+        const auto drain = out ? Text{} : "V_{DS} = " + voltage(result.conditionFor(branch), "VDS=");
+        const auto gateLabel = tr ? Text{} : "V_{GS} = " + voltage(branch, "VGS=");
         view.resetWorkspace(w);
         if (tr && series) press(view, w, Act::branch, series);
         if (out) press(view, w, Act::member, row);
@@ -555,6 +575,14 @@ void Audit::fixtureReadings(const Workspace& fixture) {
             return item.x >= box.x - .01f && item.y >= box.y - .01f && item.x + item.w <= box.x + box.w + .01f &&
                    item.y + item.h <= box.y + box.h + .01f;
         };
+        const auto drawer = view.layout.drawer;
+        const R headerBox{drawer.x, drawer.y + 34, drawer.w, 31};
+        auto heading = [&](const Item& cell, const Expected& title) {
+            return std::ranges::find_if(scene.items, [&](const Item& item) {
+                return item.mark == Mark::text && inside(headerBox, item.r) && item.r.x == cell.r.x &&
+                       item.r.w == cell.r.w && (item.text == title.key || item.text == title.text);
+            });
+        };
         auto verify = [&](R region, const Vector<Expected>& required, bool onlyMetrics) {
             size_t index = 0;
             float previous = region.x;
@@ -564,6 +592,8 @@ void Audit::fixtureReadings(const Workspace& fixture) {
                 if (index >= required.size() || item.r.x < previous - .01f || item.text != required[index].text ||
                     (!required[index].key.empty() && item.metric != required[index].key))
                     return false;
+                if (onlyMetrics && heading(item, headings.at(index)) == scene.items.end()) return false;
+                if (!onlyMetrics && !item.metric.empty() && item.r.x - previous > 5.01f) return false;
                 previous = item.r.x + item.r.w;
                 ++index;
             }
@@ -571,10 +601,17 @@ void Audit::fixtureReadings(const Workspace& fixture) {
         };
         CHECK(verify(stripBox, strip, false));
         CHECK(verify(rowBox, cells, true));
+        size_t column = 0;
         for (const auto& i : scene.items)
             if (i.mark == Mark::text && (inside(stripBox, i.r) || (!i.metric.empty() && inside(rowBox, i.r)))) {
                 ink(i.r, i.color, i.text);
                 ++readings;
+                if (inside(rowBox, i.r)) {
+                    const auto h = heading(i, headings.at(column++));
+                    CHECK(h != scene.items.end());
+                    ink(h->r, h->color, h->text);
+                    ++readings;
+                }
             }
         auto label = [&](R region, Str text, bool active) {
             const auto it = std::ranges::find_if(scene.items, [&](const Item& i) {
@@ -592,7 +629,8 @@ void Audit::fixtureReadings(const Workspace& fixture) {
             label(target(view, w, Act::sweep, 0), "Gate", true);
         if (tr) {
             label(target(view, w, Act::branch, series), branch, true);
-            label(target(view, w, Act::regime, linear ? 1 : 0), linear ? "Lin" : "Auto", true);
+            constexpr Str modes[]{"Auto", "Lin", "Sat"};
+            label(target(view, w, Act::regime, mode), modes[mode], true);
         } else
             label(target(view, w, Act::gate), gateLabel, true);
         if (!drain.empty()) label(target(view, w, Act::save), drain, false);
@@ -602,25 +640,39 @@ void Audit::fixtureReadings(const Workspace& fixture) {
             scene.items, [&](const Item& i) { return i.metric == fields.front().key && inside(stripBox, i.r); });
         CHECK(value != scene.items.end());
         auto removed = *value;
+        const auto original = screen.pixels(removed.r);
         const auto index = value - scene.items.begin();
         scene.items.erase(value);
         CHECK(!verify(stripBox, strip, false) && verify(rowBox, cells, true));
+        screen.direct(view, w);
+        visiblyDifferent(removed.text, original, screen.pixels(removed.r));
         scene.items.insert(scene.items.begin() + index, std::move(removed));
         CHECK(verify(stripBox, strip, false));
         ++mutations;
+        // A value can stay in reading order while drifting out of its column.
+        auto cell = std::ranges::find_if(
+            scene.items, [&](const Item& i) { return i.metric == cells.front().key && inside(rowBox, i.r); });
+        CHECK(cell != scene.items.end());
+        const auto left = cell->r.x;
+        cell->r.x += 2;
+        CHECK(!verify(rowBox, cells, true));
+        cell->r.x = left;
+        CHECK(verify(rowBox, cells, true));
+        ++mutations;
     };
-    check(0, "Forward", 0);
-    check(0, "Backward", 1);
-    const auto& curves = w.results.at(1).analysis.curves;
-    const auto outputCurve = std::ranges::find(curves, "Output", &Curve::key);
-    CHECK(outputCurve != curves.end());
-    check(1, outputCurve->branch, 0);
+    size_t outputCount = 0;
+    for (const auto& curve : w.results.at(1).analysis.curves)
+        if (curve.key == "Output") check(1, curve.branch, outputCount++);
+    CHECK(outputCount == 6);
     const auto& gates = w.results.back().analysis.tlmGates;
-    CHECK(gates.size() >= 2);
-    check(w.results.size() - 1, gates[1].branch, 1);
+    CHECK(gates.size() == 10);
+    for (size_t i = 0; i < gates.size(); ++i) check(w.results.size() - 1, gates[i].branch, i);
     Text error;
-    CHECK(w.setRegime(0, Regime::lin, error));
-    check(0, "Forward", 0, true);
+    for (size_t mode = 0; mode < 3; ++mode) {
+        if (mode) CHECK(w.setRegime(0, mode == 1 ? Regime::lin : Regime::sat, error));
+        check(0, "Forward", 0, mode);
+        check(0, "Backward", 1, mode);
+    }
 }
 
 void Audit::run(const Workspace& fixture) {
@@ -796,8 +848,13 @@ void Audit::run(const Workspace& fixture) {
     view.savePrompt = true;
     controls({confirm});
     for (size_t j = 1; j < std::size(seen); ++j) {
-        if (!seen[j]) std::fprintf(stderr, "Uncovered action %zu\n", j);
-        CHECK(seen[j]);
+        const auto act = Act(j);
+        const bool hoverOnly = act == remove || act == removeRecent;
+        const bool pointerOnly = hoverOnly || act == legend || act == gatePrevious || act == gateNext;
+        const auto& item = seen[j];
+        const bool complete = item.hover && item.held && (item.rest || hoverOnly) && (item.focus || pointerOnly);
+        if (!complete) std::fprintf(stderr, "Incomplete state coverage for action %zu\n", j);
+        CHECK(complete);
     }
     std::printf("PASS %s%u DPI, %d states, %d labels, minimum %.3f:1\n", this->theme.c_str(), screen.dpi, states,
                 labels, minimum);
