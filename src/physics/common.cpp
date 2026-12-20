@@ -26,8 +26,6 @@ Spread spreadFor(std::string_view key) {
 }
 Summary summarize(std::string_view key, std::span<const double> values) {
     Summary s;
-    const bool logSpread = spreadFor(key) == Spread::gsd;
-    const bool ratioSpread = spreadFor(key) == Spread::cov;
     Vector<double> good;
     for (double v : values) {
         if (std::isfinite(v))
@@ -39,9 +37,10 @@ Summary summarize(std::string_view key, std::span<const double> values) {
     if (!s.n) return s;
     s.mean = mean(good);
     if (s.n >= 2) {
+        const auto spread = spreadFor(key);
         s.sd = sd(good);
-        if (logSpread) s.gsd = gsd(good);
-        if (ratioSpread && s.mean > 0) s.cov = 100 * s.sd / s.mean;
+        if (spread == Spread::gsd) s.gsd = gsd(good);
+        if (spread == Spread::cov && s.mean > 0) s.cov = 100 * s.sd / s.mean;
     }
     return s;
 }

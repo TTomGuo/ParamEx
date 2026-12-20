@@ -160,52 +160,32 @@ Text diagnosticText(Str raw) {
     result.append(raw);
     return result;
 }
-struct QuantityLabel {
-    const char* key;
-    const char* label;
-    const char* unit;
-};
-constexpr QuantityLabel quantities[] = {{"VT", "V_{TH}", "V"},
-                                        {"Von", "V_{on}", "V"},
-                                        {"DeltaVT", "ΔV_{TH}", "V"},
-                                        {"Ion", "I_{on}", "A"},
-                                        {"Ioff", "I_{off}", "A"},
-                                        {"Ion/Ioff", "I_{on}/I_{off}", ""},
-                                        {"mu_sat", "µ_{sat}", "cm²/V·s"},
-                                        {"mu_lin", "µ_{lin}", "cm²/V·s"},
-                                        {"r_sat", "r_{sat}", "%"},
-                                        {"r_lin", "r_{lin}", "%"},
-                                        {"mu0", "µ_{0}", "cm²/V·s"},
-                                        {"RcW", "R_{c}·W", "Ω·cm"},
-                                        {"Rsh", "R_{sh}", "Ω/sq"},
-                                        {"LT", "L_{T}", "µm"},
-                                        {"Rc", "R_{c}", "Ω"},
-                                        {"2Rc", "2R_{c}", "Ω"},
-                                        {"Ron", "R_{on}", "Ω"},
-                                        {"ro", "r_{o}", "Ω"},
-                                        {"gds", "g_{ds}", "S"},
-                                        {"g_ohmic", "g_{ohmic}", "S"},
-                                        {"gm_max", "g_{m,max}", "S"},
-                                        {"lambda", "λ", "V⁻¹"},
-                                        {"VA", "V_{A}", "V"},
-                                        {"Isat", "I_{sat}", "A"},
-                                        {"SS", "SS", "mV/dec"},
-                                        {"K", "K", "A/V²"},
-                                        {"L", "L", "µm"},
-                                        {"R_{tot}·W", "R_{tot}·W", "Ω·cm"},
-                                        {"V_{GS}", "V_{GS}", "V"}};
-const QuantityLabel* quantity(Str k) {
-    for (auto& q : quantities)
-        if (k == q.key) return &q;
-    return nullptr;
+Str metricName(Str key) {
+    struct Symbol {
+        Str key, label;
+    };
+    static constexpr Symbol symbols[]{
+        {"VT", "V_{TH}"},      {"Von", "V_{on}"},        {"DeltaVT", "ΔV_{TH}"},
+        {"Ion", "I_{on}"},     {"Ioff", "I_{off}"},      {"Ion/Ioff", "I_{on}/I_{off}"},
+        {"mu_sat", "µ_{sat}"}, {"mu_lin", "µ_{lin}"},    {"r_sat", "r_{sat}"},
+        {"r_lin", "r_{lin}"},  {"mu0", "µ_{0}"},         {"RcW", "R_{c}·W"},
+        {"Rsh", "R_{sh}"},     {"LT", "L_{T}"},          {"Rc", "R_{c}"},
+        {"2Rc", "2R_{c}"},     {"Ron", "R_{on}"},        {"ro", "r_{o}"},
+        {"gds", "g_{ds}"},     {"g_ohmic", "g_{ohmic}"}, {"gm_max", "g_{m,max}"},
+        {"lambda", "λ"},       {"VA", "V_{A}"},          {"Isat", "I_{sat}"},
+    };
+    const auto it = std::ranges::find(symbols, key, &Symbol::key);
+    return it == std::end(symbols) ? key : it->label;
 }
-Str metricName(Str k) {
-    auto q = quantity(k);
-    return q ? Str(q->label) : k;
-}
-Str metricUnit(Str k) {
-    auto q = quantity(k);
-    return q ? Str(q->unit) : Str{};
+Str metricUnit(Str key) {
+    if (key == "L") return "µm";
+    if (key == "R_{tot}·W") return "Ω·cm";
+    if (key == "V_{GS}") return "V";
+    const auto unit = resultUnit(key);
+    if (unit == "cm²/(V·s)") return "cm²/V·s";
+    if (unit == "Ω/□") return "Ω/sq";
+    if (unit == "1/V") return "V⁻¹";
+    return unit;
 }
 DisplayUnit displayUnit(Str key) {
     if (key == "gds" || key == "g_ohmic") return {"µS", 1e6};

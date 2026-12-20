@@ -5,50 +5,40 @@
 #include <tuple>
 
 namespace px {
+std::string_view resultUnit(std::string_view key) {
+    if (key == "Ion" || key == "Ioff" || key == "Isat") return "A";
+    if (key == "gm_max" || key == "gds" || key == "g_ohmic") return "S";
+    if (key == "VT" || key == "Von" || key == "DeltaVT" || key == "VA") return "V";
+    if (key == "mu_lin" || key == "mu_sat" || key == "mu0") return "cm²/(V·s)";
+    if (key == "r_lin" || key == "r_sat") return "%";
+    if (key == "Rc" || key == "2Rc" || key == "ro" || key == "Ron") return "Ω";
+    if (key == "SS") return "mV/dec";
+    if (key == "K") return "A/V²";
+    if (key == "Rsh") return "Ω/□";
+    if (key == "RcW") return "Ω·cm";
+    if (key == "LT") return "µm";
+    if (key == "lambda") return "1/V";
+    return {};
+}
+
 namespace {
 Cell numericCell(double value) {
     return std::isfinite(value) ? Cell(value) : Cell{};
 }
 struct Unit {
-    const char* name = "";
+    std::string_view name;
     double factor = 1;
 };
-Unit displayUnit(std::string_view key, Vector<double> values) {
-    const bool current = key == "Ion" || key == "Ioff" || key == "Isat";
-    const bool gm = key == "gm_max" || key == "gds" || key == "g_ohmic";
-    if (current || gm) {
+Unit displayUnit(std::string_view base, Vector<double> values) {
+    const bool current = base == "A";
+    if (current || base == "S") {
         auto magnitude = quantile(std::move(values), 0.5);
         if (magnitude < 1e-9) return {current ? "pA" : "pS", 1e12};
         if (magnitude < 1e-6) return {current ? "nA" : "nS", 1e9};
         if (magnitude < 1e-3) return {current ? "µA" : "µS", 1e6};
         if (magnitude < 1) return {current ? "mA" : "mS", 1e3};
-        return {current ? "A" : "S"};
     }
-    static constexpr struct {
-        const char* metric;
-        const char* unit;
-    } units[] = {{"VT", "V"},
-                 {"Von", "V"},
-                 {"DeltaVT", "V"},
-                 {"VA", "V"},
-                 {"SS", "mV/dec"},
-                 {"mu_lin", "cm²/(V·s)"},
-                 {"mu_sat", "cm²/(V·s)"},
-                 {"mu0", "cm²/(V·s)"},
-                 {"r_lin", "%"},
-                 {"r_sat", "%"},
-                 {"K", "A/V²"},
-                 {"Rsh", "Ω/□"},
-                 {"RcW", "Ω·cm"},
-                 {"LT", "µm"},
-                 {"Rc", "Ω"},
-                 {"2Rc", "Ω"},
-                 {"ro", "Ω"},
-                 {"Ron", "Ω"},
-                 {"lambda", "1/V"}};
-    for (const auto& u : units)
-        if (key == u.metric) return {u.unit};
-    return {};
+    return {base};
 }
 void appendText(Vector<Cell>& row, std::initializer_list<std::string_view> fields) {
     for (auto field : fields) row.emplace_back(std::in_place_type<Text>, field);
@@ -152,7 +142,7 @@ Vector<Sheet> resultTables(std::span<const Result> results, std::span<const Sour
             if (std::isfinite(m.value) && m.value != 0) column.magnitudes.push_back(std::abs(m.value));
         }
     for (auto& [key, column] : columns) {
-        column.unit = displayUnit(key, std::move(column.magnitudes));
+        column.unit = displayUnit(resultUnit(key), std::move(column.magnitudes));
         column.spread = spreadFor(key);
     }
     for (auto& r : results) {
@@ -199,7 +189,7 @@ Vector<Sheet> resultTables(std::span<const Result> results, std::span<const Sour
             auto stat = [&](const char* name, double value) {
                 if (firstGroup) {
                     Text label(key);
-                    if (column.unit.name[0]) label.append(" (").append(column.unit.name).append(")");
+                    if (!column.unit.name.empty()) label.append(" (").append(column.unit.name).append(")");
                     summary.rows[0].emplace_back(std::move(label));
                     summary.rows[1].emplace_back(name);
                 }

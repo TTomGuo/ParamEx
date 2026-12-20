@@ -14,7 +14,7 @@ double voltageSpan(Run p) {
 Vector<Run> intervals(Run points, const Override* w = nullptr) {
     auto finite = [](Point p) { return std::isfinite(p.x) && std::isfinite(p.y); };
     if (w) {
-        if (!validWindow(*w)) return {};
+        if (!w->validBounds()) return {};
         auto inside = [w](Point p) { return p.x >= w->xMin && p.x <= w->xMax; };
         while (!points.empty() && !inside(points.front())) points = points.subspan(1);
         while (!points.empty() && !inside(points.back())) points = points.first(points.size() - 1);

@@ -4,6 +4,8 @@
 #include <optional>
 
 namespace px {
+// Unscaled result units. Numeric reports may choose a shared SI prefix per metric.
+std::string_view resultUnit(std::string_view key);
 struct Result {
     Text cohort, substrate, device, family, source, sweep, condition;
     Analysis analysis;

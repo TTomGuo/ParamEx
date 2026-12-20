@@ -16,7 +16,7 @@ Metric outputFit(std::span<const Point> points, const Text& label, bool high, co
             minV = (std::min)(minV, std::abs(p.x));
             maxV = (std::max)(maxV, std::abs(p.x));
         }
-    if (w && !validWindow(*w)) {
+    if (w && !w->validBounds()) {
         failedReview(m, w);
         return m;
     }

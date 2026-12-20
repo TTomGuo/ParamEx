@@ -60,9 +60,6 @@ inline const Override* window(std::span<const Override> windows, std::string_vie
         if (w.branch == group && w.metric == key) return &w;
     return nullptr;
 }
-inline bool validWindow(const Override& w) {
-    return std::isfinite(w.xMin) && std::isfinite(w.xMax) && w.xMin < w.xMax;
-}
 inline void windowBounds(Metric& m, const Override& w) {
     m.manual = true;
     m.xMin = w.xMin;
@@ -94,7 +91,7 @@ inline void setFit(Metric& m, const Fit& f, std::span<const Point> points, const
 inline void failedReview(Metric& m, const Override* w) {
     if (!w) return;
     windowBounds(m, *w);
-    if (!validWindow(*w)) m.reason = "Manual window requires finite ordered bounds.";
+    if (!w->validBounds()) m.reason = "Manual window requires finite ordered bounds.";
 }
 inline void invalidRows(Analysis& a, size_t count, const char* kind) {
     if (count) a.diagnostics.push_back(std::to_string(count) + " invalid " + kind + " row(s).");

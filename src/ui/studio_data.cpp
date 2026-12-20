@@ -1,7 +1,6 @@
 #include "studio_impl.h"
 #include "core/utf.h"
 #include "platform/files.h"
-#include <cstdlib>
 #include <numeric>
 
 namespace px {
@@ -106,27 +105,20 @@ void selectCompleteStack(Geometry& g) {
         g.ciSource = "Stack";
     }
 }
-struct Parameter {
-    Field id;
-    double Geometry::* member;
-};
-constexpr Parameter parameters[] = {{Field::width, &Geometry::widthUm}, {Field::length, &Geometry::lengthUm},
-                                    {Field::ci, &Geometry::ci},         {Field::epsilon, nullptr},
-                                    {Field::thickness, nullptr},        {Field::gateValue, nullptr},
-                                    {Field::fallback, nullptr}};
-const Parameter& parameter(Field f) {
-    for (const auto& p : parameters)
-        if (p.id == f) return p;
-    std::abort(); // Only parameter field targets enter this path.
-}
-double fieldValue(const Geometry& g, const Parameter& p, double gate, double fallback, size_t layer) {
-    if (p.id == Field::epsilon || p.id == Field::thickness) {
-        if (layer >= g.layers.size()) return missing;
-        return p.id == Field::epsilon ? g.layers[layer].epsilonR : g.layers[layer].thicknessNm;
-    }
-    if (p.id == Field::gateValue) return gate;
-    if (p.id == Field::fallback) return fallback;
-    return p.id == Field::ci ? resolvedCi(g) : g.*p.member;
+// Painter and editor must agree, including a raw TLM source's own channel length.
+double fieldValue(const Studio::Impl& view, const Workspace& w, const Geometry& g, Field field, size_t layer) {
+    const auto& s = view.s;
+    if (field == Field::width) return g.widthUm;
+    if (field == Field::length)
+        return s.tlm && s.selected < w.results.size() ? w.results[s.selected].lengthUm : g.lengthUm;
+    if (field == Field::ci) return resolvedCi(g);
+    if (field == Field::gateValue)
+        return view.gate < view.branches.size() ? gateVoltage(view.branches[view.gate]) : missing;
+    if (field == Field::fallback) return w.fallbackVds;
+    if (layer >= g.layers.size()) return missing;
+    if (field == Field::epsilon) return g.layers[layer].epsilonR;
+    if (field == Field::thickness) return g.layers[layer].thicknessNm;
+    return missing;
 }
 } // namespace
 Text ui::middle(DirectWriteMeasurer& measure, Str name, float width, float size, bool bold) {
@@ -643,22 +635,19 @@ float Studio::Impl::inspectorBody(Workspace& w, R r) {
         centerText(apply, "Apply W/L → All", {11, shade, true, 2});
         hit(apply, Act::apply);
     }
-    const double voltage = gate < branches.size() ? gateVoltage(branches[gate]) : missing;
     const bool rawLength =
         s.tlm && available && w.results[s.selected].family == "TLM" && !w.results[s.selected].source.empty();
     auto fieldBox = [&](float xx, float wwCell, Field id, Str name, Str unit, size_t layer = 0) {
         constexpr float h = Tokens::controlH;
         R cell{xx, y, wwCell, h};
-        const double v = rawLength && id == Field::length
-                             ? w.results[s.selected].lengthUm
-                             : fieldValue(g, parameter(id), voltage, w.fallbackVds, layer);
+        const double v = fieldValue(*this, w, g, id, layer);
         const bool ohmic = id == Field::gateValue && gate < branches.size() && branches[gate] == "Ohmic";
         const Text value = ohmic ? Text("Ohmic") : fmt(v, 4);
         const bool layerCell = id == Field::epsilon || id == Field::thickness;
         const float pad = layerCell ? measure.advance(name, 11) + 9 : 10;
         const R numberBox =
             inspectorInput({cell, Act::edit, size_t(id), layer, pad}, !ohmic && std::isfinite(v) ? unit : Str{},
-                           available && (id != Field::gateValue || std::isfinite(voltage)));
+                           available && (id != Field::gateValue || std::isfinite(v)));
         centerText(layerCell ? R{xx + 4, y, pad - 6, h} : R{x, y, labelWidth, h}, name,
                    {layerCell ? 11.f : 12.f, muted});
         centerText(numberBox, middle(measure, value, numberBox.w, 12, true), {12, primary, true});
@@ -858,11 +847,8 @@ StudioAction Studio::Impl::dataAction(Workspace& w, const Target& t) {
             setField(id, t.editorRect(), editLayer < g.layers.size() ? g.layers[editLayer].label : Text{});
             return StudioAction::edit;
         }
-        const double voltage = gate < branches.size() ? gateVoltage(branches[gate]) : missing;
-        const double v = s.tlm && id == Field::length
-                             ? w.results[s.selected].lengthUm
-                             : fieldValue(g, parameter(id), voltage, w.fallbackVds, editLayer);
-        setField(id, t.editorRect(), std::isfinite(v) ? number(v) : Text{});
+        const double v = fieldValue(*this, w, g, id, editLayer);
+        setField(id, t.editorRect(), number(v));
         return StudioAction::edit;
     } else if (t.act == Act::applyLotCi) {
         if (w.setLotCi(s.selected, geometryAt(w, s.selected), s.message)) {
@@ -987,9 +973,13 @@ bool Studio::Impl::commitData(Workspace& w, Str value, Text& error) {
                 (field == Field::epsilon ? layer.epsilonR : layer.thicknessNm) = v;
                 selectCompleteStack(g);
             }
-        } else {
-            g.*parameter(field).member = v;
-            if (field == Field::ci) g.ciSource = "Manual";
+        } else if (field == Field::width)
+            g.widthUm = v;
+        else if (field == Field::length)
+            g.lengthUm = v;
+        else if (field == Field::ci) {
+            g.ci = v;
+            g.ciSource = "Manual";
         }
     };
     if (auto* d = w.device(s.selected))

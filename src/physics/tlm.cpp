@@ -331,7 +331,7 @@ Analysis tlm(std::span<const TlmInput> inputs, std::span<const Override> windows
                 auto rejected = metric("Rsh", label, noMetric, reason);
                 rejected.tlmGate = index;
                 failedReview(rejected, w);
-                if (w && !validWindow(*w)) rejected.reason = reason + " " + rejected.reason;
+                if (w && !w->validBounds()) rejected.reason = reason + " " + rejected.reason;
                 a.metrics.push_back(std::move(rejected));
                 if (gate.first) sheets.push_back({gate.second, noMetric, noMetric, noMetric, drain, index});
                 continue;
@@ -363,7 +363,7 @@ Analysis tlm(std::span<const TlmInput> inputs, std::span<const Override> windows
         // The length map is ordered, so a review selects one continuous slice.
         std::span<const Point> selected = curve.points;
         if (w) {
-            if (!validWindow(*w)) selected = {};
+            if (!w->validBounds()) selected = {};
             while (!selected.empty() && selected.front().x < w->xMin) selected = selected.subspan(1);
             while (!selected.empty() && selected.back().x > w->xMax)
                 selected = selected.first(selected.size() - 1);
