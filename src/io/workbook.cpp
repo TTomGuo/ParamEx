@@ -189,6 +189,7 @@ template <class T> Vector<Vector<T>> worksheet(View xml, const Vector<Text>& str
     Vector<Vector<T>> grid;
     size_t row = 0, col = 0, allocatedCells = 0;
     Text type, value;
+    View valueTag;
     bool inCell = false, inRow = false, capture = false, phonetic = false;
     while (scan.next(e, error)) {
         if (e.name == "row") {
@@ -239,11 +240,19 @@ template <class T> Vector<Vector<T>> worksheet(View xml, const Vector<Text>& str
             }
             inCell = true;
             value.clear();
+            valueTag = {};
             type = e.attr("t", error);
         } else if (inCell) {
-            if (e.name == "t" || e.name == "v")
+            if (e.name == "t" || e.name == "v") {
                 capture = e.kind == Event::Start;
-            else if (e.name == "rPh")
+                // Rich text can span several <t> runs. A scalar <v>, including
+                // a cached formula result, must be the only value in its cell.
+                if (capture && !valueTag.empty() && (valueTag == "v" || e.name == "v")) {
+                    badXml(error);
+                    return {};
+                }
+                if (capture) valueTag = e.name;
+            } else if (e.name == "rPh")
                 phonetic = e.kind == Event::Start;
             else if (e.kind == Event::Content && capture && !phonetic)
                 appendDecoded(value, e.body, error);

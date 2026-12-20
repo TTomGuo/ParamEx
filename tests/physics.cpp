@@ -293,6 +293,30 @@ void transferPolarityTests() {
 void transferCounterexamples() {
     const double inf = std::numeric_limits<double>::infinity();
     const auto source = saturation(false);
+    for (double sign : {-1., 1.}) {
+        Sweep s;
+        s.meta["VDS"] = number(sign * 20);
+        s.columns = {{Role::VG, "VG", {0}}, {Role::ID, "ID", {sign * 1e-300}}};
+        for (size_t n : {1u, 16u}) {
+            for (size_t i = 1; i < n; ++i) {
+                s.columns[0].values.push_back(sign * i);
+                s.columns[1].values.push_back(sign * 1e-300);
+            }
+            const auto flat = transfer(s, geom());
+            CHECK(!has(flat, "VT") && !has(flat, "SS") && result(flat, "Ion/Ioff").value == 1);
+        }
+        s.columns[1].values.back() = sign;
+        CHECK(result(transfer(s, geom()), "Ion/Ioff").value == 1. / 1e-300);
+        s.columns[1].values.back() = sign * 1e300;
+        for (bool reverse : {false, true}) {
+            if (reverse)
+                for (auto& c : s.columns) std::ranges::reverse(c.values);
+            const auto extreme = transfer(s, geom());
+            CHECK(result(extreme, "Ion").value == 1e300 && result(extreme, "Ioff").value == 1e-300);
+            const auto& ratio = result(extreme, "Ion/Ioff");
+            CHECK(std::isnan(ratio.value) && ratio.status == "Err" && ratio.reason.find("range") != Text::npos);
+        }
+    }
     for (double shift : {0., .000000000001, .125, .499999}) {
         const Override bounds{"VT", "Forward", -8 - shift, -4 + shift};
         const auto a = transfer(source, geom(), {&bounds, 1});

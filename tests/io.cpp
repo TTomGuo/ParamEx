@@ -14,10 +14,50 @@ px::Text hexBytes(std::string_view hex) {
     for (size_t i = 0; i < hex.size(); i += 2) bytes += char(digit(hex[i]) * 16 + digit(hex[i + 1]));
     return bytes;
 }
+
+void measurementBoundaries() {
+    using namespace px;
+    Text error;
+    // Exact half-ULPs after mV/mA conversion. The even neighbors lie on
+    // opposite sides of the two ties, including for negative current.
+    const Text gate = "1000.00000000000011102230246251565404236316680908203125";
+    const Text current = "-1000.00000000000033306690738754696212708950042724609375";
+    auto checkTies = [&](std::string_view file, const Text& bytes) {
+        const auto sweeps = readMeasurement(file, bytes, error);
+        CHECK(error.empty() && sweeps.size() == 1 && sweeps[0].columns.size() == 2);
+        CHECK(sweeps[0].get(Role::VG) && sweeps[0].get(Role::VG)->at(0) == 1.);
+        CHECK(sweeps[0].get(Role::ID) && sweeps[0].get(Role::ID)->at(0) == -0x1.0000000000002p0);
+    };
+    for (char sep : {',', '\t'}) {
+        Text bytes = "\xef\xbb\xbf\"VG [mV]\",ID [mA],Note\r\n" + gate + "," + current + ",\"試料\r\nµA\"";
+        std::ranges::replace(bytes, ',', sep);
+        const auto file = sep == ',' ? "ties.csv" : "ties.tsv";
+        checkTies(file, bytes);
+        bytes.pop_back();
+        CHECK(readMeasurement(file, bytes, error).empty() && error == "Line 2: Unterminated quoted cell");
+    }
+    auto parts = readZip(writeWorkbook({{"Trace", {}}}, error), error);
+    auto book = [&](const Text& row) {
+        parts.at("xl/worksheets/sheet1.xml") =
+            "<worksheet><sheetData><row><c t='inlineStr'><is><r><t>VG</t></r><r><t> [mV]</t></r></is></c>"
+            "<c t='str'><v>ID [mA]</v></c></row>" +
+            row + "</sheetData></worksheet>";
+        return writeZip(parts, error);
+    };
+    checkTies("ties.xlsx", book("<row><c><v>" + gate + "</v></c><c><f>A2</f><v>" + current + "</v></c></row>"));
+    for (auto row : {"<row><c><v>2</v><v>3</v></c></row>", "<row><c><v/><v>3</v></c></row>",
+                     "<row><c><v>2</v><is><t>3</t></is></c></row>", "<row><c><is><t>2</t></is><v>3</v></c></row>",
+                     "<row r='1048577'/>", "<row r='18446744073709551616'/>", "<row><c r='XFE2'/></row>"}) {
+        const auto bad = book(row);
+        CHECK(readWorkbook(bad, error).empty() && error == "Malformed workbook XML");
+        CHECK(readMeasurement("bad.xlsx", bad, error).empty() && error == "Malformed workbook XML");
+    }
+}
 } // namespace
 
 void test_io() {
     using namespace px;
+    measurementBoundaries();
     px::Text error;
     CHECK(measurementExtension("測定.CsV") == ".csv" && measurementExtension("IV.TSV") == ".tsv");
     CHECK(measurementExtension("IV.Txt") == ".txt" && measurementExtension("IV.DAT") == ".dat");
@@ -95,6 +135,11 @@ void test_io() {
         sequence += char('A' + i % 15);
     }
     CHECK(files.at("dynamic") == sequence);
+    auto excessive = packed;
+    const auto directory = excessive.find("PK\x01\x02");
+    CHECK(directory != Text::npos);
+    excessive.replace(directory + 24, 4, "\x01\x00\x00\x20", 4); // 512 MiB + 1 before any inflation.
+    CHECK(readZip(excessive, error).empty() && error == "Expanded workbook exceeds 512 MiB");
     auto invalidBlock = packed;
     invalidBlock[35] = char(7); // Reserved DEFLATE block kind in the first entry.
     CHECK(readZip(invalidBlock, error).empty() && error == "Invalid or unsupported ZIP/DEFLATE data");

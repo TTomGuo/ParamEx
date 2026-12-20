@@ -335,7 +335,12 @@ TurnOn branchMetrics(Analysis& a, Vector<Point> amps, Vector<Point> leakage, Tex
     a.metrics.push_back(metric("Ion", label, positive(maxI) ? maxI : noMetric,
                                positive(maxI) ? "" : "No positive drain current."));
     a.metrics.push_back(metric("Ioff", label, minI, positive(minI) ? "" : "No positive drain current."));
-    a.metrics.push_back(metric("Ion/Ioff", label, maxI / minI, positive(minI) ? "" : "No positive off current."));
+    auto onOff = metric("Ion/Ioff", label, maxI / minI, positive(minI) ? "" : "No positive off current.");
+    if (std::isinf(onOff.value)) {
+        onOff.value = noMetric;
+        onOff.reason = "On/off current ratio exceeds numeric range.";
+    }
+    a.metrics.push_back(std::move(onOff));
     const int polarity = amps[on].x > amps[off].x ? 1 : -1;
     const bool automatic = g.regime == Regime::auto_;
     // The 1 V split chooses which model to try first. Automatic selection can
