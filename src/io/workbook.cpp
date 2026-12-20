@@ -64,6 +64,7 @@ void appendDecoded(Text& out, View text, Text& error) {
     }
 }
 constexpr char mainNs[] = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+constexpr char strictNs[] = "http://purl.oclc.org/ooxml/spreadsheetml/main";
 constexpr char relNs[] = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 constexpr char packageNs[] = "http://schemas.openxmlformats.org/package/2006/relationships";
 constexpr char xmlNs[] = "http://www.w3.org/XML/1998/namespace";
@@ -76,6 +77,7 @@ struct Event {
     enum Kind { Start, End, Content } kind;
     View name, parent{}, body{};
 };
+enum class Context { Container, Value, Extension };
 
 // Keep the qualified name for matching end tags. Only names resolved in the part's own
 // namespace reach the spreadsheet reader. Namespace bindings expire with their element.
@@ -92,7 +94,7 @@ class Xml {
         View name, value, uri{};
         auto key() const { return std::pair(uri, name); }
     };
-    View rest, root;
+    View rest, root, partUri;
     Text& error;
     Vector<Frame> stack;
     Vector<Binding> namespaces;
@@ -120,32 +122,59 @@ class Xml {
         if (!prefix.empty()) badXml(error);
         return {};
     }
-    bool partNamespace(View uri) const {
-        if (root == "Relationships") return uri == packageNs;
-        return uri == mainNs || uri == "http://purl.oclc.org/ooxml/spreadsheetml/main";
-    }
     bool skipSpace() {
         const auto n = rest.size();
         while (!rest.empty() && space.find(rest.front()) != space.npos) rest.remove_prefix(1);
         return rest.size() != n;
+    }
+    bool attribute(View& key, View& value) {
+        const auto eq = rest.find('=');
+        if (eq == rest.npos) return badXml(error);
+        key = trimWhitespace(rest.substr(0, eq));
+        if (!validName(key)) return badXml(error);
+        rest.remove_prefix(eq + 1);
+        skipSpace();
+        if (!rest.starts_with('"') && !rest.starts_with('\'')) return badXml(error);
+        const auto end = rest.find(rest.front(), 1);
+        if (end == rest.npos) return badXml(error);
+        value = rest.substr(1, end - 1);
+        if (value.find('<') != value.npos) return badXml(error);
+        rest.remove_prefix(end + 1);
+        return true;
+    }
+    bool declaration() {
+        // XMLDecl is ordered, with literal values: version, optional encoding, optional standalone.
+        rest.remove_prefix(5);
+        enum { Version, Encoding, Standalone, Done } nextField = Version;
+        while (skipSpace() && !rest.starts_with("?>")) {
+            View key, value;
+            if (!attribute(key, value)) return false;
+            if (nextField == Version && key == "version" && value == "1.0")
+                nextField = Encoding;
+            else if (nextField == Encoding && key == "encoding") {
+                auto letter = [](char c) { return asciiLower(c) >= 'a' && asciiLower(c) <= 'z'; };
+                if (value.empty() || !letter(value.front())) return badXml(error);
+                for (char c : value)
+                    if (!letter(c) && !(c >= '0' && c <= '9') && c != '.' && c != '_' && c != '-')
+                        return badXml(error);
+                nextField = Standalone;
+            } else if ((nextField == Encoding || nextField == Standalone) && key == "standalone" &&
+                       oneOf(value, {"yes", "no"}))
+                nextField = Done;
+            else
+                return badXml(error);
+        }
+        if (nextField == Version || !rest.starts_with("?>")) return badXml(error);
+        rest.remove_prefix(2);
+        return true;
     }
     bool readAttributes() {
         attributes.clear();
         while (true) {
             const bool separated = skipSpace();
             if (rest.starts_with('>') || rest.starts_with("/>")) break;
-            if (!separated) return badXml(error);
-            const auto eq = rest.find('=');
-            if (eq == rest.npos) return badXml(error);
-            const auto key = trimWhitespace(rest.substr(0, eq));
-            if (!validName(key)) return badXml(error);
-            rest.remove_prefix(eq + 1);
-            skipSpace();
-            if (!rest.starts_with('"') && !rest.starts_with('\'')) return badXml(error);
-            const auto end = rest.find(rest.front(), 1);
-            if (end == rest.npos) return badXml(error);
-            const auto value = rest.substr(1, end - 1);
-            if (value.find('<') != value.npos) return badXml(error);
+            View key, value;
+            if (!separated || !attribute(key, value)) return badXml(error);
             attributes.push_back({key, value});
             const auto uri = decode(value);
             if (key == "xmlns" || key.starts_with("xmlns:")) {
@@ -155,7 +184,6 @@ class Xml {
                     return badXml(error);
                 namespaces.push_back({prefix, Text(uri)});
             }
-            rest.remove_prefix(end + 1);
         }
         selfClose = rest.front() == '/';
         rest.remove_prefix(selfClose ? 2 : 1);
@@ -169,20 +197,25 @@ class Xml {
         }
         return error.empty();
     }
-    bool start(Event& e) {
+    bool start(Event& e, Context context) {
         const size_t bindings = namespaces.size();
         rest.remove_prefix(1);
         const auto name = rest.substr(0, rest.find_first_of(" \t\r\n/>"));
         rest.remove_prefix(name.size());
         if (!validName(name) || !readAttributes()) return badXml(error);
-        // Some instruments emit entirely unqualified parts. An explicit declaration
-        // (including xmlns="") always takes precedence.
-        if (stack.empty() && namespaces.empty())
-            namespaces.push_back({{}, root == "Relationships" ? packageNs : mainNs});
         auto local = name;
-        if (!partNamespace(resolve(local))) local = {};
-        if (stack.empty() && (started || local != root)) return badXml(error);
-        started = true;
+        const auto uri = resolve(local);
+        if (stack.empty()) {
+            // Pin one dialect per part, including unqualified instrument exports.
+            // Keep a literal here because the binding stack can reallocate.
+            if (!namespaces.empty())
+                partUri = root == "Relationships" ? packageNs : uri == strictNs ? strictNs : mainNs;
+            if (started || local != root || uri != partUri) return badXml(error);
+            started = true;
+        } else if (uri != partUri) {
+            if (context != Context::Extension && (uri == mainNs || uri == strictNs)) return badXml(error);
+            local = {};
+        }
         e = {Event::Start, local, stack.empty() ? View{} : stack.back().name};
         stack.push_back({name, local, bindings});
         return error.empty();
@@ -208,7 +241,7 @@ class Xml {
         selfClose = false;
         return true;
     }
-    bool token(Event& e) {
+    bool token(Event& e, Context context) {
         if (!error.empty()) return false;
         if (selfClose) return close(e);
         while (!rest.empty()) {
@@ -230,7 +263,7 @@ class Xml {
                 if (terminator == "?>") {
                     const auto pi = rest.substr(2, stop - 2);
                     const auto target = pi.substr(0, pi.find_first_of(space));
-                    if (!validName(target) || (asciiEqual(target, "xml") && (started || target != "xml")))
+                    if (!validName(target) || target.find(':') != target.npos || asciiEqual(target, "xml"))
                         return badXml(error);
                 }
                 rest.remove_prefix(stop + terminator.size());
@@ -245,7 +278,7 @@ class Xml {
             }
             // Reject DTDs and entity declarations. Never resolve external entities.
             if (rest.starts_with("<!")) return badXml(error);
-            if (!rest.starts_with("</")) return start(e);
+            if (!rest.starts_with("</")) return start(e, context);
             rest.remove_prefix(2);
             if (stack.empty() || !rest.starts_with(stack.back().qualified)) return badXml(error);
             rest.remove_prefix(stack.back().qualified.size());
@@ -261,6 +294,7 @@ class Xml {
 public:
     Xml(View s, View rootName, Text& err) : rest(s), root(rootName), error(err) {
         if (rest.starts_with("\xef\xbb\xbf")) rest.remove_prefix(3);
+        if (rest.starts_with("<?xml") && rest.size() > 5 && space.find(rest[5]) != space.npos) declaration();
     }
     Text attr(View key, View uri = {}) {
         for (const auto& a : attributes)
@@ -270,22 +304,21 @@ public:
                 return Text(decode(a.value));
         return {};
     }
-    bool next(Event& e) {
-        while (token(e)) {
-            // Extensions are opaque only at container boundaries. Still tokenize the entire
-            // subtree so a broken close tag, prefix or entity cannot escape validation.
-            if (e.kind != Event::Start || e.name != "extLst" ||
-                !oneOf(e.parent, {"worksheet", "sheetData", "row", "c", "sst", "si", "is", "workbook"}))
-                return true;
+    bool next(Event& e, Context context = Context::Container) {
+        while (token(e, context)) {
+            if (e.kind != Event::Start || e.name != "extLst") return true;
+            if (context == Context::Value) return badXml(error);
+            // Metadata may own extensions at any depth. Check the XML in each payload
+            // without interpreting even SpreadsheetML descendants as worksheet data.
             const auto depth = stack.size();
             while (stack.size() >= depth)
-                if (!token(e)) return badXml(error);
+                if (!token(e, Context::Extension)) return badXml(error);
         }
         return false;
     }
     // Consume a child start or the owner's end. Only whitespace may separate children.
-    bool child(Event& e) {
-        while (next(e)) {
+    bool child(Event& e, Context context = Context::Value) {
+        while (next(e, context)) {
             if (e.kind != Event::Content) return e.kind == Event::Start;
             if (!trimWhitespace(e.body).empty()) return badXml(error);
         }
@@ -293,7 +326,7 @@ public:
     }
     bool text(Text* output) {
         Event e{};
-        while (next(e)) {
+        while (next(e, Context::Value)) {
             if (e.kind == Event::End) return true;
             if (e.kind != Event::Content) return badXml(error);
             if (output) *output += e.body;
@@ -337,7 +370,7 @@ Vector<Text> readStrings(View xml, Text& error) {
     Event e{};
     Vector<Text> strings;
     if (!scan.next(e)) return {};
-    while (scan.child(e)) {
+    while (scan.child(e, Context::Container)) {
         if (e.name != "si" || !richString(scan, strings.emplace_back(), error)) {
             badXml(error);
             return {};
@@ -348,16 +381,16 @@ Vector<Text> readStrings(View xml, Text& error) {
 }
 bool cellValue(Xml& scan, View type, Text& value, Text& error) {
     Event e{};
-    if (!scan.child(e)) return error.empty(); // Blank cell.
+    if (!scan.child(e, Context::Container)) return error.empty(); // Blank cell.
     if (e.name == "f" && type != "inlineStr") {
         if (!scan.text(nullptr)) return false;
-        if (!scan.child(e)) return error.empty(); // Formula without a cached result.
+        if (!scan.child(e, Context::Container)) return error.empty(); // Formula without a cached result.
     }
     if (type == "inlineStr") {
         if (e.name != "is" || !richString(scan, value, error)) return badXml(error);
     } else if (e.name != "v" || !scan.text(&value))
         return badXml(error);
-    if (scan.child(e)) return badXml(error); // One value container, even when empty.
+    if (scan.child(e, Context::Container)) return badXml(error); // One value container, even when empty.
     return error.empty();
 }
 template <class T> Vector<Vector<T>> worksheet(View xml, const Vector<Text>& strings, Text& error) {
@@ -444,7 +477,8 @@ template <class T> Vector<Vector<T>> worksheet(View xml, const Vector<Text>& str
                     cell = std::move(value);
             }
         } else if (e.parent == "row" || e.parent == "sheetData" ||
-                   oneOf(e.name, {"worksheet", "sheetData", "row", "c", "t", "r", "rPh", "v", "is", "si", "f"})) {
+                   oneOf(e.name,
+                         {"worksheet", "sheetData", "row", "c", "t", "r", "rPr", "rPh", "v", "is", "si", "f"})) {
             badXml(error);
             return {};
         }

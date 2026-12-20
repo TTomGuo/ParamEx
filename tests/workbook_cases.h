@@ -1,6 +1,8 @@
 #pragma once
 // Tab-separated fixtures shared with import_contract.py. Each line gives the case, the expected
-// current in µA (or blank/reject) and the XML replacing C9. S cases replace the contents of sst.
+// current in µA (or blank/reject), an optional location and XML. By default XML replaces C9
+// or, for S cases, the contents of sst. Strict and bare select the part namespace. Before and
+// after place metadata around sheetData. Prefix and suffix surround the worksheet root.
 inline constexpr char workbookCases[] = R"xml(
 M1a	reject	<c r="C9" t="inlineStr"><is><t>8</t></is><is><t>.01</t></is></c>
 M1b	reject	<c r="C9" t="n"><t>8</t><t>.01</t></c>
@@ -93,7 +95,7 @@ S13	8.01	<si><t>8</t><r><t>.01</t></r></si>
 S14	reject	<si><r/></si>
 S15	reject	<si><rPh><t>9</t></rPh><r><t>8</t></r></si>
 S16	reject	<si><t>8</t><z:r><z:t>.01</z:t></z:r></si>
-S17	8	<si><t>8</t><x:extLst><ext uri="urn:critic"><z:t>.01</z:t></ext></x:extLst></si>
+S17	reject	<si><t>8</t><x:extLst><ext uri="urn:critic"><z:t>.01</z:t></ext></x:extLst></si>
 S18	8	<si><t>8</t></si><extLst><ext uri="urn:critic"><z:meta><si><t>.01</t></si></z:meta></ext></extLst>
 S19	reject	<si><t>8</t></si><v>.01</v>
 S20	reject	<si><r><rPr><t>8</t></rPr><t>8</t></r></si>
@@ -121,7 +123,7 @@ Z7	8	<c r="C9"><v>8</v></c><extLst><ext uri="urn:critic"><z:r><c r="D9"><v>9</v>
 Z8	reject	<c r="C9"><q:v>8</q:v></c>
 Z9	reject	<c r="C9"><v>8<extLst/>.01</v></c>
 Z10	reject	<c r="C9"><v>8</v><extLst><ext uri="urn:critic"><q:v>9</q:v></ext></extLst></c>
-Z11	8	<c r="C9" t="inlineStr"><is><t>8</t><extLst><ext uri="urn:critic"><z:t>.01</z:t></ext></extLst></is></c>
+Z11	reject	<c r="C9" t="inlineStr"><is><t>8</t><extLst><ext uri="urn:critic"><z:t>.01</z:t></ext></extLst></is></c>
 Z12	reject	<c r="C9"><v>8</v><extLst><ext uri="urn:critic"><z:t>&unknown;</z:t></ext></extLst></c>
 Z13	8	<c r="C9" t="inlineStr"><is><r><rPr><b xmlns:x="urn:other"/></rPr><x:t>8</x:t></r></is></c>
 Z14	reject	<c r="C9"><z:v>8</z:v></c>
@@ -142,4 +144,53 @@ S27	reject	<si><r><t>8</t><rPr/></r></si>
 S28	8	<si><t>8</t><rPh sb="0" eb="1"><t>0</t></rPh><rPh sb="0" eb="1"><t>1</t></rPh><phoneticPr fontId="0"/></si>
 S29	reject	<si><t>8</t><z:extLst><z:t>.01</z:t></z:extLst></si>
 S30	reject	<si><t>8</t>.01</si>
+A1	8	after	<autoFilter ref="A1:C9"><extLst><ext uri="urn:critic"><z:meta><x:t>.01</x:t></z:meta></ext></extLst></autoFilter>
+A2	8	after	<autoFilter ref="A1:C9"><extLst><ext uri="urn:critic"><z:meta><x:v>.01</x:v></z:meta></ext></extLst></autoFilter>
+A3	8	after	<autoFilter ref="A1:C9"><extLst><ext uri="urn:critic"><z:meta><z:v>.01</z:v></z:meta></ext></extLst></autoFilter>
+A4	8	after	<autoFilter ref="A1:C9"><extLst><ext uri="urn:critic"><z:meta><x:c r="D9"><x:v>9</x:v></x:c></z:meta></ext></extLst></autoFilter>
+A5	8	after	<autoFilter ref="A1:C9"><extLst><ext uri="urn:critic"><z:meta><x:f>4+4</x:f></z:meta></ext></extLst></autoFilter>
+A6	8	after	<autoFilter ref="A1:C9"><extLst><ext uri="urn:critic"><z:meta><x:r><x:t>label</x:t></x:r></z:meta></ext></extLst></autoFilter>
+A7	reject	after	<autoFilter ref="A1:C9"><extLst><ext uri="urn:critic"><z:meta><x:v>.01</x:t></z:meta></ext></extLst></autoFilter>
+A8	8	after	<autoFilter ref="A1:C9"><filterColumn colId="0"><extLst><ext uri="urn:critic"><z:meta><x:c r="D9"><x:v>9</x:v></x:c></z:meta></ext></extLst></filterColumn></autoFilter>
+A9	8	before	<sheetViews><sheetView workbookViewId="0"><extLst><ext uri="urn:critic"><z:meta><x:f>4+4</x:f></z:meta></ext></extLst></sheetView></sheetViews>
+A10	8	after	<conditionalFormatting sqref="C9"><x:extLst><ext uri="urn:test"><z:t xmlns:z="http://purl.oclc.org/ooxml/spreadsheetml/main">.01</z:t></ext></x:extLst></conditionalFormatting>
+A11	reject	after	<dataValidations><extLst><ext uri="urn:test"><z:note>&unknown;</z:note></ext></extLst></dataValidations>
+I1	reject	<c r="C9" t="inlineStr"><is><r><t>8</t></r><x:r xmlns:x="http://purl.oclc.org/ooxml/spreadsheetml/main"><x:t>.01</x:t></x:r></is></c>
+S31	reject	<si><r><t>8</t></r><x:r xmlns:x="http://purl.oclc.org/ooxml/spreadsheetml/main"><x:t>.01</x:t></x:r></si>
+I2	reject	strict	<c r="C9" t="inlineStr"><is><r><t>8</t></r><x:r xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><x:t>.01</x:t></x:r></is></c>
+S32	reject	strict	<si><r><t>8</t></r><x:r xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><x:t>.01</x:t></x:r></si>
+I3	8.01	strict	<c r="C9" t="inlineStr"><is><r><t>8</t></r><x:r><x:t>.01</x:t></x:r></is></c>
+S33	8.01	strict	<si><r><t>8</t></r><x:r><x:t>.01</x:t></x:r></si>
+I4	reject	<c r="C9"><v xmlns="http://purl.oclc.org/ooxml/spreadsheetml/main">8</v></c>
+I5	reject	strict	<c r="C9"><v xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">8</v></c>
+I6	reject	bare	<c r="C9"><v xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">8</v></c>
+I7	8	bare	<c r="C9"><v>8</v></c>
+I8	reject	after	<x:autoFilter xmlns:x="http://purl.oclc.org/ooxml/spreadsheetml/main" ref="A1:C9"/>
+P11	reject	<c r="C9" t="inlineStr"><is><r><extLst/><t>8</t></r></is></c>
+P12	reject	<c r="C9" t="inlineStr"><is><t>8<extLst/></t></is></c>
+P13	reject	<c r="C9" t="inlineStr"><is><r><rPr><extLst/></rPr><t>8</t></r></is></c>
+P14	reject	<c r="C9" t="inlineStr"><is><r><rPr><b><extLst/></b></rPr><t>8</t></r></is></c>
+P15	reject	<c r="C9" t="inlineStr"><is><t>8</t><rPh sb="0" eb="1"><extLst/><t>0</t></rPh></is></c>
+P16	reject	<c r="C9"><f>4+4<extLst/></f><v>8</v></c>
+P17	reject	after	<rPr><extLst><ext uri="urn:test"><x:t>.01</x:t></ext></extLst></rPr>
+Q1	reject	prefix	<?xml?>
+Q2	reject	prefix	<?xml version="1.0"?><?xml version="1.0"?>
+Q3	reject	prefix	<?xml version="9"?>
+Q4	reject	prefix	<?xml invalid?>
+Q5	reject	suffix	<?xml version="1.0"?>
+Q6	reject	<c r="C9"><v>8<?a:b?>.01</v></c>
+Q7	8	prefix	<?xml version="1.0"?>
+Q8	8	prefix	<?xml version = '1.0' encoding = 'UTF-8' standalone = 'yes' ?>
+Q9	8	prefix	<?xml version="1.0" standalone="no"?><?xml-stylesheet type="text/xsl"?>
+Q10	8.01	<c r="C9"><v>8<?abc data?>.01</v></c>
+Q11	reject	prefix	<!--prior--><?xml version="1.0"?>
+Q12	reject	prefix	<?xml version="1.0" encoding="8bad"?>
+Q13	reject	prefix	<?xml version="1.0" standalone="yes" encoding="UTF-8"?>
+Q14	reject	prefix	<?xml version="1.0" standalone="true"?>
+Q15	reject	prefix	<?xml version="1.0" encoding="UTF-8" encoding="UTF-8"?>
+Q16	reject	prefix	<?xml version="1.0" junk="x"?>
+Q17	reject	prefix	<?xml version="1.0"standalone="no"?>
+Q18	reject	prefix	<?xml version="1.0"?><?xml?>
+Q19	8	suffix	<?after valid?>
+Q20	reject	prefix	<?a:b?>
 )xml";

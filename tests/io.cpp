@@ -35,22 +35,33 @@ void workbookValues() {
                 "<Relationship Id='shared' Type='http://schemas.openxmlformats.org/officeDocument/2006/"
                 "relationships/sharedStrings' Target='sharedStrings.xml'/>");
     const Text ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
-    const auto aliases = " xmlns:x='" + ns + "' xmlns:z='urn:critic'";
+    const Text strict = "http://purl.oclc.org/ooxml/spreadsheetml/main";
     auto& sheet = parts.at("xl/worksheets/sheet1.xml");
-    constexpr std::string_view root = "<worksheet";
-    sheet.insert(sheet.find(root) + root.size(), aliases);
-    const Text original = sheet, needle = "<c r=\"C9\"><v>8</v></c>";
-    const auto index = original.find(needle);
-    CHECK(index != Text::npos);
+    const Text body = sheet.substr(sheet.find('>') + 1), needle = "<c r=\"C9\"><v>8</v></c>";
+    CHECK(body.find(needle) != Text::npos);
     std::istringstream cases(workbookCases);
     Text id, expected, xml;
     size_t count = 0;
     while (cases >> id >> expected) {
+        Text location;
+        if ((cases >> std::ws).peek() != '<') cases >> location;
         CHECK(std::getline(cases >> std::ws, xml));
         const bool shared = id.starts_with('S');
-        sheet = original;
-        sheet.replace(index, needle.size(), shared ? "<c r='C9' t='s'><v>0</v></c>" : xml);
-        parts["xl/sharedStrings.xml"] = "<sst xmlns='" + ns + "'" + aliases + ">" + (shared ? xml : "") + "</sst>";
+        const auto& uri = location == "strict" ? strict : ns;
+        const Text bindings =
+            location == "bare" ? "" : " xmlns='" + uri + "' xmlns:x='" + uri + "' xmlns:z='urn:critic'";
+        sheet = "<worksheet" + bindings + ">" + body;
+        if (location == "prefix")
+            sheet.insert(0, xml);
+        else if (location == "suffix")
+            sheet += xml;
+        else if (location == "before" || location == "after")
+            sheet.insert(sheet.find(location == "before" ? "<sheetData>" : "</worksheet>"), xml);
+        else {
+            CHECK(location.empty() || location == "strict" || location == "bare");
+            sheet.replace(sheet.find(needle), needle.size(), shared ? "<c r='C9' t='s'><v>0</v></c>" : xml);
+        }
+        parts["xl/sharedStrings.xml"] = "<sst" + bindings + ">" + (shared ? xml : "") + "</sst>";
         const auto bytes = writeZip(parts, error);
         const auto typed = readWorkbook(bytes, error);
         const bool reject = expected == "reject";
@@ -62,6 +73,7 @@ void workbookValues() {
                      : measured.size() == 1 && error.empty());
         ++count;
         if (reject) continue;
+        if (id.starts_with('A')) CHECK(typed[0].rows == rows);
         const auto tag = std::string_view(xml).substr(0, xml.find('>'));
         const bool text = shared || tag.find(" t=\"inlineStr\"") != tag.npos || tag.find(" t=\"str\"") != tag.npos;
         const auto& cell = typed[0].rows.at(8).at(2);
@@ -73,16 +85,15 @@ void workbookValues() {
             CHECK(expected == "8" || expected == "8.01");
             const double amps = expected == "8" ? 8e-6 : 8.01e-6;
             CHECK(current->back() == amps);
-            CHECK(cell == (text ? Cell(expected) : Cell(8.)));
+            CHECK(cell == (text ? Cell(expected) : Cell(expected == "8" ? 8. : 8.01)));
             if (id.starts_with('N')) {
                 const auto& neighbor = typed[0].rows.at(8).at(3);
                 CHECK(neighbor == (id == "N3" ? Cell(Text{}) : Cell{}));
             }
         }
     }
-    CHECK(count == 140);
+    CHECK(count == 189);
     // Test scope above the cell, including documents that never use a default namespace.
-    const Text strict = "http://purl.oclc.org/ooxml/spreadsheetml/main";
     const Text extension = "<x:extLst><x:ext uri='urn:test'><z:payload note='a > b &amp; c' xmlns:x='urn:other'>"
                            "<x:row><x:c><x:v>9</x:v></x:c></x:row></z:payload></x:ext></x:extLst>";
     for (const auto& uri : {ns, strict}) {

@@ -135,11 +135,18 @@ def check_cell_values():
     assert original.count(cell) == 1
     cases = Path(__file__).with_name('workbook_cases.h').read_text(encoding='utf-8').splitlines()
     probes = [line.split('\t') for line in cases if '\t' in line]
-    assert len(probes) == len({p[0] for p in probes}) == 140
-    for name, expected, xml in probes:
+    assert len(probes) == len({p[0] for p in probes}) == 189
+    for name, expected, *fields in probes:
+        assert len(fields) in (1, 2), name
+        location, xml = fields if len(fields) == 2 else ('', fields[0])
         path, out = root / (name + '.xlsx'), root / name
         files = parts.copy()
         replacement = xml.encode()
+        template = original
+        if location == 'strict':
+            template = template.replace(ns, b'http://purl.oclc.org/ooxml/spreadsheetml/main')
+        elif location == 'bare':
+            template = b'<worksheet>' + template.split(b'>', 1)[1]
         if name.startswith('S'):
             rels = 'xl/_rels/workbook.xml.rels'
             files[rels] = parts[rels].replace(
@@ -148,9 +155,22 @@ def check_cell_values():
             files['[Content_Types].xml'] = parts['[Content_Types].xml'].replace(
                 b'</Types>', b'<Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.'
                 b'openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/></Types>')
-            files['xl/sharedStrings.xml'] = b'<sst xmlns="' + ns + b'"' + aliases + b'>' + replacement + b'</sst>'
+            bindings = template[len(b'<worksheet'):template.index(b'>')]
+            files['xl/sharedStrings.xml'] = b'<sst' + bindings + b'>' + replacement + b'</sst>'
             replacement = b'<c r="C9" t="s"><v>0</v></c>'
-        files[sheet] = original.replace(cell, replacement)
+        if location == 'prefix':
+            files[sheet] = replacement + template
+        elif location == 'suffix':
+            files[sheet] = template + replacement
+        elif location == 'before':
+            # The openpyxl template already has a sheetViews element.
+            files[sheet] = (template.split(b'<sheetViews>', 1)[0] + replacement +
+                            template.split(b'</sheetViews>', 1)[1])
+        elif location == 'after':
+            files[sheet] = template.replace(b'</sheetData>', b'</sheetData>' + replacement)
+        else:
+            assert location in ('', 'strict', 'bare'), name
+            files[sheet] = template.replace(cell, replacement)
         with ZipFile(path, 'w') as book:
             for member, data in files.items():
                 book.writestr(member, data)
@@ -162,6 +182,7 @@ def check_cell_values():
             assert error['Status'] == 'Err' and all(error[k] in (None, '') for k in ('Family', 'Metric', 'Value')), name
             assert len(summary) == 2, name  # Headers only.
             continue
+        assert any(r['Metric'] == 'gds' for r in results), (name, diagnostics)
         gds, = (r for r in results if r['Metric'] == 'gds')
         if expected == 'blank':
             assert rc == 2 and gds['Status'] == 'Err' and gds['Value'] is None, name
