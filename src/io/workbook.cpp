@@ -67,6 +67,7 @@ View local(View name) {
 struct Event {
     enum Kind { Start, End, Content } kind;
     View name, body;
+    View parent{}; // Enclosing element at start, including for self-closing tags.
     Text attr(View key, Text& error) const {
         auto rest = trimWhitespace(body);
         while (!rest.empty()) {
@@ -152,11 +153,12 @@ public:
             if (empty) tag.remove_suffix(1);
             const auto name = tag.substr(0, tag.find_first_of(" \t\n\r"));
             if (name.empty()) return badXml(error);
+            const auto parent = stack.empty() ? View{} : local(stack.back());
             if (empty)
                 selfClose = local(name);
             else
                 stack.push_back(name);
-            e = {Event::Start, local(name), tag.substr(name.size())};
+            e = {Event::Start, local(name), tag.substr(name.size()), parent};
             return true;
         }
         if (!stack.empty()) return badXml(error);
@@ -189,8 +191,8 @@ template <class T> Vector<Vector<T>> worksheet(View xml, const Vector<Text>& str
     Vector<Vector<T>> grid;
     size_t row = 0, col = 0, allocatedCells = 0;
     Text type, value;
-    View valueTag;
-    bool inCell = false, inRow = false, capture = false, phonetic = false;
+    View textParent;
+    bool inCell = false, inRow = false, hasValue = false, capture = false;
     while (scan.next(e, error)) {
         if (e.name == "row") {
             if (inCell || (inRow && e.kind == Event::Start)) {
@@ -240,21 +242,36 @@ template <class T> Vector<Vector<T>> worksheet(View xml, const Vector<Text>& str
             }
             inCell = true;
             value.clear();
-            valueTag = {};
+            hasValue = false;
+            textParent = {};
             type = e.attr("t", error);
         } else if (inCell) {
-            if (e.name == "t" || e.name == "v") {
-                capture = e.kind == Event::Start;
-                // Rich text can span several <t> runs. A scalar <v>, including
-                // a cached formula result, must be the only value in its cell.
-                if (capture && !valueTag.empty() && (valueTag == "v" || e.name == "v")) {
+            if (capture && e.kind == Event::Start) {
+                badXml(error);
+                return {};
+            }
+            if (e.kind == Event::Start && (e.name == "v" || e.name == "is")) {
+                // Count the container, even when empty. A formula may precede its cached <v>.
+                if (hasValue || e.parent != "c" || (e.name == "is") != (type == "inlineStr")) {
                     badXml(error);
                     return {};
                 }
-                if (capture) valueTag = e.name;
-            } else if (e.name == "rPh")
-                phonetic = e.kind == Event::Start;
-            else if (e.kind == Event::Content && capture && !phonetic)
+                hasValue = true;
+                capture = e.name == "v";
+                textParent = capture ? View{} : e.name;
+            } else if (e.name == "r" || e.name == "rPh") {
+                // One <t> per plain string or rich run. Phonetic text is not part of the value.
+                textParent = e.kind == Event::Start && e.parent == "is" ? e.name : View{};
+            } else if (e.kind == Event::Start && e.name == "t") {
+                if (textParent.empty() || e.parent != textParent) {
+                    badXml(error);
+                    return {};
+                }
+                capture = textParent != "rPh";
+                textParent = {};
+            } else if (e.kind == Event::End && (e.name == "t" || e.name == "v"))
+                capture = false;
+            else if (e.kind == Event::Content && capture)
                 appendDecoded(value, e.body, error);
             else if (e.name == "c" && e.kind == Event::End) {
                 auto& cells = grid[row - 1];

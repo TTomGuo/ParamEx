@@ -45,9 +45,39 @@ void measurementBoundaries() {
         return writeZip(parts, error);
     };
     checkTies("ties.xlsx", book("<row><c><v>" + gate + "</v></c><c><f>A2</f><v>" + current + "</v></c></row>"));
-    for (auto row : {"<row><c><v>2</v><v>3</v></c></row>", "<row><c><v/><v>3</v></c></row>",
-                     "<row><c><v>2</v><is><t>3</t></is></c></row>", "<row><c><is><t>2</t></is><v>3</v></c></row>",
-                     "<row r='1048577'/>", "<row r='18446744073709551616'/>", "<row><c r='XFE2'/></row>"}) {
+    const auto rich = book("<row><c><v>5000</v></c><c t='inlineStr'><is><r><t>8</t></r><r><t>.01</t></r>"
+                           "<rPh sb='0' eb='1'><t>9</t></rPh></is></c></row>");
+    const auto typed = readWorkbook(rich, error);
+    CHECK(error.empty() && typed.size() == 1 && std::get<Text>(typed[0].rows.at(1).at(1)) == "8.01");
+    const auto measured = readMeasurement("rich.xlsx", rich, error);
+    CHECK(error.empty() && measured.size() == 1 && measured[0].get(Role::ID));
+    CHECK(measured[0].get(Role::ID)->at(0) == 8.01e-3);
+    const auto blanks = book("<row><c><v/></c><c t='inlineStr'><is/></c><c/></row>");
+    const auto empty = readWorkbook(blanks, error);
+    CHECK(error.empty() && empty.size() == 1 && empty[0].rows.at(1) == Vector<Cell>({Cell{}, Text{}, Cell{}}));
+    for (auto row : {"<row><c t='inlineStr'><is><t>8</t></is><is><t>.01</t></is></c></row>",
+                     "<row><c t='n'><t>8</t><t>.01</t></c></row>",
+                     "<row><c t='str'><t>8</t></c></row>",
+                     "<row><c t='inlineStr'><is><t>8</t><t>.01</t></is></c></row>",
+                     "<row><c t='inlineStr'><is><r><t>8</t><t>.01</t></r></is></c></row>",
+                     "<row><c t='inlineStr'><is><rPr><t>8</t></rPr></is></c></row>",
+                     "<row><c t='inlineStr'><f><is><t>8</t></is></f></c></row>",
+                     "<row><c><v>8<r>.01</r></v></c></row>",
+                     "<row><c><is><t>8</t></is></c></row>",
+                     "<row><c t='inlineStr'><v>8</v></c></row>",
+                     "<row><c t='inlineStr'><t/><is><t>8</t></is></c></row>",
+                     "<row><c t='inlineStr'><is><t>8</t></is><t>.01</t></c></row>",
+                     "<row><c t='inlineStr'><is/><is><t>8</t></is></c></row>",
+                     "<row><c t='inlineStr'><is><t>8</t></is><is/></c></row>",
+                     "<row><c t='inlineStr'><is/><v/></c></row>",
+                     "<row><c><v/><is/></c></row>",
+                     "<row><c><v>2</v><v>3</v></c></row>",
+                     "<row><c><v/><v>3</v></c></row>",
+                     "<row><c><v>2</v><is><t>3</t></is></c></row>",
+                     "<row><c><is><t>2</t></is><v>3</v></c></row>",
+                     "<row r='1048577'/>",
+                     "<row r='18446744073709551616'/>",
+                     "<row><c r='XFE2'/></row>"}) {
         const auto bad = book(row);
         CHECK(readWorkbook(bad, error).empty() && error == "Malformed workbook XML");
         CHECK(readMeasurement("bad.xlsx", bad, error).empty() && error == "Malformed workbook XML");

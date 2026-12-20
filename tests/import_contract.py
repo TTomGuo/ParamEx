@@ -5,6 +5,7 @@ import math
 from pathlib import Path
 import subprocess
 import sys
+from zipfile import ZipFile
 
 from openpyxl import Workbook
 from scientific_oracle import audit_tables
@@ -120,6 +121,41 @@ def check(route, case):
                 assert r['Points'] == 3 and math.isclose(r['Value'], 10000/v), r
 
 
+def check_cell_values():
+    # Only the final current changes. Joining two separate values would create a plausible 1.03 µS fit.
+    pairs = [(0, 0), (.05, 1), (.1, 2), (.2, 4), (.7, 7.7), (.8, 7.8), (.9, 7.9), (1, 8)]
+    measurement(root, 'Output', 'flat', [], ['VG', 'VD [V]', 'ID [uA]'], [[5, v, i] for v, i in pairs])
+    with ZipFile(root / 'Output.xlsx') as source:
+        parts = {name: source.read(name) for name in source.namelist()}
+    sheet = 'xl/worksheets/sheet1.xml'
+    original = parts[sheet]
+    cell = b'<c r="C9" t="n"><v>8</v></c>'
+    assert original.count(cell) == 1
+    for name, replacement in [
+        ('rich', b'<c r="C9" t="inlineStr"><is><r><t>8</t></r><r><t>.01</t></r></is></c>'),
+        ('duplicate', b'<c r="C9" t="inlineStr"><is><t>8</t></is><is><t>.01</t></is></c>'),
+        ('stray', b'<c r="C9" t="n"><t>8</t><t>.01</t></c>'),
+    ]:
+        path, out = root / (name + '.xlsx'), root / name
+        parts[sheet] = original.replace(cell, replacement)
+        with ZipFile(path, 'w') as book:
+            for member, data in parts.items():
+                book.writestr(member, data)
+        rc = subprocess.run([exe, '--extract', path, '--out', out], capture_output=True, timeout=30).returncode
+        results, summary, diagnostics = audit_tables(out)
+        if name == 'rich':
+            assert rc == 0 and not diagnostics
+            gds, = (r for r in results if r['Metric'] == 'gds')
+            assert gds['Unit'] == 'µS' and math.isclose(gds['Value'], 1.03)
+        else:
+            assert rc == 2 and [d['Diagnostic'] for d in diagnostics] == ['Malformed workbook XML'], name
+            error, = results
+            assert error['Status'] == 'Err' and all(error[k] in (None, '') for k in ('Family', 'Metric', 'Value'))
+            assert len(summary) == 2  # Headers only.
+
+
+check_cell_values()
+print('PASS XLSX rich runs, duplicate inline values and stray numeric-cell text')
 for route in ('csv', 'tsv', 'flat', 'pair', 'easy'):
     for case in ('baseline', 'timestamp', 'reverse', 'bad-width', 'bad-ci', 'bad-length', 'recover', 'mapped-conflict', 'adjacent'):
         check(route, case)
