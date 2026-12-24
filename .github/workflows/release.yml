@@ -19,7 +19,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -56,7 +56,7 @@ jobs:
           $sha = (Get-FileHash -LiteralPath $env:ASSET -Algorithm SHA256).Hash.ToLowerInvariant()
           [IO.File]::WriteAllText((Join-Path $PWD 'SHA256SUMS.txt'), "$sha  $env:ASSET`n", [Text.Encoding]::ASCII)
           "size=$size", "kib=$kib", "sha=$sha" >> $env:GITHUB_OUTPUT
-      - uses: actions/attest-build-provenance@v2
+      - uses: actions/attest-build-provenance@v4
         with:
           subject-path: ${{ steps.release.outputs.asset }}
       - name: Publish GitHub release
